@@ -1,6 +1,6 @@
 .crush
 .aider*
-.dingles
+^.dingles
 dingles
 coverage.out
 coverage.html
