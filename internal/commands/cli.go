@@ -1,0 +1,404 @@
+package commands
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"text/tabwriter"
+
+	"peterw.io/dingles/internal/git"
+	"peterw.io/dingles/internal/store"
+	"peterw.io/dingles/internal/types"
+)
+
+type CLI struct {
+	store *store.Store
+	git   *git.Git
+	quiet bool
+}
+
+func New(store *store.Store, gitClient *git.Git) *CLI {
+	return &CLI{
+		store: store,
+		git:   gitClient,
+	}
+}
+
+func (c *CLI) SetQuiet(q bool) {
+	c.quiet = q
+}
+
+func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit bool) (*types.Issue, error) {
+	if title == "" {
+		return nil, fmt.Errorf("title is required")
+	}
+
+	it := types.IssueType(issueType)
+	if it == "" {
+		it = types.TypeTask
+	}
+
+	p := types.Priority(priority)
+	if p < 0 || p > 4 {
+		return nil, fmt.Errorf("priority must be between 0 and 4")
+	}
+
+	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, dependsOn, tags)
+	if err != nil {
+		return nil, err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(issue.ID, "create"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return issue, nil
+}
+
+func (c *CLI) List(status, issueType, format string) error {
+	issues, err := c.store.ListIssues()
+	if err != nil {
+		return err
+	}
+
+	var filtered []*types.Issue
+	for _, issue := range issues {
+		if status != "" && string(issue.Status) != status {
+			continue
+		}
+		if issueType != "" && string(issue.Type) != issueType {
+			continue
+		}
+		filtered = append(filtered, issue)
+	}
+
+	sort.Slice(filtered, func(i, j int) bool {
+		if filtered[i].Priority != filtered[j].Priority {
+			return filtered[i].Priority < filtered[j].Priority
+		}
+		return filtered[i].CreatedAt.Before(filtered[j].CreatedAt)
+	})
+
+	switch format {
+	case "json":
+		return c.printJSON(filtered)
+	default:
+		return c.printTable(filtered)
+	}
+}
+
+func (c *CLI) Show(id, format string) error {
+	issue, err := c.store.GetIssue(id)
+	if err != nil {
+		return err
+	}
+
+	if format == "json" {
+		return c.printJSON([]*types.Issue{issue})
+	}
+
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "ID:\t%s\n", issue.ID)
+	fmt.Fprintf(w, "Title:\t%s\n", issue.Title)
+	fmt.Fprintf(w, "Type:\t%s\n", issue.Type)
+	fmt.Fprintf(w, "Priority:\tP%d\n", issue.Priority)
+	fmt.Fprintf(w, "Status:\t%s\n", issue.Status)
+	fmt.Fprintf(w, "Assignee:\t%s\n", issue.Assignee)
+	if issue.Parent != "" {
+		fmt.Fprintf(w, "Parent:\t%s\n", issue.Parent)
+	}
+	if len(issue.DependsOn) > 0 {
+		fmt.Fprintf(w, "Depends On:\t%s\n", strings.Join(issue.DependsOn, ", "))
+	}
+	if len(issue.Tags) > 0 {
+		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(issue.Tags, ", "))
+	}
+	fmt.Fprintf(w, "Created:\t%s\n", issue.CreatedAt.Format("2006-01-02 15:04:05 MST"))
+	fmt.Fprintf(w, "Updated:\t%s\n", issue.UpdatedAt.Format("2006-01-02 15:04:05 MST"))
+	if issue.ClosedAt != nil {
+		fmt.Fprintf(w, "Closed:\t%s\n", issue.ClosedAt.Format("2006-01-02 15:04:05 MST"))
+		fmt.Fprintf(w, "Closed Reason:\t%s\n", issue.ClosedReason)
+	}
+	if issue.Description != "" {
+		fmt.Fprintf(w, "\nDescription:\n%s\n", issue.Description)
+	}
+	return w.Flush()
+}
+
+func (c *CLI) Update(id, title, description, assignee string, status, priority *int, dependsOn []string, autoCommit bool) (*types.Issue, error) {
+	var st *types.Status
+	if status != nil {
+		s := types.Status("")
+		switch *status {
+		case 0:
+			s = types.StatusOpen
+		case 1:
+			s = types.StatusInProgress
+		case 2:
+			s = types.StatusClosed
+		default:
+			return nil, fmt.Errorf("invalid status: %d (0=open, 1=in_progress, 2=closed)", *status)
+		}
+		st = &s
+	}
+
+	issue, err := c.store.UpdateIssue(id, title, description, assignee, st, dependsOn)
+	if err != nil {
+		return nil, err
+	}
+
+	if priority != nil {
+		issue, err = c.store.UpdateIssue(id, "", "", "", nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		issue.Priority = types.Priority(*priority)
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(id, "update"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return issue, nil
+}
+
+func (c *CLI) Close(id, reason string, autoCommit bool) (*types.Issue, error) {
+	issue, err := c.store.CloseIssue(id, reason)
+	if err != nil {
+		return nil, err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(id, "close"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return issue, nil
+}
+
+func (c *CLI) Claim(id, assignee string, autoCommit bool) (*types.Issue, error) {
+	issue, err := c.store.ClaimIssue(id, assignee)
+	if err != nil {
+		return nil, err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(id, "claim"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return issue, nil
+}
+
+func (c *CLI) Ready(format string) error {
+	issues, err := c.store.GetReadyIssues()
+	if err != nil {
+		return err
+	}
+
+	if len(issues) == 0 {
+		if !c.quiet {
+			fmt.Println("No ready issues")
+		}
+		return nil
+	}
+
+	switch format {
+	case "json":
+		return c.printJSON(issues)
+	default:
+		return c.printTable(issues)
+	}
+}
+
+func (c *CLI) Stats() error {
+	total, open, closed, err := c.store.GetStats()
+	if err != nil {
+		return err
+	}
+
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "Total Issues:\t%d\n", total)
+	fmt.Fprintf(w, "Open:\t%d\n", open)
+	fmt.Fprintf(w, "Closed:\t%d\n", closed)
+	return w.Flush()
+}
+
+func (c *CLI) DepAdd(childID, parentID string, autoCommit bool) error {
+	if err := c.store.AddDependency(childID, parentID); err != nil {
+		return err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(childID, "dep-add"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return nil
+}
+
+func (c *CLI) DepRemove(childID, parentID string, autoCommit bool) error {
+	if err := c.store.RemoveDependency(childID, parentID); err != nil {
+		return err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(childID, "dep-remove"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return nil
+}
+
+func (c *CLI) DepTree(id string) error {
+	issues, err := c.store.ListIssues()
+	if err != nil {
+		return err
+	}
+
+	issueMap := make(map[string]*types.Issue)
+	for _, issue := range issues {
+		issueMap[issue.ID] = issue
+	}
+
+	var printTree func(issueID string, indent int, visited map[string]bool)
+	printTree = func(issueID string, indent int, visited map[string]bool) {
+		if visited[issueID] {
+			fmt.Printf("%s%s (circular)\n", strings.Repeat("  ", indent), issueID)
+			return
+		}
+		visited[issueID] = true
+
+		issue, ok := issueMap[issueID]
+		if !ok {
+			return
+		}
+
+		status := " "
+		if issue.Status == types.StatusClosed {
+			status = "x"
+		}
+		fmt.Printf("%s[%s] %s (%s, P%d)\n", strings.Repeat("  ", indent), status, issue.Title, issue.Status, issue.Priority)
+
+		for _, depID := range issue.DependsOn {
+			printTree(depID, indent+1, visited)
+		}
+	}
+
+	if id != "" {
+		printTree(id, 0, make(map[string]bool))
+	} else {
+		for _, issue := range issues {
+			if issue.Parent == "" && len(issue.DependsOn) == 0 {
+				printTree(issue.ID, 0, make(map[string]bool))
+			}
+		}
+	}
+
+	return nil
+}
+
+func (c *CLI) Delete(id string, autoCommit bool) error {
+	if err := c.store.DeleteIssue(id); err != nil {
+		return err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(id, "delete"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return nil
+}
+
+func (c *CLI) Compact() error {
+	return c.store.Compact()
+}
+
+func (c *CLI) autoCommit(issueID, action string) error {
+	eventsFile := c.store.EventsPath()
+	relPath, err := relPath(c.git.RepoPath(), eventsFile)
+	if err != nil {
+		return err
+	}
+
+	msg := fmt.Sprintf("dingles: %s issue %s", action, issueID)
+	return c.git.Commit(msg, []string{relPath})
+}
+
+func relPath(base, target string) (string, error) {
+	base = strings.TrimSuffix(base, "/")
+	target = strings.TrimSuffix(target, "/")
+
+	if !strings.HasPrefix(target, base) {
+		return target, nil
+	}
+
+	rel := strings.TrimPrefix(target, base)
+	if strings.HasPrefix(rel, "/") {
+		rel = rel[1:]
+	}
+	if rel == "" {
+		rel = "."
+	}
+	return rel, nil
+}
+
+func (c *CLI) printJSON(issues []*types.Issue) error {
+	data, err := json.MarshalIndent(issues, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal JSON: %w", err)
+	}
+	fmt.Println(string(data))
+	return nil
+}
+
+func (c *CLI) printTable(issues []*types.Issue) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "ID\tTITLE\tTYPE\tPRIORITY\tSTATUS\n")
+	for _, issue := range issues {
+		fmt.Fprintf(w, "%s\t%s\t%s\tP%d\t%s\n",
+			issue.ID,
+			truncate(issue.Title, 40),
+			issue.Type,
+			issue.Priority,
+			issue.Status,
+		)
+	}
+	return w.Flush()
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max-3] + "..."
+}
+
+func (c *CLI) Init(path string) error {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if err := os.MkdirAll(path, 0755); err != nil {
+			return fmt.Errorf("failed to create directory: %w", err)
+		}
+	}
+	return nil
+}
+
+func (c *CLI) EventsPath() string {
+	return c.store.EventsPath()
+}
+
+func (c *CLI) BasePath() string {
+	return c.store.BasePath()
+}
