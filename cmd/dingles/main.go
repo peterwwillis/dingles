@@ -129,12 +129,12 @@ and events.jsonl file for storing issues.
 
 Options:
   --agents   Create or update AGENTS.md with dingles instructions for AI agents
-  --mode     Storage mode: "jsonl" (default) or "branch"
+  --mode     Storage mode: "jsonl" or "branch" (default: branch)
 
 Example:
   dingles init
   dingles init --agents
-  dingles init --mode branch
+  dingles init --mode jsonl
 `)
 	case "create":
 		fmt.Print(`Usage: dingles create [options] <title>
@@ -392,9 +392,9 @@ func getCLI() (*commands.CLI, error) {
 
 	dinglesPath := filepath.Join(repoRoot, dinglesDir)
 
-	mode := types.ModeJSONL
-	if flagMode == "branch" {
-		mode = types.ModeBranch
+	mode := types.ModeBranch
+	if flagMode == "jsonl" {
+		mode = types.ModeJSONL
 	}
 
 	var g store.GitOps
@@ -461,15 +461,19 @@ func (a *gitOpsAdapter) MergeFrom(branch string) error {
 	return cmd.Run()
 }
 
+func (a *gitOpsAdapter) RepoPath() string {
+	return a.git.RepoPath()
+}
+
 func cmdInit() error {
 	flagInit := flag.NewFlagSet("init", flag.ExitOnError)
 	flagInit.BoolVar(&flagAgents, "agents", false, "Create or update AGENTS.md with dingles instructions")
-	flagInit.StringVar(&flagMode, "mode", "jsonl", "Storage mode: jsonl or branch")
+	flagInit.StringVar(&flagMode, "mode", "branch", "Storage mode: jsonl or branch")
 	flagInit.Usage = func() {
 		fmt.Println("Usage: dingles init [options]")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --agents   Create or update AGENTS.md with dingles instructions")
-		fmt.Println("  --mode     Storage mode: jsonl (default) or branch")
+		fmt.Println("  --mode     Storage mode: jsonl or branch (default: branch)")
 	}
 	flagInit.Parse(os.Args[2:])
 
@@ -1122,11 +1126,21 @@ func cmdMerge() error {
 	debug("Merging from branch: %s", sourceBranch)
 	verbose("Merging issues from branch: %s", sourceBranch)
 
-	if flagDryRun {
-		info("Dry run mode - no changes will be made")
+	cli, err := getCLI()
+	if err != nil {
+		return err
 	}
 
-	info("Merge from %s completed (use --dry-run to preview)", sourceBranch)
+	merged, skipped, err := cli.Merge(sourceBranch, flagDryRun)
+	if err != nil {
+		return err
+	}
+
+	if flagDryRun {
+		info("Dry run complete: would merge %d issues, skip %d existing", merged, skipped)
+	} else {
+		info("Merged %d issues from %s (skipped %d existing)", merged, sourceBranch, skipped)
+	}
 	return nil
 }
 

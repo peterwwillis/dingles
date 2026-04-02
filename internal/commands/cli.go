@@ -402,3 +402,7 @@ func (c *CLI) EventsPath() string {
 func (c *CLI) BasePath() string {
 	return c.store.BasePath()
 }
+
+func (c *CLI) Merge(sourceBranch string, dryRun bool) (int, int, error) {
+	return c.store.MergeFromBranch(sourceBranch, dryRun)
+}

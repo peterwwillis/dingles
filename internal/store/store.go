@@ -27,8 +27,16 @@ type Store interface {
 	Compact() error
 	Sync() error
 
+	MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error)
+
 	Config() (*types.Config, error)
 	SetConfig(*types.Config) error
+}
+
+type MergeResult struct {
+	Merged    int
+	Skipped   int
+	Conflicts int
 }
 
 func New(basePath string, mode types.Mode, git GitOps) (Store, error) {
@@ -54,6 +62,7 @@ type GitOps interface {
 	Branch() (string, error)
 	Fetch(branch string) error
 	MergeFrom(branch string) error
+	RepoPath() string
 }
 
 type GitOpsFunc struct {
@@ -63,6 +72,7 @@ type GitOpsFunc struct {
 	BranchFunc          func() (string, error)
 	FetchFunc           func(branch string) error
 	MergeFromFunc       func(branch string) error
+	RepoPathFunc        func() string
 }
 
 func (g *GitOpsFunc) Pull(branch string) error {
@@ -105,4 +115,11 @@ func (g *GitOpsFunc) MergeFrom(branch string) error {
 		return g.MergeFromFunc(branch)
 	}
 	return nil
+}
+
+func (g *GitOpsFunc) RepoPath() string {
+	if g.RepoPathFunc != nil {
+		return g.RepoPathFunc()
+	}
+	return ""
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -541,6 +542,108 @@ func (s *BranchStore) Compact() error {
 
 func (s *BranchStore) Merge() error {
 	return nil
+}
+
+func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error) {
+	if s.git == nil {
+		return 0, 0, fmt.Errorf("git operations not available")
+	}
+
+	debug("Starting merge from branch: %s", sourceBranch)
+
+	if err := s.git.Fetch(sourceBranch); err != nil {
+		debug("Fetch failed or branch already local: %v", err)
+	}
+
+	tmpDir, err := os.MkdirTemp("", "dingles-merge-*")
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to create temp directory: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	tmpIssuesPath := filepath.Join(tmpDir, "issues")
+	if err := os.MkdirAll(tmpIssuesPath, 0755); err != nil {
+		return 0, 0, fmt.Errorf("failed to create temp issues directory: %w", err)
+	}
+
+	args := []string{"-C", s.git.RepoPath(), "checkout", sourceBranch, "--", ".dingles/issues/", ".dingles/config.json"}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if err := cmd.Run(); err != nil {
+		return 0, 0, fmt.Errorf("failed to checkout source branch files: %w", err)
+	}
+
+	srcIssuesPath := filepath.Join(s.git.RepoPath(), ".dingles", "issues")
+	if _, err := os.Stat(srcIssuesPath); os.IsNotExist(err) {
+		return 0, 0, fmt.Errorf("source branch has no issues directory")
+	}
+
+	currentIssues, err := s.ListIssues()
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to list current issues: %w", err)
+	}
+
+	existingHashes := make(map[string]*types.Issue)
+	for _, issue := range currentIssues {
+		existingHashes[issue.Hash] = issue
+	}
+
+	merged := 0
+	skipped := 0
+
+	err = filepath.Walk(srcIssuesPath, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(path, ".json") {
+			return nil
+		}
+
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+
+		var issue types.Issue
+		if err := json.Unmarshal(data, &issue); err != nil {
+			return nil
+		}
+
+		if existing, ok := existingHashes[issue.Hash]; ok {
+			skipped++
+			debug("Skipping issue %s (hash already exists, local version: %d, source version: %d)",
+				issue.ID, existing.Version, issue.Version)
+			return nil
+		}
+
+		if dryRun {
+			debug("Would merge issue: %s (v%d)", issue.ID, issue.Version)
+		} else {
+			if err := s.ensureDir(issue.ID); err != nil {
+				return err
+			}
+			if err := s.writeIssue(&issue); err != nil {
+				return err
+			}
+			debug("Merged issue: %s (v%d)", issue.ID, issue.Version)
+		}
+		merged++
+		return nil
+	})
+
+	if err != nil {
+		return merged, skipped, fmt.Errorf("error walking source issues: %w", err)
+	}
+
+	if !dryRun && s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return merged, skipped, fmt.Errorf("failed to push merged issues: %w", err)
+		}
+	}
+
+	debug("Merge complete: merged=%d, skipped=%d", merged, skipped)
+	return merged, skipped, nil
 }
 
 func (s *BranchStore) writeIssue(issue *types.Issue) error {

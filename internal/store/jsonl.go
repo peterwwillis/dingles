@@ -561,6 +561,6 @@ func (s *JSONLStore) Compact() error {
 	return nil
 }
 
-func (s *JSONLStore) Merge() error {
-	return nil
+func (s *JSONLStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error) {
+	return 0, 0, fmt.Errorf("merge not implemented for JSONL store mode")
 }
