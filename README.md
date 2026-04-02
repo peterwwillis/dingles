@@ -28,7 +28,7 @@ make install
 
 ```bash
 # Initialize in your project
-dingles init
+dingles init --agents
 
 # Create an issue
 dingles create "Build user authentication"
@@ -47,7 +47,7 @@ dingles close ding-abc123 --reason "Implemented"
 
 | Command | Description |
 |---------|-------------|
-| `dingles init` | Initialize dingles in current directory |
+| `dingles init [--agents]` | Initialize dingles (use --agents for AI setup) |
 | `dingles create <title>` | Create a new issue |
 | `dingles list` | List all issues |
 | `dingles show <id>` | Show issue details |
@@ -65,10 +65,19 @@ dingles close ding-abc123 --reason "Implemented"
 
 ### Global Options
 
-- `-h, --help` - Show help
-- `-v, --verbose` - Show verbose messages
-- `-d, --debug` - Show debug messages
+- `--help` - Show help
+- `--verbose` - Show verbose messages
+- `--debug` - Show debug messages
 - `--no-git` - Disable git integration
+
+### Init Options
+
+```bash
+dingles init [options]
+
+Options:
+  --agents   Create or update AGENTS.md with dingles instructions for AI agents
+```
 
 ### Create Options
 
@@ -76,14 +85,14 @@ dingles close ding-abc123 --reason "Implemented"
 dingles create [options] <title>
 
 Options:
-  -description string   Issue description
-  -type string         Issue type: task, bug, epic (default: task)
-  -priority int        Priority 0-4, lower is higher (default: 1)
-  -assignee string     Assignee name
-  -parent string       Parent issue ID
-  -depends-on string   Comma-separated dependency IDs
-  -tags string         Comma-separated tags
-  -commit             Auto-commit changes
+  --description string   Issue description
+  --type string         Issue type: task, bug, epic (default: task)
+  --priority int        Priority 0-4, lower is higher (default: 1)
+  --assignee string     Assignee name
+  --parent string       Parent issue ID
+  --depends-on string   Comma-separated dependency IDs
+  --tags string         Comma-separated tags
+  --commit             Auto-commit changes
 ```
 
 ### List Options
@@ -92,9 +101,9 @@ Options:
 dingles list [options]
 
 Options:
-  -status string       Filter: open, in_progress, closed
-  -type string         Filter: task, bug, epic
-  -format string       Output: table, json (default: table)
+  --status string       Filter: open, in_progress, closed
+  --type string         Filter: task, bug, epic
+  --format string       Output: table, json (default: table)
 ```
 
 ### Update Options
@@ -103,12 +112,12 @@ Options:
 dingles update [options] <issue-id>
 
 Options:
-  -description string   New description
-  -assignee string     New assignee
-  -priority int        New priority (0-4)
-  -status int         New status (0=open, 1=in_progress, 2=closed)
-  -depends-on string   Comma-separated dependency IDs
-  -commit             Auto-commit changes
+  --description string   New description
+  --assignee string     New assignee
+  --priority int        New priority (0-4)
+  --status int         New status (0=open, 1=in_progress, 2=closed)
+  --depends-on string   Comma-separated dependency IDs
+  --commit             Auto-commit changes
 ```
 
 ### Close Options
@@ -117,8 +126,8 @@ Options:
 dingles close [options] <issue-id>
 
 Options:
-  -reason string       Reason for closing
-  -commit             Auto-commit changes
+  --reason string       Reason for closing
+  --commit             Auto-commit changes
 ```
 
 ## Examples
@@ -179,6 +188,20 @@ dingles --verbose list
 ## Git Integration
 
 Dingles automatically detects the git repository root and stores issues in `.dingles/events.jsonl`.
+
+## AI Agent Setup
+
+When you run `dingles init --agents`, it creates or updates an `AGENTS.md` file in your project with instructions for AI agents. This tells AI coding agents (like Claude Code, Copilot, etc.) to use dingles for task tracking instead of markdown TODO lists.
+
+```bash
+dingles init --agents
+```
+
+The generated `AGENTS.md` includes:
+- How to use dingles commands
+- Issue types and priorities
+- Workflow instructions for AI agents
+- Important rules (use dingles, not TODOs)
 
 ### Auto-commit
 

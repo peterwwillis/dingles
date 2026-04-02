@@ -32,6 +32,7 @@ var (
 	flagDependsOn   string
 	flagTags        string
 	flagDescription string
+	flagAgents      bool
 )
 
 var (
@@ -110,13 +111,17 @@ func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
 func showCommandHelp(cmd string) {
 	switch cmd {
 	case "init":
-		fmt.Print(`Usage: dingles init
+		fmt.Print(`Usage: dingles init [options]
 
 Initialize dingles in the current directory. Creates the .dingles directory
 and events.jsonl file for storing issues.
 
+Options:
+  --agents   Create or update AGENTS.md with dingles instructions for AI agents
+
 Example:
   dingles init
+  dingles init --agents
 `)
 	case "create":
 		fmt.Print(`Usage: dingles create [options] <title>
@@ -124,18 +129,18 @@ Example:
 Create a new issue with the given title.
 
 Options:
-  -description string   Issue description
-  -type string         Issue type (task, bug, epic) (default "task")
-  -priority int        Priority (0-4, lower is higher) (default 1)
-  -assignee string     Assignee
-  -parent string       Parent issue ID
-  -depends-on string   Comma-separated dependency IDs
-  -tags string         Comma-separated tags
-  -commit              Auto-commit changes
+  --description string   Issue description
+  --type string         Issue type (task, bug, epic) (default "task")
+  --priority int        Priority (0-4, lower is higher) (default 1)
+  --assignee string     Assignee
+  --parent string       Parent issue ID
+  --depends-on string   Comma-separated dependency IDs
+  --tags string         Comma-separated tags
+  --commit              Auto-commit changes
 
 Example:
   dingles create --priority 0 "Important task"
-  dingles create -t bug "Fix login bug"
+  dingles create --type bug "Fix login bug"
 `)
 	case "list":
 		fmt.Print(`Usage: dingles list [options]
@@ -143,14 +148,14 @@ Example:
 List all issues.
 
 Options:
-  -status string       Filter by status (open, in_progress, closed)
-  -type string         Filter by type (task, bug, epic)
-  -format string       Output format (table, json) (default "table")
+  --status string       Filter by status (open, in_progress, closed)
+  --type string         Filter by type (task, bug, epic)
+  --format string       Output format (table, json) (default "table")
 
 Example:
   dingles list
   dingles list --status open
-  dingles list -t bug -f json
+  dingles list --type bug --format json
 `)
 	case "show":
 		fmt.Print(`Usage: dingles show [options] <issue-id>
@@ -158,7 +163,7 @@ Example:
 Show detailed information about an issue.
 
 Options:
-  -format string   Output format (table, json) (default "table")
+  --format string   Output format (table, json) (default "table")
 
 Example:
   dingles show ding-abc123
@@ -169,12 +174,12 @@ Example:
 Update an existing issue.
 
 Options:
-  -description string   New description
-  -assignee string      New assignee
-  -priority int         New priority (0-4)
-  -status int           New status (0=open, 1=in_progress, 2=closed)
-  -depends-on string    Comma-separated dependency IDs
-  -commit               Auto-commit changes
+  --description string   New description
+  --assignee string      New assignee
+  --priority int         New priority (0-4)
+  --status int           New status (0=open, 1=in_progress, 2=closed)
+  --depends-on string    Comma-separated dependency IDs
+  --commit               Auto-commit changes
 
 Example:
   dingles update --priority 0 ding-abc123
@@ -186,8 +191,8 @@ Example:
 Close an issue.
 
 Options:
-  -reason string   Reason for closing
-  -commit          Auto-commit changes
+  --reason string   Reason for closing
+  --commit          Auto-commit changes
 
 Example:
   dingles close --reason "Fixed" ding-abc123
@@ -198,8 +203,8 @@ Example:
 Claim an issue (marks it as in_progress and assigns it).
 
 Options:
-  -assignee string   Assignee (default: current user)
-  -commit            Auto-commit changes
+  --assignee string   Assignee (default: current user)
+  --commit            Auto-commit changes
 
 Example:
   dingles claim ding-abc123
@@ -211,12 +216,12 @@ Example:
 List issues with no open dependencies (ready to work on).
 
 Options:
-  -format string   Output format (table, json) (default "table")
-  -quiet           Don't print anything if no issues
+  --format string   Output format (table, json) (default "table")
+  --quiet           Don't print anything if no issues
 
 Example:
   dingles ready
-  dingles ready -f json
+  dingles ready --format json
 `)
 	case "stats":
 		fmt.Print(`Usage: dingles stats
@@ -236,7 +241,7 @@ Subcommands:
   remove  Remove a dependency
 
 Options:
-  -commit   Auto-commit changes
+  --commit   Auto-commit changes
 
 Example:
   dingles dep add child-issue parent-issue
@@ -258,7 +263,7 @@ Example:
 Delete an issue.
 
 Options:
-  -commit   Auto-commit changes
+  --commit   Auto-commit changes
 
 Example:
   dingles delete ding-abc123
@@ -371,6 +376,15 @@ func getCLI() (*commands.CLI, error) {
 }
 
 func cmdInit() error {
+	flagInit := flag.NewFlagSet("init", flag.ExitOnError)
+	flagInit.BoolVar(&flagAgents, "agents", false, "Create or update AGENTS.md with dingles instructions")
+	flagInit.Usage = func() {
+		fmt.Println("Usage: dingles init [options]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --agents   Create or update AGENTS.md with dingles instructions")
+	}
+	flagInit.Parse(os.Args[2:])
+
 	wd, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("failed to get working directory: %w", err)
@@ -386,14 +400,145 @@ func cmdInit() error {
 	eventsFile := filepath.Join(dinglesPath, "events.jsonl")
 	debug("Creating events file at %s", eventsFile)
 
-	f, err := os.Create(eventsFile)
-	if err != nil {
-		return fmt.Errorf("failed to create events file: %w", err)
+	if _, err := os.Stat(eventsFile); os.IsNotExist(err) {
+		f, err := os.Create(eventsFile)
+		if err != nil {
+			return fmt.Errorf("failed to create events file: %w", err)
+		}
+		f.Close()
+		verbose("Events file created: %s", eventsFile)
+	} else {
+		verbose("Events file already exists: %s", eventsFile)
 	}
-	f.Close()
 
 	info("Initialized dingles in %s", dinglesPath)
-	verbose("Events file created: %s", eventsFile)
+
+	if flagAgents {
+		if err := updateAgentsFile(wd); err != nil {
+			return fmt.Errorf("failed to update AGENTS.md: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func getAgentsTemplate() string {
+	return `<!-- BEGIN DINGLES INTEGRATION -->
+
+## Issue Tracking with dingles
+
+**IMPORTANT**: This project uses **dingles** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.
+
+### Why dingles?
+
+- Dependency-aware: Track blockers and relationships between issues
+- Git-friendly: Issues stored in .dingles/events.jsonl, version-controlled with git
+- Agent-optimized: JSON output, ready work detection
+- Simple: Pure Go, no external dependencies
+
+### Quick Start
+
+**Check for ready work:**
+
+` + "`dingles ready`" + `
+` + "`dingles ready --format json`" + `
+
+**Create new issues:**
+
+` + "`dingles create \"Issue title\" --description \"Detailed context\" --priority 0`" + `
+` + "`dingles create \"Bug found\" --type bug --priority 1`" + `
+
+**Claim and update:**
+
+` + "`dingles claim <id>`" + `
+` + "`dingles update <id> --priority 0`" + `
+
+**Complete work:**
+
+` + "`dingles close <id> --reason \"Done\"`" + `
+
+### Issue Types
+
+- ` + "`task`" + ` - General work item (default)
+- ` + "`bug`" + ` - Bug report
+- ` + "`epic`" + ` - Large feature with subtasks
+
+### Priorities
+
+- ` + "`0` (P0)" + ` - Critical (security, data loss, broken builds)
+- ` + "`1` (P1)" + ` - High (major features, important bugs)
+- ` + "`2` (P2)" + ` - Medium (default)
+- ` + "`3` (P3)" + ` - Low (polish, optimization)
+- ` + "`4` (P4)" + ` - Backlog (future ideas)
+
+### Workflow for AI Agents
+
+1. **Check ready work**: ` + "`dingles ready`" + ` shows unblocked issues
+2. **Claim your task**: ` + "`dingles claim <id>`" + `
+3. **Work on it**: Implement, test, document
+4. **Discover new work?** Create linked issue:
+   - ` + "`dingles create \"Found issue\" --depends-on <parent-id>`" + `
+5. **Complete**: ` + "`dingles close <id> --reason \"Done\"`" + `
+
+### Useful Commands
+
+` + "`dingles list`" + `                    # List all issues
+` + "`dingles show <id>`" + `              # Show issue details
+` + "`dingles stats`" + `                  # Show statistics
+` + "`dingles dep add <child> <parent>`" + `  # Add dependency
+` + "`dingles tree`" + `                   # Show dependency tree
+` + "`dingles --verbose <cmd>`" + `        # Verbose output
+
+### Important Rules
+
+- Use dingles for ALL task tracking
+- Use ` + "`dingles ready`" + ` before asking "what should I work on?"
+- Link discovered work with ` + "`--depends-on`" + `
+- Do NOT create markdown TODO lists
+- Do NOT use external issue trackers
+
+For more details, see README.md.
+
+<!-- END DINGLES INTEGRATION -->
+`
+}
+
+func updateAgentsFile(repoPath string) error {
+	agentsFile := filepath.Join(repoPath, "AGENTS.md")
+
+	content := ""
+	if data, err := os.ReadFile(agentsFile); err == nil {
+		content = string(data)
+	}
+
+	debug("Processing AGENTS.md at %s", agentsFile)
+
+	beginMarker := "<!-- BEGIN DINGLES INTEGRATION -->"
+	endMarker := "<!-- END DINGLES INTEGRATION -->"
+
+	beginIdx := strings.Index(content, beginMarker)
+	endIdx := strings.Index(content, endMarker)
+
+	var newContent string
+	agentsTemplate := getAgentsTemplate()
+	if beginIdx != -1 && endIdx != -1 {
+		sectionStart := beginIdx
+		sectionEnd := endIdx + len(endMarker)
+		newContent = content[:sectionStart] + agentsTemplate + content[sectionEnd:]
+		verbose("Updated existing dingles section in AGENTS.md")
+	} else if content != "" {
+		newContent = content + "\n\n" + agentsTemplate + "\n"
+		verbose("Appended dingles section to AGENTS.md")
+	} else {
+		newContent = "# Agent Instructions\n\n" + agentsTemplate + "\n"
+		verbose("Created new AGENTS.md with dingles section")
+	}
+
+	if err := os.WriteFile(agentsFile, []byte(newContent), 0644); err != nil {
+		return fmt.Errorf("failed to write AGENTS.md: %w", err)
+	}
+
+	info("Updated AGENTS.md with dingles instructions")
 	return nil
 }
 
@@ -411,7 +556,14 @@ func cmdCreate() error {
 	flagCreate.Usage = func() {
 		fmt.Println("Usage: dingles create [options] <title>")
 		fmt.Println("\nOptions:")
-		flagCreate.PrintDefaults()
+		fmt.Println("  --description string   Issue description")
+		fmt.Println("  --type string         Issue type (task, bug, epic)")
+		fmt.Println("  --priority int        Priority (0-4, lower is higher)")
+		fmt.Println("  --assignee string     Assignee")
+		fmt.Println("  --parent string       Parent issue ID")
+		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
+		fmt.Println("  --tags string         Comma-separated tags")
+		fmt.Println("  --commit              Auto-commit changes")
 	}
 	flagCreate.Parse(os.Args[2:])
 
@@ -469,7 +621,9 @@ func cmdList() error {
 	flagList.Usage = func() {
 		fmt.Println("Usage: dingles list [options]")
 		fmt.Println("\nOptions:")
-		flagList.PrintDefaults()
+		fmt.Println("  --status string   Filter by status (open, in_progress, closed)")
+		fmt.Println("  --type string     Filter by type (task, bug, epic)")
+		fmt.Println("  --format string   Output format (table, json)")
 	}
 	flagList.Parse(os.Args[2:])
 
@@ -490,7 +644,7 @@ func cmdShow() error {
 	flagShow.Usage = func() {
 		fmt.Println("Usage: dingles show [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		flagShow.PrintDefaults()
+		fmt.Println("  --format string   Output format (table, json)")
 	}
 	flagShow.Parse(os.Args[2:])
 
@@ -523,7 +677,12 @@ func cmdUpdate() error {
 	flagUpdate.Usage = func() {
 		fmt.Println("Usage: dingles update [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		flagUpdate.PrintDefaults()
+		fmt.Println("  --description string   New description")
+		fmt.Println("  --assignee string     New assignee")
+		fmt.Println("  --priority int        New priority (0-4)")
+		fmt.Println("  --status int          New status (0=open, 1=in_progress, 2=closed)")
+		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
+		fmt.Println("  --commit              Auto-commit changes")
 	}
 	flagUpdate.Parse(os.Args[2:])
 
@@ -576,7 +735,8 @@ func cmdClose() error {
 	flagClose.Usage = func() {
 		fmt.Println("Usage: dingles close [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		flagClose.PrintDefaults()
+		fmt.Println("  --reason string   Reason for closing")
+		fmt.Println("  --commit          Auto-commit changes")
 	}
 	flagClose.Parse(os.Args[2:])
 
@@ -611,7 +771,8 @@ func cmdClaim() error {
 	flagClaim.Usage = func() {
 		fmt.Println("Usage: dingles claim [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		flagClaim.PrintDefaults()
+		fmt.Println("  --assignee string   Assignee (default: current user)")
+		fmt.Println("  --commit            Auto-commit changes")
 	}
 	flagClaim.Parse(os.Args[2:])
 
@@ -655,7 +816,8 @@ func cmdReady() error {
 	flagReady.Usage = func() {
 		fmt.Println("Usage: dingles ready [options]")
 		fmt.Println("\nOptions:")
-		flagReady.PrintDefaults()
+		fmt.Println("  --format string   Output format (table, json)")
+		fmt.Println("  --quiet           Don't print anything if no issues")
 	}
 	flagReady.Parse(os.Args[2:])
 
@@ -799,7 +961,7 @@ func cmdDelete() error {
 	flagDelete.Usage = func() {
 		fmt.Println("Usage: dingles delete [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		flagDelete.PrintDefaults()
+		fmt.Println("  --commit   Auto-commit changes")
 	}
 	flagDelete.Parse(os.Args[2:])
 
@@ -848,13 +1010,13 @@ func usage() error {
 Usage: dingles [options] <command> [command-options]
 
 Global Options:
-  -h, --help        Show this help message
-  -v, --verbose     Show verbose/informational messages
-  -d, --debug       Show debug messages (most verbose)
-  --no-git          Disable git integration
+  --help        Show this help message
+  --verbose     Show verbose/informational messages
+  --debug       Show debug messages (most verbose)
+  --no-git      Disable git integration
 
 Commands:
-  init              Initialize dingles in the current directory
+  init              Initialize dingles (use --agents for AI setup)
   create            Create a new issue
   list              List all issues
   show              Show issue details
@@ -871,7 +1033,7 @@ Commands:
 Use "dingles <command> --help" for help on a specific command.
 
 Examples:
-  dingles init
+  dingles init --agents
   dingles create --priority 0 "Important task"
   dingles list --status open
   dingles show ding-abc123

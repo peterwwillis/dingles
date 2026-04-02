@@ -1,9 +1,5 @@
 # Design Document
 
-## Overview
-
-Dingles is a simple, git-backed issue tracker designed for AI coding agents. It stores issues as JSON Lines (JSONL) in a local file, which can be committed to git for version control and collaboration.
-
 ## Goals
 
 1. **Simplicity**: Minimal dependencies, pure Go implementation, no database server required
