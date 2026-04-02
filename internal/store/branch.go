@@ -540,10 +540,6 @@ func (s *BranchStore) Compact() error {
 	return nil
 }
 
-func (s *BranchStore) Merge() error {
-	return nil
-}
-
 func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error) {
 	if s.git == nil {
 		return 0, 0, fmt.Errorf("git operations not available")
