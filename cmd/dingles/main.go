@@ -506,7 +506,7 @@ func cmdInit() error {
 	info("Initialized dingles in %s", dinglesPath)
 
 	if flagAgents {
-		if err := updateAgentsFile(wd); err != nil {
+		if err := updateAgentsFile(wd, dinglesPath); err != nil {
 			return fmt.Errorf("failed to update AGENTS.md: %w", err)
 		}
 	}
@@ -517,85 +517,53 @@ func cmdInit() error {
 func getAgentsTemplate() string {
 	return `<!-- BEGIN DINGLES INTEGRATION -->
 
-## Issue Tracking with dingles
+## Issue Tracking
 
-**IMPORTANT**: This project uses **dingles** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.
+This project uses **dingles** for issue tracking. Read [.dingles/README.md](.dingles/README.md) for full instructions.
 
-### Why dingles?
-
-- Dependency-aware: Track blockers and relationships between issues
-- Git-friendly: Issues stored in .dingles/events.jsonl, version-controlled with git
-- Agent-optimized: JSON output, ready work detection
-- Simple: Pure Go, no external dependencies
-
-### Quick Start
-
-**Check for ready work:**
-
-` + "`dingles ready`" + `
-` + "`dingles ready --format json`" + `
-
-**Create new issues:**
-
-` + "`dingles create \"Issue title\" --description \"Detailed context\" --priority 0`" + `
-` + "`dingles create \"Bug found\" --type bug --priority 1`" + `
-
-**Claim and update:**
-
-` + "`dingles claim <id>`" + `
-` + "`dingles update <id> --priority 0`" + `
-
-**Complete work:**
-
-` + "`dingles close <id> --reason \"Done\"`" + `
-
-### Issue Types
-
-- ` + "`task`" + ` - General work item (default)
-- ` + "`bug`" + ` - Bug report
-- ` + "`epic`" + ` - Large feature with subtasks
-
-### Priorities
-
-- ` + "`0` (P0)" + ` - Critical (security, data loss, broken builds)
-- ` + "`1` (P1)" + ` - High (major features, important bugs)
-- ` + "`2` (P2)" + ` - Medium (default)
-- ` + "`3` (P3)" + ` - Low (polish, optimization)
-- ` + "`4` (P4)" + ` - Backlog (future ideas)
-
-### Workflow for AI Agents
-
-1. **Check ready work**: ` + "`dingles ready`" + ` shows unblocked issues
-2. **Claim your task**: ` + "`dingles claim <id>`" + `
-3. **Work on it**: Implement, test, document
-4. **Discover new work?** Create linked issue:
-   - ` + "`dingles create \"Found issue\" --depends-on <parent-id>`" + `
-5. **Complete**: ` + "`dingles close <id> --reason \"Done\"`" + `
-
-### Useful Commands
-
-` + "`dingles list`" + `                    # List all issues
-` + "`dingles show <id>`" + `              # Show issue details
-` + "`dingles stats`" + `                  # Show statistics
-` + "`dingles dep add <child> <parent>`" + `  # Add dependency
-` + "`dingles tree`" + `                   # Show dependency tree
-` + "`dingles --verbose <cmd>`" + `        # Verbose output
-
-### Important Rules
-
-- Use dingles for ALL task tracking
-- Use ` + "`dingles ready`" + ` before asking "what should I work on?"
-- Link discovered work with ` + "`--depends-on`" + `
-- Do NOT create markdown TODO lists
-- Do NOT use external issue trackers
-
-For more details, see README.md.
+**IMPORTANT**: Do NOT use markdown TODOs, task lists, or external issue trackers.
 
 <!-- END DINGLES INTEGRATION -->
 `
 }
 
-func updateAgentsFile(repoPath string) error {
+func getDingablesReadme() string {
+	return "# Issue Tracking with dingles\n\n" +
+		"**IMPORTANT**: This project uses **dingles** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.\n\n" +
+		"## Quick Start\n\n" +
+		"- `dingles ready` - Check for ready work\n" +
+		"- `dingles create \"Title\" --description \"Details\" --priority 0` - Create issue\n" +
+		"- `dingles claim <id>` - Claim an issue\n" +
+		"- `dingles close <id> --reason \"Done\"` - Close when done\n\n" +
+		"## Issue Types\n\n" +
+		"- `task` - General work item (default)\n" +
+		"- `bug` - Bug report\n" +
+		"- `epic` - Large feature with subtasks\n\n" +
+		"## Priorities\n\n" +
+		"- `0` (P0) - Critical\n" +
+		"- `1` (P1) - High\n" +
+		"- `2` (P2) - Medium (default)\n" +
+		"- `3` (P3) - Low\n" +
+		"- `4` (P4) - Backlog\n\n" +
+		"## Workflow\n\n" +
+		"1. `dingles ready` - Find unblocked issues\n" +
+		"2. `dingles claim <id>` - Claim your task\n" +
+		"3. Work on it\n" +
+		"4. `dingles close <id> --reason \"Done\"` - Complete\n\n" +
+		"## Useful Commands\n\n" +
+		"- `dingles list` - List all issues\n" +
+		"- `dingles show <id>` - Show details\n" +
+		"- `dingles stats` - Statistics\n" +
+		"- `dingles tree` - Dependency tree\n" +
+		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
+		"## Rules\n\n" +
+		"- Use dingles for ALL task tracking\n" +
+		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
+		"- Link discovered work with `--depends-on`\n" +
+		"- Do NOT create markdown TODO lists\n"
+}
+
+func updateAgentsFile(repoPath, dinglesPath string) error {
 	agentsFile := filepath.Join(repoPath, "AGENTS.md")
 
 	content := ""
@@ -630,7 +598,12 @@ func updateAgentsFile(repoPath string) error {
 		return fmt.Errorf("failed to write AGENTS.md: %w", err)
 	}
 
-	info("Updated AGENTS.md with dingles instructions")
+	readmeFile := filepath.Join(dinglesPath, "README.md")
+	if err := os.WriteFile(readmeFile, []byte(getDingablesReadme()), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", readmeFile, err)
+	}
+
+	info("Updated AGENTS.md and created .dingles/README.md")
 	return nil
 }
 
