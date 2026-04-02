@@ -6,17 +6,21 @@
 2. **Git Integration**: Issues stored in a text file that can be committed, pushed, and pulled
 3. **AI-Friendly**: Machine-readable output (JSON), easy to script and automate
 4. **Dependency Tracking**: Issues can depend on other issues, with cycle detection
+5. **Team-Ready**: Git hooks for sync, branch merging for collaboration
 
 ## Architecture
 
-### Storage
+### Storage Modes
 
-Issues are stored as events in `.dingles/events.jsonl`. Each line is a JSON object representing either:
-- A create event (when an issue is created)
-- An update event (when an issue is modified)
-- A delete event (when an issue is deleted)
+Dingles supports two storage modes:
 
-The current state of an issue is determined by replaying all events. This append-only log format makes it easy to:
+#### JSONL Mode (`--mode jsonl`)
+Issues are stored as events in `.dingles/events.jsonl`. Each line is a JSON object.
+
+#### Branch Mode (`--mode branch`) (Default)
+Issues are stored in a dedicated git branch (`.dingles/issues`). Each issue is a separate JSON file, allowing for easier merging and conflict resolution.
+
+Both modes use an append-only event log format that makes it easy to:
 - Track history and changes
 - Sync via git
 - Reconstruct state at any point
@@ -78,10 +82,11 @@ Circular dependencies are detected and prevented at creation time.
 
 The store layer handles:
 - Creating, reading, updating, deleting issues
-- Appending events to the JSONL file
+- Appending events to the JSONL file (or branch files)
 - Replaying events to reconstruct current state
 - Detecting circular dependencies
 - Compacting closed issues
+- Merging issues from other branches
 
 ### Git (`internal/git`)
 
@@ -90,6 +95,7 @@ The git layer provides:
 - Committing changes with a message
 - Checking for uncommitted changes
 - Stashing changes
+- Branch operations (for branch storage mode)
 
 ### CLI (`cmd/dingles` and `internal/commands`)
 
@@ -98,12 +104,22 @@ The CLI layer provides the user interface:
 - Coordinating with the store
 - Formatting output (table or JSON)
 - Handling verbose/debug modes
+- Installing git hooks
+
+### Git Hooks (`.dingles/hooks/`)
+
+Dingles includes shell scripts for git hooks that ensure issues stay synced:
+- **pre-commit**: Flushes pending changes before commit
+- **pre-push**: Blocks push if there are uncommitted changes to events file
+- **post-merge**: Syncs issues after git pull/merge
+
+Hooks can be installed locally (`.git/hooks/`) or shared (`.dingles-hooks/` with `core.hooksPath`).
 
 ## Workflow
 
 ### Basic Workflow
 
-1. **Initialize**: `dingles init` creates `.dingles/events.jsonl`
+1. **Initialize**: `dingles init` creates `.dingles/` directory with events.jsonl and hooks
 2. **Create Issues**: `dingles create "Task name"`
 3. **Work**: Use `dingles ready` to find issues with no blockers
 4. **Claim**: `dingles claim <id>` to assign and mark in-progress
@@ -121,10 +137,28 @@ The CLI layer provides the user interface:
 
 For teams using git:
 
-1. Initialize in repo root
-2. Commit `.dingles/events.jsonl` to git
-3. Use `--commit` flag for auto-commits, or manually commit changes
-4. Pull changes to sync issues from other agents
+1. Initialize in repo root: `dingles init --agents`
+2. Install hooks: `dingles hooks` (or `dingles hooks --shared` for teams)
+3. Commit `.dingles/` to git
+4. Use `--commit` flag for auto-commits, or manually commit changes
+5. Pull changes to sync issues from other agents
+6. Use `dingles merge <branch>` to merge issues from feature branches
+
+### Hook Installation
+
+```bash
+# Local hooks (not version controlled)
+dingles hooks
+
+# Shared hooks (committed to repo)
+dingles hooks --shared
+# Then: git add .dingles-hooks/ && git commit -m "Add dingles hooks"
+```
+
+The hooks prevent:
+- Committing with un-synced issue changes
+- Pushing stale issues to remote
+- Stale local issues after pull/merge
 
 ## Design Decisions
 

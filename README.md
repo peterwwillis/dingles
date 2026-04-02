@@ -60,6 +60,8 @@ dingles close ding-abc123 --reason "Implemented"
 | `dingles tree [id]` | Show dependency tree |
 | `dingles delete <id>` | Delete an issue |
 | `dingles compact` | Remove closed issues from history |
+| `dingles merge <branch>` | Merge issues from another branch |
+| `dingles hooks [--shared]` | Install git hooks for dingles |
 
 ## Common Options
 
@@ -181,7 +183,9 @@ dingles --verbose list
 ```
 .
 ├── .dingles/
-│   └── events.jsonl    # All issue events (commit this)
+│   ├── events.jsonl    # All issue events (commit this)
+│   └── hooks/          # Git hook scripts (used by dingles hooks)
+├── .dingles-hooks/     # Shared hooks (if using --shared)
 └── .git/               # Git repository
 ```
 
@@ -230,6 +234,32 @@ git pull
 # Your local issues are automatically updated
 dingles list
 ```
+
+## Git Hooks
+
+Dingles includes git hooks to ensure issues stay synced with your commits and pushes:
+
+- **pre-commit**: Flushes pending changes before commit
+- **pre-push**: Blocks push if there are uncommitted dingles changes
+- **post-merge**: Syncs issues after git pull/merge
+
+### Install Hooks
+
+```bash
+# Install hooks to .git/hooks/ (local only)
+dingles hooks
+
+# Install to .dingles-hooks/ and configure git hooksPath (for teams)
+dingles hooks --shared
+```
+
+The `--shared` option is useful for teams because the hooks are stored in `.dingles-hooks/` which can be committed to the repository, ensuring all team members have the same hooks.
+
+### Hook Behavior
+
+- **pre-commit**: Runs `dingles compact --quiet` to ensure closed issues are compacted before commit
+- **pre-push**: Checks for uncommitted changes to `.dingles/events.jsonl` and blocks the push if there are any
+- **post-merge**: Runs `dingles compact --quiet` after pull/merge to sync local state
 
 ## Environment Variables
 
