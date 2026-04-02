@@ -17,6 +17,7 @@ import (
 type BranchStore struct {
 	basePath     string
 	issuesPath   string
+	configPath   string
 	git          GitOps
 	config       *types.Config
 	issuesBranch string
@@ -29,16 +30,22 @@ func newBranchStore(basePath string, git GitOps) (*BranchStore, error) {
 	}
 
 	issuesPath := filepath.Join(absPath, "issues")
+	configPath := filepath.Join(absPath, "config.json")
 
 	s := &BranchStore{
 		basePath:     absPath,
 		issuesPath:   issuesPath,
+		configPath:   configPath,
 		git:          git,
 		issuesBranch: "issues",
 	}
 
 	if err := os.MkdirAll(issuesPath, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create directory: %w", err)
+	}
+
+	if err := s.loadConfig(); err != nil {
+		return nil, err
 	}
 
 	return s, nil
@@ -68,6 +75,49 @@ func (s *BranchStore) SetConfig(cfg *types.Config) error {
 	if cfg.IssuesBranch != "" {
 		s.issuesBranch = cfg.IssuesBranch
 	}
+	return s.saveConfig()
+}
+
+func (s *BranchStore) loadConfig() error {
+	data, err := os.ReadFile(s.configPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			s.config = &types.Config{
+				Mode:         types.ModeBranch,
+				IssuesBranch: s.issuesBranch,
+				AutoSync:     true,
+			}
+			return nil
+		}
+		return fmt.Errorf("failed to read config: %w", err)
+	}
+
+	var cfg types.Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("failed to parse config: %w", err)
+	}
+
+	s.config = &cfg
+	if cfg.IssuesBranch != "" {
+		s.issuesBranch = cfg.IssuesBranch
+	}
+	return nil
+}
+
+func (s *BranchStore) saveConfig() error {
+	if s.config == nil {
+		return nil
+	}
+
+	data, err := json.MarshalIndent(s.config, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal config: %w", err)
+	}
+
+	if err := os.WriteFile(s.configPath, data, 0644); err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+
 	return nil
 }
 
@@ -106,8 +156,10 @@ func (s *BranchStore) ensureDir(id string) error {
 }
 
 func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
-	if err := s.Sync(); err != nil {
-		return nil, err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
 	}
 
 	id := generateID(title)
@@ -138,8 +190,10 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 		return nil, err
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return issue, nil
@@ -206,8 +260,10 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 }
 
 func (s *BranchStore) UpdateIssue(id, title, description, assignee string, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
-	if err := s.Sync(); err != nil {
-		return nil, err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
 	}
 
 	issue, err := s.GetIssue(id)
@@ -247,16 +303,20 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee string, statu
 		return nil, err
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return issue, nil
 }
 
 func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
-	if err := s.Sync(); err != nil {
-		return nil, err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
 	}
 
 	issue, err := s.GetIssue(id)
@@ -285,16 +345,20 @@ func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, e
 		return nil, err
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return issue, nil
 }
 
 func (s *BranchStore) DeleteIssue(id string, force bool) error {
-	if err := s.Sync(); err != nil {
-		return err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return err
+		}
 	}
 
 	_, err := s.GetIssue(id)
@@ -307,16 +371,20 @@ func (s *BranchStore) DeleteIssue(id string, force bool) error {
 		return fmt.Errorf("failed to delete issue file: %w", err)
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return nil
 }
 
 func (s *BranchStore) ClaimIssue(id, assignee string, force bool) (*types.Issue, error) {
-	if err := s.Sync(); err != nil {
-		return nil, err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
 	}
 
 	issue, err := s.GetIssue(id)
@@ -343,8 +411,10 @@ func (s *BranchStore) ClaimIssue(id, assignee string, force bool) (*types.Issue,
 		return nil, err
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return issue, nil
@@ -393,8 +463,10 @@ func (s *BranchStore) GetStats() (total, open, closed int, err error) {
 }
 
 func (s *BranchStore) AddDependency(childID, parentID string, force bool) error {
-	if err := s.Sync(); err != nil {
-		return err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return err
+		}
 	}
 
 	child, err := s.GetIssue(childID)
@@ -417,16 +489,20 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 		return err
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return nil
 }
 
 func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) error {
-	if err := s.Sync(); err != nil {
-		return err
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return err
+		}
 	}
 
 	child, err := s.GetIssue(childID)
@@ -450,8 +526,10 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 		return err
 	}
 
-	if err := s.git.Push(s.issuesBranch); err != nil {
-		return fmt.Errorf("failed to push to issues branch: %w", err)
+	if s.git != nil {
+		if err := s.git.Push(s.issuesBranch); err != nil {
+			return fmt.Errorf("failed to push to issues branch: %w", err)
+		}
 	}
 
 	return nil

@@ -25,6 +25,7 @@ var (
 type JSONLStore struct {
 	basePath   string
 	eventsPath string
+	configPath string
 	git        GitOps
 	config     *types.Config
 }
@@ -36,15 +37,21 @@ func newJSONLStore(basePath string, git GitOps) (*JSONLStore, error) {
 	}
 
 	eventsPath := filepath.Join(absPath, "events.jsonl")
+	configPath := filepath.Join(absPath, "config.json")
 
 	s := &JSONLStore{
 		basePath:   absPath,
 		eventsPath: eventsPath,
+		configPath: configPath,
 		git:        git,
 	}
 
 	if err := os.MkdirAll(absPath, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create directory: %w", err)
+	}
+
+	if err := s.loadConfig(); err != nil {
+		return nil, err
 	}
 
 	return s, nil
@@ -71,6 +78,46 @@ func (s *JSONLStore) Config() (*types.Config, error) {
 
 func (s *JSONLStore) SetConfig(cfg *types.Config) error {
 	s.config = cfg
+	return s.saveConfig()
+}
+
+func (s *JSONLStore) loadConfig() error {
+	data, err := os.ReadFile(s.configPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			s.config = &types.Config{
+				Mode:         types.ModeJSONL,
+				IssuesBranch: "issues",
+				AutoSync:     false,
+			}
+			return nil
+		}
+		return fmt.Errorf("failed to read config: %w", err)
+	}
+
+	var cfg types.Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("failed to parse config: %w", err)
+	}
+
+	s.config = &cfg
+	return nil
+}
+
+func (s *JSONLStore) saveConfig() error {
+	if s.config == nil {
+		return nil
+	}
+
+	data, err := json.MarshalIndent(s.config, "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal config: %w", err)
+	}
+
+	if err := os.WriteFile(s.configPath, data, 0644); err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+
 	return nil
 }
 

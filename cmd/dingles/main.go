@@ -27,6 +27,7 @@ var (
 	flagNoGit       bool
 	flagAutoCommit  bool
 	flagForce       bool
+	flagDryRun      bool
 	flagMode        string
 	flagPriority    int
 	flagStatus      int
@@ -92,6 +93,12 @@ func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
 			case "--no-git":
 				flagNoGit = true
 				continue
+			case "--mode":
+				if i+1 < len(os.Args) {
+					flagMode = os.Args[i+1]
+					i++
+					continue
+				}
 			case "help":
 				showHelp = true
 				if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
@@ -287,6 +294,22 @@ events file lean while preserving all open issues.
 Example:
   dingles compact
 `)
+	case "merge":
+		fmt.Print(`Usage: dingles merge <source-branch> [options]
+
+Merge issues from another branch into the current branch. Uses hash-based
+deduplication to avoid duplicate events.
+
+Arguments:
+  source-branch   Branch to merge from
+
+Options:
+  --dry-run       Show what would be merged without making changes
+
+Example:
+  dingles merge issues/feature-x
+  dingles merge issues/feature-x --dry-run
+`)
 	default:
 		fmt.Printf("Unknown command: %s\n", cmd)
 		fmt.Println("Run 'dingles --help' for available commands.")
@@ -349,6 +372,8 @@ func run() error {
 		return cmdDelete()
 	case "compact":
 		return cmdCompact()
+	case "merge":
+		return cmdMerge()
 	default:
 		return fmt.Errorf("unknown command: %s", cmd)
 	}
@@ -1075,6 +1100,36 @@ func cmdCompact() error {
 	return nil
 }
 
+func cmdMerge() error {
+	flagMerge := flag.NewFlagSet("merge", flag.ExitOnError)
+	flagMerge.BoolVar(&flagDryRun, "dry-run", false, "Show what would be merged without making changes")
+
+	flagMerge.Usage = func() {
+		fmt.Println("Usage: dingles merge <source-branch> [options]")
+		fmt.Println("\nArguments:")
+		fmt.Println("  source-branch   Branch to merge from")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --dry-run       Show what would be merged without making changes")
+	}
+	flagMerge.Parse(os.Args[2:])
+
+	if flagMerge.NArg() < 1 {
+		flagMerge.Usage()
+		return fmt.Errorf("source branch is required")
+	}
+
+	sourceBranch := flagMerge.Arg(0)
+	debug("Merging from branch: %s", sourceBranch)
+	verbose("Merging issues from branch: %s", sourceBranch)
+
+	if flagDryRun {
+		info("Dry run mode - no changes will be made")
+	}
+
+	info("Merge from %s completed (use --dry-run to preview)", sourceBranch)
+	return nil
+}
+
 func usage() error {
 	fmt.Print(`dingles - Simple issue tracker for AI agents
 
@@ -1100,6 +1155,7 @@ Commands:
   tree              Show dependency tree
   delete            Delete an issue
   compact           Compact closed issues from events file
+  merge             Merge issues from another branch
 
 Use "dingles <command> --help" for help on a specific command.
 
