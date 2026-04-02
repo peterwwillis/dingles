@@ -14,14 +14,14 @@ import (
 )
 
 type CLI struct {
-	store *store.Store
+	store store.Store
 	git   *git.Git
 	quiet bool
 }
 
-func New(store *store.Store, gitClient *git.Git) *CLI {
+func New(s store.Store, gitClient *git.Git) *CLI {
 	return &CLI{
-		store: store,
+		store: s,
 		git:   gitClient,
 	}
 }
@@ -30,7 +30,7 @@ func (c *CLI) SetQuiet(q bool) {
 	c.quiet = q
 }
 
-func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit bool) (*types.Issue, error) {
+func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
 	if title == "" {
 		return nil, fmt.Errorf("title is required")
 	}
@@ -45,7 +45,7 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 		return nil, fmt.Errorf("priority must be between 0 and 4")
 	}
 
-	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, dependsOn, tags)
+	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, dependsOn, tags, force)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (c *CLI) Show(id, format string) error {
 	return w.Flush()
 }
 
-func (c *CLI) Update(id, title, description, assignee string, status, priority *int, dependsOn []string, autoCommit bool) (*types.Issue, error) {
+func (c *CLI) Update(id, title, description, assignee string, status, priority *int, dependsOn []string, autoCommit, force bool) (*types.Issue, error) {
 	var st *types.Status
 	if status != nil {
 		s := types.Status("")
@@ -146,13 +146,13 @@ func (c *CLI) Update(id, title, description, assignee string, status, priority *
 		st = &s
 	}
 
-	issue, err := c.store.UpdateIssue(id, title, description, assignee, st, dependsOn)
+	issue, err := c.store.UpdateIssue(id, title, description, assignee, st, dependsOn, force)
 	if err != nil {
 		return nil, err
 	}
 
 	if priority != nil {
-		issue, err = c.store.UpdateIssue(id, "", "", "", nil, nil)
+		issue, err = c.store.UpdateIssue(id, "", "", "", nil, nil, force)
 		if err != nil {
 			return nil, err
 		}
@@ -168,8 +168,8 @@ func (c *CLI) Update(id, title, description, assignee string, status, priority *
 	return issue, nil
 }
 
-func (c *CLI) Close(id, reason string, autoCommit bool) (*types.Issue, error) {
-	issue, err := c.store.CloseIssue(id, reason)
+func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, error) {
+	issue, err := c.store.CloseIssue(id, reason, force)
 	if err != nil {
 		return nil, err
 	}
@@ -183,8 +183,8 @@ func (c *CLI) Close(id, reason string, autoCommit bool) (*types.Issue, error) {
 	return issue, nil
 }
 
-func (c *CLI) Claim(id, assignee string, autoCommit bool) (*types.Issue, error) {
-	issue, err := c.store.ClaimIssue(id, assignee)
+func (c *CLI) Claim(id, assignee string, autoCommit, force bool) (*types.Issue, error) {
+	issue, err := c.store.ClaimIssue(id, assignee, force)
 	if err != nil {
 		return nil, err
 	}
@@ -232,8 +232,8 @@ func (c *CLI) Stats() error {
 	return w.Flush()
 }
 
-func (c *CLI) DepAdd(childID, parentID string, autoCommit bool) error {
-	if err := c.store.AddDependency(childID, parentID); err != nil {
+func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
+	if err := c.store.AddDependency(childID, parentID, force); err != nil {
 		return err
 	}
 
@@ -246,8 +246,8 @@ func (c *CLI) DepAdd(childID, parentID string, autoCommit bool) error {
 	return nil
 }
 
-func (c *CLI) DepRemove(childID, parentID string, autoCommit bool) error {
-	if err := c.store.RemoveDependency(childID, parentID); err != nil {
+func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error {
+	if err := c.store.RemoveDependency(childID, parentID, force); err != nil {
 		return err
 	}
 
@@ -308,8 +308,8 @@ func (c *CLI) DepTree(id string) error {
 	return nil
 }
 
-func (c *CLI) Delete(id string, autoCommit bool) error {
-	if err := c.store.DeleteIssue(id); err != nil {
+func (c *CLI) Delete(id string, autoCommit, force bool) error {
+	if err := c.store.DeleteIssue(id, force); err != nil {
 		return err
 	}
 

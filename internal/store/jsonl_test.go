@@ -10,13 +10,13 @@ import (
 
 func TestStore(t *testing.T) {
 	tmpDir := t.TempDir()
-	s, err := New(tmpDir)
+	s, err := New(tmpDir, types.ModeJSONL, nil)
 	if err != nil {
 		t.Fatalf("failed to create store: %v", err)
 	}
 
 	t.Run("CreateIssue", func(t *testing.T) {
-		issue, err := s.CreateIssue("Test Issue", "Description", types.TypeTask, types.PriorityP1, "user", "", nil, nil)
+		issue, err := s.CreateIssue("Test Issue", "Description", types.TypeTask, types.PriorityP1, "user", "", nil, nil, false)
 		if err != nil {
 			t.Fatalf("failed to create issue: %v", err)
 		}
@@ -35,7 +35,7 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("GetIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Get Test", "", types.TypeBug, types.PriorityP0, "", "", nil, nil)
+		created, _ := s.CreateIssue("Get Test", "", types.TypeBug, types.PriorityP0, "", "", nil, nil, false)
 
 		got, err := s.GetIssue(created.ID)
 		if err != nil {
@@ -57,8 +57,8 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("ListIssues", func(t *testing.T) {
-		s.CreateIssue("List Test 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		s.CreateIssue("List Test 2", "", types.TypeBug, types.PriorityP1, "", "", nil, nil)
+		s.CreateIssue("List Test 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		s.CreateIssue("List Test 2", "", types.TypeBug, types.PriorityP1, "", "", nil, nil, false)
 
 		issues, err := s.ListIssues()
 		if err != nil {
@@ -70,10 +70,10 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("UpdateIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
 		status := types.StatusInProgress
-		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", &status, nil)
+		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", &status, nil, false)
 		if err != nil {
 			t.Fatalf("failed to update issue: %v", err)
 		}
@@ -89,9 +89,9 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("CloseIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		created, _ := s.CreateIssue("Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		closed, err := s.CloseIssue(created.ID, "Fixed")
+		closed, err := s.CloseIssue(created.ID, "Fixed", false)
 		if err != nil {
 			t.Fatalf("failed to close issue: %v", err)
 		}
@@ -107,19 +107,19 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("CloseIssue_AlreadyClosed", func(t *testing.T) {
-		created, _ := s.CreateIssue("Double Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
-		s.CloseIssue(created.ID, "First close")
+		created, _ := s.CreateIssue("Double Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		s.CloseIssue(created.ID, "First close", false)
 
-		_, err := s.CloseIssue(created.ID, "Second close")
+		_, err := s.CloseIssue(created.ID, "Second close", false)
 		if err == nil {
 			t.Error("expected error when closing already closed issue")
 		}
 	})
 
 	t.Run("ClaimIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Claim Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		created, _ := s.CreateIssue("Claim Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		claimed, err := s.ClaimIssue(created.ID, "claimer")
+		claimed, err := s.ClaimIssue(created.ID, "claimer", false)
 		if err != nil {
 			t.Fatalf("failed to claim issue: %v", err)
 		}
@@ -132,18 +132,18 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("ClaimIssue_ClosedIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Claim Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
-		s.CloseIssue(created.ID, "Close it")
+		created, _ := s.CreateIssue("Claim Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		s.CloseIssue(created.ID, "Close it", false)
 
-		_, err := s.ClaimIssue(created.ID, "claimer")
+		_, err := s.ClaimIssue(created.ID, "claimer", false)
 		if err == nil {
 			t.Error("expected error when claiming closed issue")
 		}
 	})
 
 	t.Run("GetReadyIssues", func(t *testing.T) {
-		s.CreateIssue("Ready 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		ready2, _ := s.CreateIssue("Ready 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		s.CreateIssue("Ready 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		ready2, _ := s.CreateIssue("Ready 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
 		ready, err := s.GetReadyIssues()
 		if err != nil {
@@ -153,7 +153,7 @@ func TestStore(t *testing.T) {
 			t.Errorf("expected at least 2 ready issues, got %d", len(ready))
 		}
 
-		s.CloseIssue(ready2.ID, "Done")
+		s.CloseIssue(ready2.ID, "Done", false)
 		ready, _ = s.GetReadyIssues()
 		found := false
 		for _, r := range ready {
@@ -168,8 +168,8 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("GetReadyIssues_WithDependencies", func(t *testing.T) {
-		parent, _ := s.CreateIssue("Parent Task", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		child, _ := s.CreateIssue("Child Task", "", types.TypeTask, types.PriorityP0, "", "", []string{parent.ID}, nil)
+		parent, _ := s.CreateIssue("Parent Task", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		child, _ := s.CreateIssue("Child Task", "", types.TypeTask, types.PriorityP0, "", "", []string{parent.ID}, nil, false)
 
 		ready, err := s.GetReadyIssues()
 		if err != nil {
@@ -182,7 +182,7 @@ func TestStore(t *testing.T) {
 			}
 		}
 
-		s.CloseIssue(parent.ID, "Done")
+		s.CloseIssue(parent.ID, "Done", false)
 		ready, _ = s.GetReadyIssues()
 
 		found := false
@@ -198,10 +198,10 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("AddDependency", func(t *testing.T) {
-		parent, _ := s.CreateIssue("Dep Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		child, _ := s.CreateIssue("Dep Child", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		parent, _ := s.CreateIssue("Dep Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		child, _ := s.CreateIssue("Dep Child", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		err := s.AddDependency(child.ID, parent.ID)
+		err := s.AddDependency(child.ID, parent.ID, false)
 		if err != nil {
 			t.Fatalf("failed to add dependency: %v", err)
 		}
@@ -213,31 +213,31 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("AddDependency_Duplicate", func(t *testing.T) {
-		parent, _ := s.CreateIssue("Dup Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		child, _ := s.CreateIssue("Dup Child", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		parent, _ := s.CreateIssue("Dup Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		child, _ := s.CreateIssue("Dup Child", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		s.AddDependency(child.ID, parent.ID)
-		err := s.AddDependency(child.ID, parent.ID)
+		s.AddDependency(child.ID, parent.ID, false)
+		err := s.AddDependency(child.ID, parent.ID, false)
 		if err != nil {
 			t.Error("adding duplicate dependency should not error")
 		}
 	})
 
 	t.Run("AddDependency_Circular", func(t *testing.T) {
-		t1, _ := s.CreateIssue("Circ 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		t2, _ := s.CreateIssue("Circ 2", "", types.TypeTask, types.PriorityP0, "", "", []string{t1.ID}, nil)
+		t1, _ := s.CreateIssue("Circ 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		t2, _ := s.CreateIssue("Circ 2", "", types.TypeTask, types.PriorityP0, "", "", []string{t1.ID}, nil, false)
 
-		err := s.AddDependency(t1.ID, t2.ID)
+		err := s.AddDependency(t1.ID, t2.ID, false)
 		if err != ErrCircularDep {
 			t.Errorf("expected ErrCircularDep, got %v", err)
 		}
 	})
 
 	t.Run("RemoveDependency", func(t *testing.T) {
-		parent, _ := s.CreateIssue("Remove Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		child, _ := s.CreateIssue("Remove Child", "", types.TypeTask, types.PriorityP1, "", "", []string{parent.ID}, nil)
+		parent, _ := s.CreateIssue("Remove Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		child, _ := s.CreateIssue("Remove Child", "", types.TypeTask, types.PriorityP1, "", "", []string{parent.ID}, nil, false)
 
-		err := s.RemoveDependency(child.ID, parent.ID)
+		err := s.RemoveDependency(child.ID, parent.ID, false)
 		if err != nil {
 			t.Fatalf("failed to remove dependency: %v", err)
 		}
@@ -249,9 +249,9 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("DeleteIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Delete Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		created, _ := s.CreateIssue("Delete Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		err := s.DeleteIssue(created.ID)
+		err := s.DeleteIssue(created.ID, false)
 		if err != nil {
 			t.Fatalf("failed to delete issue: %v", err)
 		}
@@ -263,9 +263,9 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("GetStats", func(t *testing.T) {
-		s.CreateIssue("Stats Open", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
-		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
-		s.CloseIssue(closedIssue.ID, "Done")
+		s.CreateIssue("Stats Open", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		s.CloseIssue(closedIssue.ID, "Done", false)
 
 		total, open, closedCount, err := s.GetStats()
 		if err != nil {
@@ -281,11 +281,11 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("Compact", func(t *testing.T) {
-		closed1, _ := s.CreateIssue("Compact 1", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
-		closed2, _ := s.CreateIssue("Compact 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
-		open, _ := s.CreateIssue("Compact Open", "", types.TypeTask, types.PriorityP0, "", "", nil, nil)
-		s.CloseIssue(closed1.ID, "Done")
-		s.CloseIssue(closed2.ID, "Done")
+		closed1, _ := s.CreateIssue("Compact 1", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		closed2, _ := s.CreateIssue("Compact 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		open, _ := s.CreateIssue("Compact Open", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		s.CloseIssue(closed1.ID, "Done", false)
+		s.CloseIssue(closed2.ID, "Done", false)
 
 		err := s.Compact()
 		if err != nil {
@@ -317,24 +317,24 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("IssueTypes", func(t *testing.T) {
-		task, _ := s.CreateIssue("Type Task", "", types.TypeTask, types.PriorityP1, "", "", nil, nil)
+		task, _ := s.CreateIssue("Type Task", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		if task.Type != types.TypeTask {
 			t.Errorf("expected type 'task', got '%s'", task.Type)
 		}
 
-		bug, _ := s.CreateIssue("Type Bug", "", types.TypeBug, types.PriorityP1, "", "", nil, nil)
+		bug, _ := s.CreateIssue("Type Bug", "", types.TypeBug, types.PriorityP1, "", "", nil, nil, false)
 		if bug.Type != types.TypeBug {
 			t.Errorf("expected type 'bug', got '%s'", bug.Type)
 		}
 
-		epic, _ := s.CreateIssue("Type Epic", "", types.TypeEpic, types.PriorityP1, "", "", nil, nil)
+		epic, _ := s.CreateIssue("Type Epic", "", types.TypeEpic, types.PriorityP1, "", "", nil, nil, false)
 		if epic.Type != types.TypeEpic {
 			t.Errorf("expected type 'epic', got '%s'", epic.Type)
 		}
 	})
 
 	t.Run("IssueTags", func(t *testing.T) {
-		issue, err := s.CreateIssue("Tags Test", "", types.TypeTask, types.PriorityP1, "", "", nil, []string{"frontend", "urgent"})
+		issue, err := s.CreateIssue("Tags Test", "", types.TypeTask, types.PriorityP1, "", "", nil, []string{"frontend", "urgent"}, false)
 		if err != nil {
 			t.Fatalf("failed to create issue with tags: %v", err)
 		}
@@ -344,8 +344,8 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("IssueParent", func(t *testing.T) {
-		parent, _ := s.CreateIssue("Parent Issue", "", types.TypeEpic, types.PriorityP0, "", "", nil, nil)
-		child, _ := s.CreateIssue("Child Issue", "", types.TypeTask, types.PriorityP1, "", parent.ID, nil, nil)
+		parent, _ := s.CreateIssue("Parent Issue", "", types.TypeEpic, types.PriorityP0, "", "", nil, nil, false)
+		child, _ := s.CreateIssue("Child Issue", "", types.TypeTask, types.PriorityP1, "", parent.ID, nil, nil, false)
 
 		if child.Parent != parent.ID {
 			t.Errorf("expected parent '%s', got '%s'", parent.ID, child.Parent)
@@ -410,7 +410,7 @@ func TestNew(t *testing.T) {
 		tmpDir := t.TempDir()
 		newPath := filepath.Join(tmpDir, "subdir", "nested")
 
-		s, err := New(newPath)
+		s, err := New(newPath, types.ModeJSONL, nil)
 		if err != nil {
 			t.Fatalf("failed to create store: %v", err)
 		}

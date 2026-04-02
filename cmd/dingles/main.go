@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"peterw.io/dingles/internal/commands"
 	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/store"
+	"peterw.io/dingles/internal/types"
 )
 
 const (
@@ -24,6 +26,8 @@ var (
 	flagFormat      string
 	flagNoGit       bool
 	flagAutoCommit  bool
+	flagForce       bool
+	flagMode        string
 	flagPriority    int
 	flagStatus      int
 	flagType        string
@@ -118,10 +122,12 @@ and events.jsonl file for storing issues.
 
 Options:
   --agents   Create or update AGENTS.md with dingles instructions for AI agents
+  --mode     Storage mode: "jsonl" (default) or "branch"
 
 Example:
   dingles init
   dingles init --agents
+  dingles init --mode branch
 `)
 	case "create":
 		fmt.Print(`Usage: dingles create [options] <title>
@@ -180,6 +186,7 @@ Options:
   --status int           New status (0=open, 1=in_progress, 2=closed)
   --depends-on string    Comma-separated dependency IDs
   --commit               Auto-commit changes
+  --force                Force operation (override conflicts)
 
 Example:
   dingles update --priority 0 ding-abc123
@@ -193,6 +200,7 @@ Close an issue.
 Options:
   --reason string   Reason for closing
   --commit          Auto-commit changes
+  --force           Force operation (override conflicts)
 
 Example:
   dingles close --reason "Fixed" ding-abc123
@@ -205,6 +213,7 @@ Claim an issue (marks it as in_progress and assigns it).
 Options:
   --assignee string   Assignee (default: current user)
   --commit            Auto-commit changes
+  --force             Force operation (override conflicts)
 
 Example:
   dingles claim ding-abc123
@@ -264,6 +273,7 @@ Delete an issue.
 
 Options:
   --commit   Auto-commit changes
+  --force    Force operation (override conflicts)
 
 Example:
   dingles delete ding-abc123
@@ -356,32 +366,85 @@ func getCLI() (*commands.CLI, error) {
 	}
 
 	dinglesPath := filepath.Join(repoRoot, dinglesDir)
-	s, err := store.New(dinglesPath)
+
+	mode := types.ModeJSONL
+	if flagMode == "branch" {
+		mode = types.ModeBranch
+	}
+
+	var g store.GitOps
+	if !flagNoGit {
+		gitClient, err := git.New(repoRoot)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create git client: %w", err)
+		}
+		g = &gitOpsAdapter{gitClient}
+	}
+
+	s, err := store.New(dinglesPath, mode, g)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create store: %w", err)
 	}
 
-	var g *git.Git
-	if !flagNoGit {
-		g, err = git.New(repoRoot)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create git client: %w", err)
-		}
-	}
-
-	cli := commands.New(s, g)
+	cli := commands.New(s, nil)
 	cli.SetQuiet(flagQuiet)
 	debug("CLI initialized with quiet=%v, verbose=%v, debug=%v", flagQuiet, flagVerbose, flagDebug)
 	return cli, nil
 }
 
+type gitOpsAdapter struct {
+	git *git.Git
+}
+
+func (a *gitOpsAdapter) Pull(branch string) error {
+	args := []string{"-C", a.git.RepoPath(), "pull", "origin", branch}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func (a *gitOpsAdapter) Push(branch string) error {
+	args := []string{"-C", a.git.RepoPath(), "push", "origin", branch}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func (a *gitOpsAdapter) HasLocalChanges(branch string) (bool, error) {
+	return false, nil
+}
+
+func (a *gitOpsAdapter) Branch() (string, error) {
+	return a.git.Branch()
+}
+
+func (a *gitOpsAdapter) Fetch(branch string) error {
+	args := []string{"-C", a.git.RepoPath(), "fetch", "origin", branch}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func (a *gitOpsAdapter) MergeFrom(branch string) error {
+	args := []string{"-C", a.git.RepoPath(), "merge", branch}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
 func cmdInit() error {
 	flagInit := flag.NewFlagSet("init", flag.ExitOnError)
 	flagInit.BoolVar(&flagAgents, "agents", false, "Create or update AGENTS.md with dingles instructions")
+	flagInit.StringVar(&flagMode, "mode", "jsonl", "Storage mode: jsonl or branch")
 	flagInit.Usage = func() {
 		fmt.Println("Usage: dingles init [options]")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --agents   Create or update AGENTS.md with dingles instructions")
+		fmt.Println("  --mode     Storage mode: jsonl (default) or branch")
 	}
 	flagInit.Parse(os.Args[2:])
 
@@ -601,7 +664,7 @@ func cmdCreate() error {
 	debug("Creating issue: title=%q, type=%s, priority=%d", title, flagType, flagPriority)
 	verbose("Creating issue: %s", title)
 
-	issue, err := cli.Create(title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags, flagAutoCommit)
+	issue, err := cli.Create(title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -673,6 +736,7 @@ func cmdUpdate() error {
 	flagUpdate.IntVar(&flagStatus, "status", -1, "New status (0=open, 1=in_progress, 2=closed)")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 
 	flagUpdate.Usage = func() {
 		fmt.Println("Usage: dingles update [options] <issue-id>")
@@ -683,6 +747,7 @@ func cmdUpdate() error {
 		fmt.Println("  --status int          New status (0=open, 1=in_progress, 2=closed)")
 		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
 		fmt.Println("  --commit              Auto-commit changes")
+		fmt.Println("  --force               Force operation (override conflicts)")
 	}
 	flagUpdate.Parse(os.Args[2:])
 
@@ -718,7 +783,7 @@ func cmdUpdate() error {
 	debug("Updating issue: %s", id)
 	verbose("Updating issue: %s", id)
 
-	issue, err := cli.Update(id, "", flagDescription, flagAssignee, statusPtr, nil, dependsOn, flagAutoCommit)
+	issue, err := cli.Update(id, "", flagDescription, flagAssignee, statusPtr, nil, dependsOn, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -731,12 +796,14 @@ func cmdClose() error {
 	flagClose := flag.NewFlagSet("close", flag.ExitOnError)
 	reason := flagClose.String("reason", "", "Reason for closing")
 	flagClose.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagClose.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 
 	flagClose.Usage = func() {
 		fmt.Println("Usage: dingles close [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --reason string   Reason for closing")
 		fmt.Println("  --commit          Auto-commit changes")
+		fmt.Println("  --force           Force operation (override conflicts)")
 	}
 	flagClose.Parse(os.Args[2:])
 
@@ -754,7 +821,7 @@ func cmdClose() error {
 	debug("Closing issue: %s, reason: %q", issueID, *reason)
 	verbose("Closing issue: %s", issueID)
 
-	issue, err := cli.Close(issueID, *reason, flagAutoCommit)
+	issue, err := cli.Close(issueID, *reason, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -767,12 +834,14 @@ func cmdClaim() error {
 	flagClaim := flag.NewFlagSet("claim", flag.ExitOnError)
 	flagClaim.StringVar(&flagAssignee, "assignee", "", "Assignee (default: current user)")
 	flagClaim.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagClaim.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 
 	flagClaim.Usage = func() {
 		fmt.Println("Usage: dingles claim [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --assignee string   Assignee (default: current user)")
 		fmt.Println("  --commit            Auto-commit changes")
+		fmt.Println("  --force             Force operation (override conflicts)")
 	}
 	flagClaim.Parse(os.Args[2:])
 
@@ -798,7 +867,7 @@ func cmdClaim() error {
 	debug("Claiming issue: %s for assignee: %s", issueID, assignee)
 	verbose("Claiming issue: %s", issueID)
 
-	issue, err := cli.Claim(issueID, assignee, flagAutoCommit)
+	issue, err := cli.Claim(issueID, assignee, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -888,7 +957,7 @@ func cmdDepAdd() error {
 	debug("Adding dependency: %s depends on %s", childID, parentID)
 	verbose("Adding dependency: %s -> %s", childID, parentID)
 
-	if err := cli.DepAdd(childID, parentID, flagAutoCommit); err != nil {
+	if err := cli.DepAdd(childID, parentID, flagAutoCommit, flagForce); err != nil {
 		return err
 	}
 
@@ -917,7 +986,7 @@ func cmdDepRemove() error {
 	debug("Removing dependency: %s depends on %s", childID, parentID)
 	verbose("Removing dependency: %s -> %s", childID, parentID)
 
-	if err := cli.DepRemove(childID, parentID, flagAutoCommit); err != nil {
+	if err := cli.DepRemove(childID, parentID, flagAutoCommit, flagForce); err != nil {
 		return err
 	}
 
@@ -957,11 +1026,13 @@ func cmdTree() error {
 func cmdDelete() error {
 	flagDelete := flag.NewFlagSet("delete", flag.ExitOnError)
 	flagDelete.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagDelete.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 
 	flagDelete.Usage = func() {
 		fmt.Println("Usage: dingles delete [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --commit   Auto-commit changes")
+		fmt.Println("  --force    Force operation (override conflicts)")
 	}
 	flagDelete.Parse(os.Args[2:])
 
@@ -979,7 +1050,7 @@ func cmdDelete() error {
 	debug("Deleting issue: %s", issueID)
 	verbose("Deleting issue: %s", issueID)
 
-	if err := cli.Delete(issueID, flagAutoCommit); err != nil {
+	if err := cli.Delete(issueID, flagAutoCommit, flagForce); err != nil {
 		return err
 	}
 

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,18 +16,20 @@ import (
 )
 
 var (
-	ErrIssueNotFound    = errors.New("issue not found")
-	ErrIssueExists      = errors.New("issue already exists")
-	ErrCircularDep      = errors.New("circular dependency detected")
-	ErrInvalidOperation = errors.New("invalid operation")
+	ErrIssueNotFound    = fmt.Errorf("issue not found")
+	ErrIssueExists      = fmt.Errorf("issue already exists")
+	ErrCircularDep      = fmt.Errorf("circular dependency detected")
+	ErrInvalidOperation = fmt.Errorf("invalid operation")
 )
 
-type Store struct {
+type JSONLStore struct {
 	basePath   string
 	eventsPath string
+	git        GitOps
+	config     *types.Config
 }
 
-func New(basePath string) (*Store, error) {
+func newJSONLStore(basePath string, git GitOps) (*JSONLStore, error) {
 	absPath, err := filepath.Abs(basePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get absolute path: %w", err)
@@ -36,9 +37,10 @@ func New(basePath string) (*Store, error) {
 
 	eventsPath := filepath.Join(absPath, "events.jsonl")
 
-	s := &Store{
+	s := &JSONLStore{
 		basePath:   absPath,
 		eventsPath: eventsPath,
+		git:        git,
 	}
 
 	if err := os.MkdirAll(absPath, 0755); err != nil {
@@ -48,12 +50,32 @@ func New(basePath string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) EventsPath() string {
+func (s *JSONLStore) EventsPath() string {
 	return s.eventsPath
 }
 
-func (s *Store) BasePath() string {
+func (s *JSONLStore) BasePath() string {
 	return s.basePath
+}
+
+func (s *JSONLStore) Config() (*types.Config, error) {
+	if s.config == nil {
+		s.config = &types.Config{
+			Mode:         types.ModeJSONL,
+			IssuesBranch: "issues",
+			AutoSync:     false,
+		}
+	}
+	return s.config, nil
+}
+
+func (s *JSONLStore) SetConfig(cfg *types.Config) error {
+	s.config = cfg
+	return nil
+}
+
+func (s *JSONLStore) Sync() error {
+	return nil
 }
 
 func generateID(title string) string {
@@ -62,7 +84,7 @@ func generateID(title string) string {
 	return "ding-" + hex.EncodeToString(h.Sum(nil))[:8]
 }
 
-func (s *Store) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string) (*types.Issue, error) {
+func (s *JSONLStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
 	id := generateID(title)
 
 	now := time.Now().UTC()
@@ -79,7 +101,9 @@ func (s *Store) CreateIssue(title, description string, issueType types.IssueType
 		Tags:        tags,
 		CreatedAt:   now,
 		UpdatedAt:   now,
+		Version:     1,
 	}
+	issue.Hash = issue.CalculateHash()
 
 	if err := s.appendEvent("create", issue, nil); err != nil {
 		return nil, err
@@ -88,7 +112,7 @@ func (s *Store) CreateIssue(title, description string, issueType types.IssueType
 	return issue, nil
 }
 
-func (s *Store) GetIssue(id string) (*types.Issue, error) {
+func (s *JSONLStore) GetIssue(id string) (*types.Issue, error) {
 	issues, err := s.ListIssues()
 	if err != nil {
 		return nil, err
@@ -103,7 +127,7 @@ func (s *Store) GetIssue(id string) (*types.Issue, error) {
 	return nil, ErrIssueNotFound
 }
 
-func (s *Store) ListIssues() ([]*types.Issue, error) {
+func (s *JSONLStore) ListIssues() ([]*types.Issue, error) {
 	file, err := os.Open(s.eventsPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -134,7 +158,7 @@ func (s *Store) ListIssues() ([]*types.Issue, error) {
 		}
 
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			return nil, fmt.Errorf("failed to parse event at line %d: %w", lineNum, err)
+			continue
 		}
 
 		events = append(events, eventLine{Type: ev.Type, IssueID: ev.IssueID, Issue: ev.Issue, Data: ev.Data})
@@ -148,10 +172,12 @@ func (s *Store) ListIssues() ([]*types.Issue, error) {
 		switch ev.Type {
 		case "create":
 			if ev.Issue != nil {
+				ev.Issue.Hash = ev.Issue.CalculateHash()
 				issueMap[ev.Issue.ID] = ev.Issue
 			}
 		case "update":
 			if ev.Issue != nil {
+				ev.Issue.Hash = ev.Issue.CalculateHash()
 				issueMap[ev.Issue.ID] = ev.Issue
 			}
 		case "delete":
@@ -183,10 +209,19 @@ type eventLine struct {
 	Data    json.RawMessage
 }
 
-func (s *Store) UpdateIssue(id, title, description, assignee string, status *types.Status, dependsOn []string) (*types.Issue, error) {
+func (s *JSONLStore) UpdateIssue(id, title, description, assignee string, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
+	}
+
+	if !force && issue.Status == types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "cannot modify closed issue",
+			Current:  issue,
+			Expected: issue.Version,
+		}
 	}
 
 	if title != "" {
@@ -208,6 +243,8 @@ func (s *Store) UpdateIssue(id, title, description, assignee string, status *typ
 		issue.DependsOn = dependsOn
 	}
 	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
 
 	if err := s.appendEvent("update", issue, nil); err != nil {
 		return nil, err
@@ -216,14 +253,19 @@ func (s *Store) UpdateIssue(id, title, description, assignee string, status *typ
 	return issue, nil
 }
 
-func (s *Store) CloseIssue(id, reason string) (*types.Issue, error) {
+func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
 	}
 
-	if issue.Status == types.StatusClosed {
-		return nil, fmt.Errorf("%w: issue is already closed", ErrInvalidOperation)
+	if !force && issue.Status == types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "issue is already closed",
+			Current:  issue,
+			Expected: issue.Version,
+		}
 	}
 
 	now := time.Now().UTC()
@@ -231,6 +273,8 @@ func (s *Store) CloseIssue(id, reason string) (*types.Issue, error) {
 	issue.ClosedAt = &now
 	issue.ClosedReason = reason
 	issue.UpdatedAt = now
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
 
 	if err := s.appendEvent("update", issue, nil); err != nil {
 		return nil, err
@@ -239,7 +283,7 @@ func (s *Store) CloseIssue(id, reason string) (*types.Issue, error) {
 	return issue, nil
 }
 
-func (s *Store) DeleteIssue(id string) error {
+func (s *JSONLStore) DeleteIssue(id string, force bool) error {
 	_, err := s.GetIssue(id)
 	if err != nil {
 		return err
@@ -252,19 +296,26 @@ func (s *Store) DeleteIssue(id string) error {
 	return nil
 }
 
-func (s *Store) ClaimIssue(id, assignee string) (*types.Issue, error) {
+func (s *JSONLStore) ClaimIssue(id, assignee string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
 	}
 
-	if issue.Status == types.StatusClosed {
-		return nil, fmt.Errorf("%w: cannot claim closed issue", ErrInvalidOperation)
+	if !force && issue.Status == types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "cannot claim closed issue",
+			Current:  issue,
+			Expected: issue.Version,
+		}
 	}
 
 	issue.Assignee = assignee
 	issue.Status = types.StatusInProgress
 	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
 
 	if err := s.appendEvent("update", issue, nil); err != nil {
 		return nil, err
@@ -273,7 +324,7 @@ func (s *Store) ClaimIssue(id, assignee string) (*types.Issue, error) {
 	return issue, nil
 }
 
-func (s *Store) GetReadyIssues() ([]*types.Issue, error) {
+func (s *JSONLStore) GetReadyIssues() ([]*types.Issue, error) {
 	issues, err := s.ListIssues()
 	if err != nil {
 		return nil, err
@@ -296,7 +347,7 @@ func (s *Store) GetReadyIssues() ([]*types.Issue, error) {
 	return ready, nil
 }
 
-func (s *Store) GetStats() (total, open, closed int, err error) {
+func (s *JSONLStore) GetStats() (total, open, closed int, err error) {
 	issues, err := s.ListIssues()
 	if err != nil {
 		return 0, 0, 0, err
@@ -315,13 +366,14 @@ func (s *Store) GetStats() (total, open, closed int, err error) {
 	return total, open, closed, nil
 }
 
-func (s *Store) appendEvent(eventType string, issue *types.Issue, issueID *string) error {
+func (s *JSONLStore) appendEvent(eventType string, issue *types.Issue, issueID *string) error {
 	var ev types.IssueEvent
 	ev.Type = eventType
 	ev.Timestamp = time.Now().UTC()
 
 	if issue != nil {
 		ev.Issue = issue
+		ev.Hash = issue.Hash
 	}
 	if issueID != nil {
 		ev.IssueID = *issueID
@@ -345,7 +397,7 @@ func (s *Store) appendEvent(eventType string, issue *types.Issue, issueID *strin
 	return nil
 }
 
-func (s *Store) checkCircularDeps(id string, dependsOn []string) error {
+func (s *JSONLStore) checkCircularDeps(id string, dependsOn []string) error {
 	deps := make(map[string][]string)
 	issues, _ := s.ListIssues()
 	for _, issue := range issues {
@@ -375,7 +427,7 @@ func (s *Store) checkCircularDeps(id string, dependsOn []string) error {
 	return nil
 }
 
-func (s *Store) AddDependency(childID, parentID string) error {
+func (s *JSONLStore) AddDependency(childID, parentID string, force bool) error {
 	child, err := s.GetIssue(childID)
 	if err != nil {
 		return err
@@ -394,11 +446,13 @@ func (s *Store) AddDependency(childID, parentID string) error {
 
 	child.DependsOn = newDeps
 	child.UpdatedAt = time.Now().UTC()
+	child.Version++
+	child.Hash = child.CalculateHash()
 
 	return s.appendEvent("update", child, nil)
 }
 
-func (s *Store) RemoveDependency(childID, parentID string) error {
+func (s *JSONLStore) RemoveDependency(childID, parentID string, force bool) error {
 	child, err := s.GetIssue(childID)
 	if err != nil {
 		return err
@@ -413,11 +467,13 @@ func (s *Store) RemoveDependency(childID, parentID string) error {
 
 	child.DependsOn = newDeps
 	child.UpdatedAt = time.Now().UTC()
+	child.Version++
+	child.Hash = child.CalculateHash()
 
 	return s.appendEvent("update", child, nil)
 }
 
-func (s *Store) Compact() error {
+func (s *JSONLStore) Compact() error {
 	issues, err := s.ListIssues()
 	if err != nil {
 		return err
@@ -455,5 +511,9 @@ func (s *Store) Compact() error {
 		return fmt.Errorf("failed to replace events file: %w", err)
 	}
 
+	return nil
+}
+
+func (s *JSONLStore) Merge() error {
 	return nil
 }

@@ -1,7 +1,10 @@
 package types
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"sort"
 	"time"
 )
 
@@ -46,14 +49,8 @@ type Issue struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 	ClosedAt     *time.Time `json:"closed_at,omitempty"`
 	ClosedReason string     `json:"closed_reason,omitempty"`
-}
-
-type IssueEvent struct {
-	Type      string          `json:"type"`
-	Issue     *Issue          `json:"issue,omitempty"`
-	IssueID   string          `json:"issue_id,omitempty"`
-	Data      json.RawMessage `json:"data,omitempty"`
-	Timestamp time.Time       `json:"timestamp"`
+	Version      int        `json:"version"`
+	Hash         string     `json:"hash"`
 }
 
 func (i *Issue) Clone() *Issue {
@@ -78,4 +75,94 @@ func (i *Issue) HasOpenDeps(issues []*Issue) bool {
 		}
 	}
 	return false
+}
+
+func (i *Issue) CalculateHash() string {
+	type hashIssue struct {
+		ID          string   `json:"id"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Type        string   `json:"type"`
+		Priority    int      `json:"priority"`
+		Status      string   `json:"status"`
+		Assignee    string   `json:"assignee"`
+		Parent      string   `json:"parent"`
+		DependsOn   []string `json:"depends_on"`
+		Tags        []string `json:"tags"`
+		Version     int      `json:"version"`
+	}
+
+	deps := i.DependsOn
+	if deps == nil {
+		deps = []string{}
+	}
+	tags := i.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+
+	sortedDeps := make([]string, len(deps))
+	copy(sortedDeps, deps)
+	sort.Strings(sortedDeps)
+
+	sortedTags := make([]string, len(tags))
+	copy(sortedTags, tags)
+	sort.Strings(sortedTags)
+
+	hi := hashIssue{
+		ID:          i.ID,
+		Title:       i.Title,
+		Description: i.Description,
+		Type:        string(i.Type),
+		Priority:    int(i.Priority),
+		Status:      string(i.Status),
+		Assignee:    i.Assignee,
+		Parent:      i.Parent,
+		DependsOn:   sortedDeps,
+		Tags:        sortedTags,
+		Version:     i.Version,
+	}
+
+	data, _ := json.Marshal(hi)
+	h := sha256.Sum256(data)
+	return fmt.Sprintf("%x", h)
+}
+
+type IssueEvent struct {
+	Type      string          `json:"type"`
+	Issue     *Issue          `json:"issue,omitempty"`
+	IssueID   string          `json:"issue_id,omitempty"`
+	Hash      string          `json:"hash,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	Timestamp time.Time       `json:"timestamp"`
+}
+
+type ConflictError struct {
+	IssueID  string
+	Reason   string
+	Current  *Issue
+	Expected int
+}
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("conflict: %s (issue=%s, expected version=%d, current=%d)",
+		e.Reason, e.IssueID, e.Expected, e.Current.Version)
+}
+
+func IsConflict(err error) bool {
+	_, ok := err.(*ConflictError)
+	return ok
+}
+
+type Mode string
+
+const (
+	ModeBranch Mode = "branch"
+	ModeJSONL  Mode = "jsonl"
+)
+
+type Config struct {
+	Mode         Mode   `json:"mode"`
+	IssuesBranch string `json:"issues_branch"`
+	AutoSync     bool   `json:"auto_sync"`
 }
