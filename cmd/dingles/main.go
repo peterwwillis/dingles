@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"peterw.io/dingles/internal/commands"
 	"peterw.io/dingles/internal/git"
@@ -38,6 +39,7 @@ var (
 	flagTags        string
 	flagDescription string
 	flagAgents      bool
+	flagShared      bool
 )
 
 var (
@@ -310,6 +312,24 @@ Example:
   dingles merge issues/feature-x
   dingles merge issues/feature-x --dry-run
 `)
+	case "hooks":
+		fmt.Print(`Usage: dingles hooks [options]
+
+Install git hooks for dingles to ensure issues stay synced with git.
+
+Options:
+  --shared   Install hooks in .dingles-hooks/ and configure git hooksPath
+             (useful for teams, allows committing hooks to repo)
+
+The hooks ensure:
+- pre-commit:   Flush pending changes before commit
+- pre-push:    Block push if there are uncommitted changes
+- post-merge:  Sync issues after pull/merge
+
+Example:
+  dingles hooks
+  dingles hooks --shared
+`)
 	default:
 		fmt.Printf("Unknown command: %s\n", cmd)
 		fmt.Println("Run 'dingles --help' for available commands.")
@@ -374,6 +394,8 @@ func run() error {
 		return cmdCompact()
 	case "merge":
 		return cmdMerge()
+	case "hooks":
+		return cmdHooks()
 	default:
 		return fmt.Errorf("unknown command: %s", cmd)
 	}
@@ -503,6 +525,26 @@ func cmdInit() error {
 		verbose("Events file already exists: %s", eventsFile)
 	}
 
+	hooksDir := filepath.Join(dinglesPath, "hooks")
+	if err := os.MkdirAll(hooksDir, 0755); err != nil {
+		return fmt.Errorf("failed to create hooks directory: %w", err)
+	}
+
+	hookScripts := []string{"pre-commit", "pre-push", "post-merge"}
+	for _, hook := range hookScripts {
+		dst := filepath.Join(hooksDir, hook)
+		if _, err := os.Stat(dst); os.IsNotExist(err) {
+			data, err := getDefaultHook(hook)
+			if err != nil {
+				continue
+			}
+			if err := os.WriteFile(dst, []byte(data), 0755); err != nil {
+				continue
+			}
+			verbose("Created hook: %s", hook)
+		}
+	}
+
 	info("Initialized dingles in %s", dinglesPath)
 
 	if flagAgents {
@@ -561,6 +603,79 @@ func getDingablesReadme() string {
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Link discovered work with `--depends-on`\n" +
 		"- Do NOT create markdown TODO lists\n"
+}
+
+func getDefaultHook(name string) (string, error) {
+	hooks := map[string]string{
+		"pre-commit": `#!/bin/bash
+# pre-commit hook for dingles
+# Ensures events.jsonl changes are flushed before commit
+
+set -e
+
+EVENTS_FILE=".dingles/events.jsonl"
+
+if [ ! -f "$EVENTS_FILE" ]; then
+    exit 0
+fi
+
+DINGLES_BIN="${DINGLES_BIN:-dingles}"
+
+if ! command -v "$DINGLES_BIN" &> /dev/null; then
+    exit 0
+fi
+
+"$DINGLES_BIN" compact --quiet 2>/dev/null || true
+
+exit 0`,
+		"pre-push": `#!/bin/bash
+# pre-push hook for dingles
+# Prevents pushing if there are uncommitted dingles changes
+
+set -e
+
+EVENTS_FILE=".dingles/events.jsonl"
+
+if [ ! -f "$EVENTS_FILE" ]; then
+    exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+
+if [ -n "$(git status --porcelain "$EVENTS_FILE" 2>/dev/null)" ]; then
+    echo "error: $EVENTS_FILE has uncommitted changes. Commit them before pushing."
+    echo "Run: git add $EVENTS_FILE && git commit -m 'Update issues'"
+    exit 1
+fi
+
+exit 0`,
+		"post-merge": `#!/bin/bash
+# post-merge hook for dingles
+# Imports updated issues after git pull/merge
+
+EVENTS_FILE=".dingles/events.jsonl"
+
+if [ ! -f "$EVENTS_FILE" ]; then
+    exit 0
+fi
+
+DINGLES_BIN="${DINGLES_BIN:-dingles}"
+
+if ! command -v "$DINGLES_BIN" &> /dev/null; then
+    exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+
+"$DINGLES_BIN" compact --quiet 2>/dev/null || true
+
+exit 0`,
+	}
+	h, ok := hooks[name]
+	if !ok {
+		return "", fmt.Errorf("unknown hook: %s", name)
+	}
+	return h, nil
 }
 
 func updateAgentsFile(repoPath, dinglesPath string) error {
@@ -1061,6 +1176,14 @@ func cmdDelete() error {
 }
 
 func cmdCompact() error {
+	flagCompact := flag.NewFlagSet("compact", flag.ExitOnError)
+	flagCompact.BoolVar(&flagQuiet, "quiet", false, "Don't print info message")
+
+	flagCompact.Usage = func() {
+		fmt.Println("Usage: dingles compact [options]")
+	}
+	flagCompact.Parse(os.Args[2:])
+
 	cli, err := getCLI()
 	if err != nil {
 		return err
@@ -1073,7 +1196,9 @@ func cmdCompact() error {
 		return err
 	}
 
-	info("Compacted closed issues")
+	if !flagQuiet {
+		info("Compacted closed issues")
+	}
 	return nil
 }
 
@@ -1117,6 +1242,98 @@ func cmdMerge() error {
 	return nil
 }
 
+func cmdHooks() error {
+	flagHooks := flag.NewFlagSet("hooks", flag.ExitOnError)
+	flagHooks.BoolVar(&flagShared, "shared", false, "Install hooks in .dingles-hooks/ and configure git hooksPath")
+
+	flagHooks.Usage = func() {
+		fmt.Println("Usage: dingles hooks [options]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --shared   Install hooks in .dingles-hooks/ and configure git hooksPath")
+	}
+	flagHooks.Parse(os.Args[2:])
+
+	wd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("failed to get working directory: %w", err)
+	}
+
+	repoRoot, err := git.FindRepoRoot(wd)
+	if err != nil {
+		return fmt.Errorf("failed to find git repository: %w", err)
+	}
+
+	hooksSrcDir := filepath.Join(repoRoot, dinglesDir, "hooks")
+	hooksDestDir := filepath.Join(repoRoot, ".dingles-hooks")
+
+	if flagShared {
+		verbose("Installing shared hooks to %s", hooksDestDir)
+
+		if err := os.MkdirAll(hooksDestDir, 0755); err != nil {
+			return fmt.Errorf("failed to create hooks directory: %w", err)
+		}
+
+		files := []string{"pre-commit", "pre-push", "post-merge"}
+		for _, f := range files {
+			src := filepath.Join(hooksSrcDir, f)
+			dst := filepath.Join(hooksDestDir, f)
+
+			if _, err := os.Stat(src); err == nil {
+				data, err := os.ReadFile(src)
+				if err != nil {
+					return fmt.Errorf("failed to read %s: %w", src, err)
+				}
+				if err := os.WriteFile(dst, data, 0755); err != nil {
+					return fmt.Errorf("failed to write %s: %w", dst, err)
+				}
+				verbose("Installed %s", f)
+			}
+		}
+
+		err := exec.Command("git", "-C", repoRoot, "config", "core.hooksPath", ".dingles-hooks").Run()
+		if err != nil {
+			return fmt.Errorf("failed to configure git hooksPath: %w", err)
+		}
+
+		info("Installed shared hooks to .dingles-hooks/")
+		info("Configure git hooksPath: git config core.hooksPath .dingles-hooks")
+		info("Commit the hooks: git add .dingles-hooks/ && git commit -m 'Add dingles git hooks'")
+	} else {
+		hooksDir := filepath.Join(repoRoot, ".git", "hooks")
+		verbose("Installing hooks to %s", hooksDir)
+
+		files := []string{"pre-commit", "pre-push", "post-merge"}
+		for _, f := range files {
+			src := filepath.Join(hooksSrcDir, f)
+			dst := filepath.Join(hooksDir, f)
+
+			if _, err := os.Stat(src); err == nil {
+				data, err := os.ReadFile(src)
+				if err != nil {
+					return fmt.Errorf("failed to read %s: %w", src, err)
+				}
+
+				if _, err := os.Stat(dst); err == nil {
+					backup := dst + ".backup-" + strings.ReplaceAll(time.Now().Format("20060102150405"), ":", "")
+					if err := os.Rename(dst, backup); err != nil {
+						return fmt.Errorf("failed to backup existing hook: %w", err)
+					}
+					verbose("Backed up existing %s to %s", f, backup)
+				}
+
+				if err := os.WriteFile(dst, data, 0755); err != nil {
+					return fmt.Errorf("failed to write %s: %w", dst, err)
+				}
+				verbose("Installed %s", f)
+			}
+		}
+
+		info("Installed hooks to .git/hooks/")
+	}
+
+	return nil
+}
+
 func usage() error {
 	fmt.Print(`dingles - Simple issue tracker for AI agents
 
@@ -1143,6 +1360,7 @@ Commands:
   delete            Delete an issue
   compact           Compact closed issues from events file
   merge             Merge issues from another branch
+  hooks             Install git hooks for dingles
 
 Use "dingles <command> --help" for help on a specific command.
 
