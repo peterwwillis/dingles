@@ -1,5 +1,24 @@
 # Agent Instructions
 
+## Development Practices
+
+### Temporary Directories
+
+When creating temporary directories for testing or development:
+- Use `mktemp -d` to generate a unique temporary directory
+- Do NOT use hardcoded paths like `/tmp/test-xyz`
+- Always clean up temporary directories after use
+
+```bash
+# Good
+TMPDIR=$(mktemp -d)
+# ... do work ...
+rm -rf "$TMPDIR"
+
+# Bad
+mkdir /tmp/test-myapp
+```
+
 <!-- BEGIN DINGLES INTEGRATION -->
 
 ## Issue Tracking

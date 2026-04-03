@@ -699,10 +699,11 @@ func updateAgentsFile(repoPath, dinglesPath string) error {
 	if beginIdx != -1 && endIdx != -1 {
 		sectionStart := beginIdx
 		sectionEnd := endIdx + len(endMarker)
-		newContent = content[:sectionStart] + agentsTemplate + content[sectionEnd:]
+		rest := strings.TrimPrefix(content[sectionEnd:], "\n")
+		newContent = content[:sectionStart] + strings.TrimSuffix(agentsTemplate, "\n") + "\n" + rest
 		verbose("Updated existing dingles section in AGENTS.md")
 	} else if content != "" {
-		newContent = content + "\n\n" + agentsTemplate + "\n"
+		newContent = content + "\n\n" + strings.TrimSuffix(agentsTemplate, "\n")
 		verbose("Appended dingles section to AGENTS.md")
 	} else {
 		newContent = "# Agent Instructions\n\n" + agentsTemplate + "\n"
