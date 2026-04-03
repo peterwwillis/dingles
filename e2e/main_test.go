@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 )
 
 func TestDinglesE2E(t *testing.T) {
+	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()
 
 	run := func(args ...string) string {
@@ -29,7 +31,7 @@ func TestDinglesE2E(t *testing.T) {
 	t.Log("=== Building dingles ===")
 	dinglesBin := filepath.Join(tmpDir, "dingles")
 	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
-	buildCmd.Dir = "/home/peterw/git/GITHUB.COM/PETERWWILLIS/dingles"
+	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("Build failed: %v\n%s", err, buildOut)
@@ -267,4 +269,23 @@ func extractSingleID(line string) string {
 		return ""
 	}
 	return line[start : start+end]
+}
+
+func findProjectRoot(t *testing.T) string {
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	t.Fatal("go.mod not found")
+	return ""
 }
