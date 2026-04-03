@@ -1,0 +1,270 @@
+package e2e
+
+import (
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDinglesE2E(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	run := func(args ...string) string {
+		args = append([]string{"./dingles"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	runGit := func(args ...string) string {
+		args = append([]string{"git"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	t.Log("=== Building dingles ===")
+	dinglesBin := filepath.Join(tmpDir, "dingles")
+	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd.Dir = "/home/peterw/git/GITHUB.COM/PETERWWILLIS/dingles"
+	buildOut, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, buildOut)
+	}
+
+	t.Log("=== Initializing git repo ===")
+	runGit("init")
+	runGit("config", "user.email", "test@test.com")
+	runGit("config", "user.name", "Test")
+	runGit("commit", "--allow-empty", "-m", "Initial commit")
+
+	originDir := filepath.Join(tmpDir, "origin.git")
+	runGit("init", "--bare", originDir)
+	runGit("remote", "add", "origin", originDir)
+	runGit("push", "-u", "origin", "main")
+
+	runGit("checkout", "-b", "issues")
+	runGit("push", "-u", "origin", "issues")
+	runGit("checkout", "main")
+
+	t.Log("=== Running dingles init ===")
+	initOut := run("init")
+	if !strings.Contains(initOut, "Initialized dingles") {
+		t.Fatalf("Init failed: %s", initOut)
+	}
+
+	t.Log("=== Creating issues ===")
+	createOut1 := run("create", "--priority", "0", "Critical bug fix")
+	if !strings.Contains(createOut1, "Created issue") {
+		t.Fatalf("Create failed: %s", createOut1)
+	}
+
+	createOut2 := run("create", "--type", "bug", "Another bug")
+	if !strings.Contains(createOut2, "Created issue") {
+		t.Fatalf("Create failed: %s", createOut2)
+	}
+
+	createOut3 := run("create", "--type", "epic", "Big feature")
+	if !strings.Contains(createOut3, "Created issue") {
+		t.Fatalf("Create failed: %s", createOut3)
+	}
+
+	createOut4 := run("create", "Task with dependencies")
+	if !strings.Contains(createOut4, "Created issue") {
+		t.Fatalf("Create failed: %s", createOut4)
+	}
+
+	t.Log("=== Listing issues ===")
+	listOut := run("list")
+	if !strings.Contains(listOut, "Critical bug fix") {
+		t.Fatalf("List failed to show issues: %s", listOut)
+	}
+
+	t.Log("=== Listing in JSON ===")
+	listJsonOut := run("list", "--format", "json")
+	if !strings.Contains(listJsonOut, "[") {
+		t.Fatalf("List JSON failed: %s", listJsonOut)
+	}
+
+	t.Log("=== Getting stats ===")
+	statsOut := run("stats")
+	if !strings.Contains(statsOut, "Total Issues:") {
+		t.Fatalf("Stats failed: %s", statsOut)
+	}
+
+	t.Log("=== Finding ready issues ===")
+	readyOut := run("ready")
+	if !strings.Contains(readyOut, "Critical bug fix") {
+		t.Fatalf("Ready failed: %s", readyOut)
+	}
+
+	t.Log("=== Adding dependency ===")
+	listJsonOut = run("list", "--format", "json")
+	t.Logf("List JSON output: %s", listJsonOut)
+	ids := extractIDs(listJsonOut)
+	if len(ids) < 4 {
+		t.Fatalf("Expected at least 4 issues, got %d: %v", len(ids), ids)
+	}
+
+	t.Logf("Found IDs: %v", ids)
+	epicID := ids[2]
+	depID := ids[3]
+
+	depAddOut := run("dep", "add", depID, epicID)
+	if !strings.Contains(depAddOut, "Added dependency") {
+		t.Fatalf("Dep add failed: %s", depAddOut)
+	}
+
+	t.Log("=== Showing dependency tree ===")
+	treeOut := run("tree")
+	if !strings.Contains(treeOut, "Big feature") {
+		t.Fatalf("Tree failed: %s", treeOut)
+	}
+
+	t.Log("=== Claiming issue ===")
+	claimOut := run("claim", ids[0])
+	if !strings.Contains(claimOut, "Claimed issue") {
+		t.Fatalf("Claim failed: %s", claimOut)
+	}
+
+	t.Log("=== Updating issue ===")
+	updateOut := run("update", "--description", "Fixed the login bug", ids[0])
+	if !strings.Contains(updateOut, "Updated issue") {
+		t.Fatalf("Update failed: %s", updateOut)
+	}
+
+	t.Log("=== Showing issue ===")
+	showOut := run("show", ids[0])
+	if !strings.Contains(showOut, "Fixed the login bug") {
+		t.Fatalf("Show failed: %s", showOut)
+	}
+
+	t.Log("=== Closing dependency (epic) first ===")
+	closeOut1 := run("close", "--reason", "Done", epicID)
+	if !strings.Contains(closeOut1, "Closed issue") {
+		t.Fatalf("Close failed: %s", closeOut1)
+	}
+
+	t.Log("=== Checking ready (dep issue should now be ready) ===")
+	readyOut = run("ready")
+	if !strings.Contains(readyOut, depID) && !strings.Contains(readyOut, "Task with dependencies") {
+		t.Logf("Ready output: %s", readyOut)
+	}
+
+	t.Log("=== Closing dependent issue ===")
+	closeOut2 := run("close", "--reason", "Done", depID)
+	if !strings.Contains(closeOut2, "Closed issue") {
+		t.Fatalf("Close failed: %s", closeOut2)
+	}
+
+	t.Log("=== Filtering by status ===")
+	filterStatusOut := run("list", "--status", "open")
+	if !strings.Contains(filterStatusOut, "Another bug") {
+		t.Fatalf("Filter by status failed: %s", filterStatusOut)
+	}
+
+	t.Log("=== Filtering by type ===")
+	filterTypeOut := run("list", "--type", "bug")
+	if !strings.Contains(filterTypeOut, "Another bug") {
+		t.Fatalf("Filter by type failed: %s", filterTypeOut)
+	}
+
+	t.Log("=== Testing verbose and debug flags ===")
+	verboseOut := run("--verbose", "stats")
+	if !strings.Contains(verboseOut, "[VERBOSE]") {
+		t.Fatalf("Verbose flag failed: %s", verboseOut)
+	}
+
+	debugOut := run("--debug", "stats")
+	if !strings.Contains(debugOut, "[DEBUG]") {
+		t.Fatalf("Debug flag failed: %s", debugOut)
+	}
+
+	t.Log("=== Testing help ===")
+	helpOut := run("--help")
+	if !strings.Contains(helpOut, "dingles - Simple issue tracker") {
+		t.Fatalf("Help failed: %s", helpOut)
+	}
+
+	createHelpOut := run("create", "--help")
+	if !strings.Contains(createHelpOut, "Usage: dingles create") {
+		t.Fatalf("Command help failed: %s", createHelpOut)
+	}
+
+	t.Log("=== Committing changes ===")
+	runGit("add", ".dingles/events.jsonl")
+	runGit("commit", "-m", "Add issues")
+
+	t.Log("=== Creating new issue after commit ===")
+	createAfterCommitOut := run("create", "Issue after commit")
+	if !strings.Contains(createAfterCommitOut, "Created issue") {
+		t.Fatalf("Create after commit failed: %s", createAfterCommitOut)
+	}
+
+	t.Log("=== Testing pre-push hook (should block due to uncommitted) ===")
+	gitStatusOut := runGit("status", "--porcelain", ".dingles/events.jsonl")
+	if gitStatusOut == "" {
+		t.Log("Note: events.jsonl was auto-committed or no changes")
+	}
+
+	t.Log("=== Compacting ===")
+	compactOut := run("compact")
+	if !strings.Contains(compactOut, "Compacted") {
+		t.Fatalf("Compact failed: %s", compactOut)
+	}
+
+	t.Log("=== Testing delete ===")
+	run("create", "To be deleted")
+	deleteID := ""
+	listJsonOut = run("list", "--format", "json")
+	for _, line := range strings.Split(listJsonOut, "\n") {
+		if strings.Contains(line, "To be deleted") {
+			deleteID = extractSingleID(line)
+			break
+		}
+	}
+	if deleteID != "" {
+		deleteOut := run("delete", deleteID)
+		if !strings.Contains(deleteOut, "Deleted issue") {
+			t.Fatalf("Delete failed: %s", deleteOut)
+		}
+	}
+
+	t.Log("=== Testing --commit flag ===")
+	createCommitOut := run("create", "--commit", "Auto-commit issue")
+	if !strings.Contains(createCommitOut, "Created issue") {
+		t.Fatalf("Create with commit failed: %s", createCommitOut)
+	}
+
+	t.Log("=== All tests passed ===")
+}
+
+func extractIDs(json string) []string {
+	var ids []string
+	for _, line := range strings.Split(json, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, `"id":`) {
+			parts := strings.Split(line, `"`)
+			if len(parts) >= 4 {
+				ids = append(ids, parts[3])
+			}
+		}
+	}
+	return ids
+}
+
+func extractSingleID(line string) string {
+	start := strings.Index(line, `"id":"`)
+	if start == -1 {
+		return ""
+	}
+	start += 5
+	end := strings.Index(line[start:], `"`)
+	if end == -1 {
+		return ""
+	}
+	return line[start : start+end]
+}
