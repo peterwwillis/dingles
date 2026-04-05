@@ -136,24 +136,40 @@ func (s *BranchStore) Sync() error {
 	return nil
 }
 
-func (s *BranchStore) issuePath(id string) string {
-	if len(id) < 6 {
-		return filepath.Join(s.issuesPath, id+".json")
+// issueHash returns the hex hash portion of a dingles ID, stripping the "ding-" prefix
+func issueHash(id string) string {
+	if len(id) > 5 && id[:5] == "ding-" {
+		return id[5:]
 	}
-	dir1 := id[4:6]
-	dir2 := id[6:8]
-	dirPath := filepath.Join(s.issuesPath, dir1, dir2)
-	return filepath.Join(dirPath, id+".json")
+	return id
 }
 
+// issuePath returns the file path for an issue ID
+func (s *BranchStore) issuePath(id string) string {
+	hash := issueHash(id)
+	if len(hash) < 2 {
+		// Fallback for very short hashes (shouldn't happen in practice)
+		return filepath.Join(s.issuesPath, id+".json")
+	}
+	// Split hash into two parts for directory structure
+	mid := len(hash) / 2
+	dir1 := hash[:mid]
+	dir2 := hash[mid:]
+	return filepath.Join(s.issuesPath, dir1, dir2, id+".json")
+}
+
+// ensureDir ensures the directory for an issue ID exists
 func (s *BranchStore) ensureDir(id string) error {
-	if len(id) < 6 {
+	hash := issueHash(id)
+	if len(hash) < 2 {
+		// Fallback for very short hashes
 		return os.MkdirAll(s.issuesPath, 0755)
 	}
-	dir1 := id[4:6]
-	dir2 := id[6:8]
-	dirPath := filepath.Join(s.issuesPath, dir1, dir2)
-	return os.MkdirAll(dirPath, 0755)
+	// Split hash into two parts for directory structure
+	mid := len(hash) / 2
+	dir1 := hash[:mid]
+	dir2 := hash[mid:]
+	return os.MkdirAll(filepath.Join(s.issuesPath, dir1, dir2), 0755)
 }
 
 func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {

@@ -444,16 +444,44 @@ type gitOpsAdapter struct {
 }
 
 func (a *gitOpsAdapter) Pull(branch string) error {
+	checkArgs := []string{"-C", a.git.RepoPath(), "remote"}
+	cmd := exec.Command("git", checkArgs...)
+	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		debug("No remote configured, skipping pull")
+		return nil
+	}
+
+	refCheckArgs := []string{"-C", a.git.RepoPath(), "ls-remote", "--heads", "origin", branch}
+	cmd = exec.Command("git", refCheckArgs...)
+	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		debug("Branch %s does not exist on remote, skipping pull", branch)
+		return nil
+	}
+
 	args := []string{"-C", a.git.RepoPath(), "pull", "origin", branch}
-	cmd := exec.Command("git", args...)
+	cmd = exec.Command("git", args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
 
 func (a *gitOpsAdapter) Push(branch string) error {
-	args := []string{"-C", a.git.RepoPath(), "push", "origin", branch}
-	cmd := exec.Command("git", args...)
+	checkArgs := []string{"-C", a.git.RepoPath(), "remote"}
+	cmd := exec.Command("git", checkArgs...)
+	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		debug("No remote configured, skipping push")
+		return nil
+	}
+
+	branchExistsArgs := []string{"-C", a.git.RepoPath(), "rev-parse", "--verify", branch}
+	cmd = exec.Command("git", branchExistsArgs...)
+	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		debug("Branch %s does not exist locally, skipping push", branch)
+		return nil
+	}
+
+	args := []string{"-C", a.git.RepoPath(), "push", "-u", "origin", branch}
+	cmd = exec.Command("git", args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
@@ -468,8 +496,22 @@ func (a *gitOpsAdapter) Branch() (string, error) {
 }
 
 func (a *gitOpsAdapter) Fetch(branch string) error {
+	checkArgs := []string{"-C", a.git.RepoPath(), "remote"}
+	cmd := exec.Command("git", checkArgs...)
+	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		debug("No remote configured, skipping fetch")
+		return nil
+	}
+
+	refCheckArgs := []string{"-C", a.git.RepoPath(), "ls-remote", "--heads", "origin", branch}
+	cmd = exec.Command("git", refCheckArgs...)
+	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		debug("Branch %s does not exist on remote, skipping fetch", branch)
+		return nil
+	}
+
 	args := []string{"-C", a.git.RepoPath(), "fetch", "origin", branch}
-	cmd := exec.Command("git", args...)
+	cmd = exec.Command("git", args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()

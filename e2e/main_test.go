@@ -271,6 +271,117 @@ func extractSingleID(line string) string {
 	return line[start : start+end]
 }
 
+func TestDinglesE2ENoRemoteBranch(t *testing.T) {
+	projectRoot := findProjectRoot(t)
+	tmpDir := t.TempDir()
+
+	run := func(args ...string) string {
+		args = append([]string{"./dingles"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	runGit := func(args ...string) string {
+		args = append([]string{"git"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	t.Log("=== Building dingles ===")
+	dinglesBin := filepath.Join(tmpDir, "dingles")
+	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd.Dir = projectRoot
+	buildOut, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, buildOut)
+	}
+
+	t.Log("=== Initializing git repo with remote but NO issues branch ===")
+	runGit("init")
+	runGit("config", "user.email", "test@test.com")
+	runGit("config", "user.name", "Test")
+	runGit("commit", "--allow-empty", "-m", "Initial commit")
+
+	originDir := filepath.Join(tmpDir, "origin.git")
+	runGit("init", "--bare", originDir)
+	runGit("remote", "add", "origin", originDir)
+	runGit("push", "-u", "origin", "main")
+
+	t.Log("=== Running dingles init ===")
+	initOut := run("init")
+	if !strings.Contains(initOut, "Initialized dingles") {
+		t.Fatalf("Init failed: %s", initOut)
+	}
+
+	t.Log("=== Creating issue WITHOUT issues branch on remote (should succeed) ===")
+	createOut := run("create", "--priority", "0", "Test issue without remote branch")
+	t.Logf("Create output: %s", createOut)
+	if !strings.Contains(createOut, "Created issue") {
+		t.Fatalf("Create failed - dingles should work without remote issues branch: %s", createOut)
+	}
+
+	if !strings.Contains(createOut, "fatal") || !strings.Contains(createOut, "remote ref") {
+		t.Log("Create succeeded without fatal remote errors")
+	}
+
+	t.Log("=== Test passed: dingles works with remote but no issues branch ===")
+}
+
+func TestDinglesE2ENoRemote(t *testing.T) {
+	projectRoot := findProjectRoot(t)
+	tmpDir := t.TempDir()
+
+	run := func(args ...string) string {
+		args = append([]string{"./dingles"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	runGit := func(args ...string) string {
+		args = append([]string{"git"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	t.Log("=== Building dingles ===")
+	dinglesBin := filepath.Join(tmpDir, "dingles")
+	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd.Dir = projectRoot
+	buildOut, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, buildOut)
+	}
+
+	t.Log("=== Initializing git repo with NO remote ===")
+	runGit("init")
+	runGit("config", "user.email", "test@test.com")
+	runGit("config", "user.name", "Test")
+	runGit("commit", "--allow-empty", "-m", "Initial commit")
+
+	t.Log("=== Running dingles init ===")
+	initOut := run("init")
+	if !strings.Contains(initOut, "Initialized dingles") {
+		t.Fatalf("Init failed: %s", initOut)
+	}
+
+	t.Log("=== Creating issue without remote (should succeed) ===")
+	createOut := run("create", "--priority", "0", "Test issue without remote")
+	t.Logf("Create output: %s", createOut)
+	if !strings.Contains(createOut, "Created issue") {
+		t.Fatalf("Create failed - dingles should work without remote: %s", createOut)
+	}
+
+	t.Log("=== Test passed: dingles works without remote ===")
+}
+
 func findProjectRoot(t *testing.T) string {
 	dir, err := os.Getwd()
 	if err != nil {

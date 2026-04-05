@@ -167,8 +167,10 @@ func TestBranchStore_IssueFilePath(t *testing.T) {
 	issue, _ := s.CreateIssue("File Path Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
 	issueDir := filepath.Join(tmpDir, "issues")
-	dir1 := issue.ID[4:6]
-	dir2 := issue.ID[6:8]
+	hash := issueHash(issue.ID)
+	mid := len(hash) / 2
+	dir1 := hash[:mid]
+	dir2 := hash[mid:]
 	expectedPath := filepath.Join(issueDir, dir1, dir2, issue.ID+".json")
 
 	if _, err := os.Stat(expectedPath); os.IsNotExist(err) {
