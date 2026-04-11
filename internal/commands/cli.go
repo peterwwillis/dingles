@@ -30,6 +30,10 @@ func (c *CLI) SetQuiet(q bool) {
 	c.quiet = q
 }
 
+func (c *CLI) GetIssue(id string) (*types.Issue, error) {
+	return c.store.GetIssue(id)
+}
+
 func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
 	if title == "" {
 		return nil, fmt.Errorf("title is required")
@@ -59,7 +63,7 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 	return issue, nil
 }
 
-func (c *CLI) List(status, issueType, format string) error {
+func (c *CLI) List(status, issueType, format string, all bool) error {
 	issues, err := c.store.ListIssues()
 	if err != nil {
 		return err
@@ -68,6 +72,9 @@ func (c *CLI) List(status, issueType, format string) error {
 	var filtered []*types.Issue
 	for _, issue := range issues {
 		if status != "" && string(issue.Status) != status {
+			continue
+		}
+		if status == "" && !all && issue.Status == types.StatusClosed {
 			continue
 		}
 		if issueType != "" && string(issue.Type) != issueType {

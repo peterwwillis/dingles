@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,6 +41,7 @@ var (
 	flagDescription string
 	flagAgents      bool
 	flagShared      bool
+	flagEdit        bool
 )
 
 var (
@@ -69,6 +71,152 @@ func warn(format string, args ...interface{}) {
 
 func errorMsg(format string, args ...interface{}) {
 	fmt.Fprintf(stderr, "[ERROR] "+format+"\n", args...)
+}
+
+func editInEditor(content string) (string, error) {
+	editor := os.Getenv("EDITOR")
+	if editor == "" {
+		editor = "vi"
+	}
+
+	tmpfile, err := os.CreateTemp("", "dingles-edit-*")
+	if err != nil {
+		return "", fmt.Errorf("failed to create temp file: %w", err)
+	}
+	tmpPath := tmpfile.Name()
+	defer os.Remove(tmpPath)
+
+	if _, err := tmpfile.WriteString(content); err != nil {
+		tmpfile.Close()
+		return "", fmt.Errorf("failed to write to temp file: %w", err)
+	}
+	tmpfile.Close()
+
+	cmd := exec.Command(editor, tmpPath)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("editor exited with error: %w", err)
+	}
+
+	edited, err := os.ReadFile(tmpPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to read edited file: %w", err)
+	}
+
+	return string(edited), nil
+}
+
+func parseIssueFromEditor(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string) (string, string, string, string, string, int, []string, []string, error) {
+	template := fmt.Sprintf(`# Edit issue below. Lines starting with '#' are comments.
+# Delete a line to leave that field unchanged/empty.
+
+title: %s
+
+type: %s
+
+priority: %d
+
+assignee: %s
+
+parent: %s
+
+depends_on: %s
+
+tags: %s
+
+description: |
+%s
+`, title, issueType, priority, assignee, parent, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), description)
+
+	content, err := editInEditor(template)
+	if err != nil {
+		return "", "", "", "", "", 0, nil, nil, err
+	}
+
+	newTitle := title
+	newType := issueType
+	newPriority := priority
+	newAssignee := assignee
+	newParent := parent
+	newDependsOn := dependsOn
+	newTags := tags
+	newDescription := description
+
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") || line == "" {
+			continue
+		}
+
+		if strings.HasPrefix(line, "title:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "title:"))
+			if val != "" {
+				newTitle = val
+			}
+		} else if strings.HasPrefix(line, "type:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "type:"))
+			if val != "" {
+				newType = val
+			}
+		} else if strings.HasPrefix(line, "priority:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "priority:"))
+			if val != "" {
+				if p, err := strconv.Atoi(val); err == nil {
+					newPriority = p
+				}
+			}
+		} else if strings.HasPrefix(line, "assignee:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "assignee:"))
+			newAssignee = val
+		} else if strings.HasPrefix(line, "parent:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "parent:"))
+			newParent = val
+		} else if strings.HasPrefix(line, "depends_on:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "depends_on:"))
+			if val != "" {
+				var deps []string
+				for _, d := range strings.Split(val, ",") {
+					d = strings.TrimSpace(d)
+					if d != "" {
+						deps = append(deps, d)
+					}
+				}
+				newDependsOn = deps
+			} else {
+				newDependsOn = nil
+			}
+		} else if strings.HasPrefix(line, "tags:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "tags:"))
+			if val != "" {
+				var tgs []string
+				for _, t := range strings.Split(val, ",") {
+					t = strings.TrimSpace(t)
+					if t != "" {
+						tgs = append(tgs, t)
+					}
+				}
+				newTags = tgs
+			} else {
+				newTags = nil
+			}
+		} else if strings.HasPrefix(line, "description:") {
+			descStart := strings.Index(content, "description:|")
+			if descStart != -1 {
+				descLineEnd := strings.Index(content[descStart:], "\n")
+				if descLineEnd != -1 {
+					descContent := content[descStart+len("description:|"):]
+					lines := strings.SplitN(descContent, "\n", 2)
+					if len(lines) > 1 {
+						newDescription = strings.TrimRight(lines[1], "\n")
+					}
+				}
+			}
+		}
+	}
+
+	return newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, nil
 }
 
 func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
@@ -152,23 +300,27 @@ Options:
   --depends-on string   Comma-separated dependency IDs
   --tags string         Comma-separated tags
   --commit              Auto-commit changes
+  --edit                Open editor to edit full issue
 
 Example:
   dingles create --priority 0 "Important task"
   dingles create --type bug "Fix login bug"
+  dingles create --edit "Issue with full details"
 `)
 	case "list":
 		fmt.Print(`Usage: dingles list [options]
 
-List all issues.
+List all issues (closed items are hidden by default).
 
 Options:
   --status string       Filter by status (open, in_progress, closed)
   --type string         Filter by type (task, bug, epic)
+  --all                 Include closed items
   --format string       Output format (table, json) (default "table")
 
 Example:
   dingles list
+  dingles list --all
   dingles list --status open
   dingles list --type bug --format json
 `)
@@ -196,10 +348,12 @@ Options:
   --depends-on string    Comma-separated dependency IDs
   --commit               Auto-commit changes
   --force                Force operation (override conflicts)
+  --edit                 Open editor to edit full issue
 
 Example:
   dingles update --priority 0 ding-abc123
   dingles update --status 1 ding-abc123
+  dingles update --edit ding-abc123
 `)
 	case "close":
 		fmt.Print(`Usage: dingles close [options] <issue-id>
@@ -775,6 +929,7 @@ func cmdCreate() error {
 	flagCreate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagCreate.StringVar(&flagTags, "tags", "", "Comma-separated tags")
 	flagCreate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagCreate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
 
 	flagCreate.Usage = func() {
 		fmt.Println("Usage: dingles create [options] <title>")
@@ -787,13 +942,14 @@ func cmdCreate() error {
 		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
 		fmt.Println("  --tags string         Comma-separated tags")
 		fmt.Println("  --commit              Auto-commit changes")
+		fmt.Println("  --edit                Open editor to edit full issue")
 	}
 	flagCreate.Parse(os.Args[2:])
 
 	title := flagCreate.Arg(0)
-	if title == "" {
+	if title == "" && !flagEdit {
 		flagCreate.Usage()
-		return fmt.Errorf("title is required")
+		return fmt.Errorf("title is required (or use --edit)")
 	}
 
 	var dependsOn []string
@@ -813,6 +969,27 @@ func cmdCreate() error {
 			if tag != "" {
 				tags = append(tags, tag)
 			}
+		}
+	}
+
+	if flagEdit {
+		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, err := parseIssueFromEditor(
+			title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags,
+		)
+		if err != nil {
+			return err
+		}
+		title = newTitle
+		flagType = newType
+		flagAssignee = newAssignee
+		flagParent = newParent
+		flagDescription = newDescription
+		flagPriority = newPriority
+		dependsOn = newDependsOn
+		tags = newTags
+
+		if title == "" {
+			return fmt.Errorf("title cannot be empty")
 		}
 	}
 
@@ -838,6 +1015,7 @@ func cmdList() error {
 	flagList := flag.NewFlagSet("list", flag.ExitOnError)
 	status := flagList.String("status", "", "Filter by status (open, in_progress, closed)")
 	issueType := flagList.String("type", "", "Filter by type (task, bug, epic)")
+	all := flagList.Bool("all", false, "Include closed items")
 	flagFormat = "table"
 	flagList.StringVar(&flagFormat, "format", "table", "Output format (table, json)")
 
@@ -846,6 +1024,7 @@ func cmdList() error {
 		fmt.Println("\nOptions:")
 		fmt.Println("  --status string   Filter by status (open, in_progress, closed)")
 		fmt.Println("  --type string     Filter by type (task, bug, epic)")
+		fmt.Println("  --all             Include closed items")
 		fmt.Println("  --format string   Output format (table, json)")
 	}
 	flagList.Parse(os.Args[2:])
@@ -855,8 +1034,8 @@ func cmdList() error {
 		return err
 	}
 
-	verbose("Listing issues (status=%q, type=%q, format=%s)", *status, *issueType, flagFormat)
-	return cli.List(*status, *issueType, flagFormat)
+	verbose("Listing issues (status=%q, type=%q, format=%s, all=%v)", *status, *issueType, flagFormat, *all)
+	return cli.List(*status, *issueType, flagFormat, *all)
 }
 
 func cmdShow() error {
@@ -897,6 +1076,7 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagUpdate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
 
 	flagUpdate.Usage = func() {
 		fmt.Println("Usage: dingles update [options] <issue-id>")
@@ -908,6 +1088,7 @@ func cmdUpdate() error {
 		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
 		fmt.Println("  --commit              Auto-commit changes")
 		fmt.Println("  --force               Force operation (override conflicts)")
+		fmt.Println("  --edit                Open editor to edit full issue")
 	}
 	flagUpdate.Parse(os.Args[2:])
 
@@ -921,6 +1102,29 @@ func cmdUpdate() error {
 	cli, err := getCLI()
 	if err != nil {
 		return err
+	}
+
+	if flagEdit {
+		existing, err := cli.GetIssue(id)
+		if err != nil {
+			return err
+		}
+
+		_, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, _, err := parseIssueFromEditor(
+			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, int(existing.Priority), existing.DependsOn, existing.Tags,
+		)
+		if err != nil {
+			return err
+		}
+
+		flagType = newType
+		flagAssignee = newAssignee
+		flagParent = newParent
+		flagDescription = newDescription
+		flagPriority = newPriority
+		if flagDependsOn == "" && newDependsOn != nil {
+			flagDependsOn = strings.Join(newDependsOn, ", ")
+		}
 	}
 
 	var statusPtr *int
