@@ -44,3 +44,4 @@
 - Use `dingles ready` before asking "what should I work on?"
 - Link discovered work with `--depends-on`
 - Do NOT create markdown TODO lists
+- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**

@@ -19,6 +19,7 @@ import (
 
 const (
 	dinglesDir = ".dingles"
+	version    = "1.0.0"
 )
 
 var (
@@ -219,6 +220,10 @@ description: |
 	return newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, nil
 }
 
+var (
+	showVersion bool
+)
+
 func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
 	var remaining []string
 	seenCommand := false
@@ -229,10 +234,13 @@ func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
 		if !seenCommand {
 			switch arg {
 			case "-h", "--help":
-				if i == 1 || (i == 2 && (os.Args[1] == "-h" || os.Args[1] == "--help" || os.Args[1] == "-v" || os.Args[1] == "--verbose" || os.Args[1] == "-d" || os.Args[1] == "--debug" || os.Args[1] == "--no-git")) {
+				if i == 1 || (i == 2 && (os.Args[1] == "-h" || os.Args[1] == "--help" || os.Args[1] == "-V" || os.Args[1] == "--version" || os.Args[1] == "-v" || os.Args[1] == "--verbose" || os.Args[1] == "-d" || os.Args[1] == "--debug" || os.Args[1] == "--no-git")) {
 					showHelp = true
 					continue
 				}
+			case "-V", "--version":
+				showVersion = true
+				continue
 			case "-v", "--verbose":
 				flagVerbose = true
 				continue
@@ -511,6 +519,11 @@ func run() error {
 		return nil
 	}
 
+	if showVersion {
+		fmt.Printf("dingles version %s\n", version)
+		return nil
+	}
+
 	if len(os.Args) < 2 {
 		return usage()
 	}
@@ -520,6 +533,9 @@ func run() error {
 	switch cmd {
 	case "help":
 		return usage()
+	case "version":
+		fmt.Printf("dingles version %s\n", version)
+		return nil
 	case "init":
 		return cmdInit()
 	case "create":
@@ -798,7 +814,8 @@ func getDingablesReadme() string {
 		"- Use dingles for ALL task tracking\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Link discovered work with `--depends-on`\n" +
-		"- Do NOT create markdown TODO lists\n"
+		"- Do NOT create markdown TODO lists\n" +
+		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n"
 }
 
 func getDefaultHook(name string) (string, error) {
@@ -1608,6 +1625,7 @@ Commands:
   compact           Compact closed issues from events file
   merge             Merge issues from another branch
   hooks             Install git hooks for dingles
+  version           Show version information
 
 Use "dingles <command> --help" for help on a specific command.
 
