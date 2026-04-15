@@ -1,0 +1,11 @@
+{
+  "id": "ding-451603df",
+  "title": "Fix: Update hooks to work with both branch and JSONL modes",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T04:20:23.960180901Z",
+  "updated_at": "2026-04-15T04:24:00.058768188Z",
+  "version": 2,
+  "hash": "db76af7a9a0ea912c804eb0d4d8fb7f1d7abc5083544d4ebc74eeea2a526e115"
+}

@@ -1,0 +1,11 @@
+{
+  "id": "ding-71775565",
+  "title": "Investigate: events.jsonl unused in branch mode, mode divergence",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T04:19:58.189440954Z",
+  "updated_at": "2026-04-15T04:19:58.189440954Z",
+  "version": 1,
+  "hash": "890931c41da45be3d0b30a6424359e0d8ec066aa80cccef6f6f23f06b60eeabe"
+}

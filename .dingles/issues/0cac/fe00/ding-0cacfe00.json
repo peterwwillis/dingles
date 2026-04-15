@@ -1,0 +1,11 @@
+{
+  "id": "ding-0cacfe00",
+  "title": "Fix: Create config.json on init with sensible defaults",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T04:20:12.175440736Z",
+  "updated_at": "2026-04-15T04:23:39.647591016Z",
+  "version": 2,
+  "hash": "bcf1f4d0f93dec4fa46f4d65abf71cc2169e14b727b37681d6c0d18ce048077e"
+}

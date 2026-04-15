@@ -1,0 +1,11 @@
+{
+  "id": "ding-e3ad9275",
+  "title": "Test: Add e2e tests for mode switching and config",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T04:20:40.717041407Z",
+  "updated_at": "2026-04-15T04:20:40.717041407Z",
+  "version": 1,
+  "hash": "44bd6a3c51cfc6a7b2cbe8fe84deba432ee7bf24e6291778ec6d25300b3938ab"
+}

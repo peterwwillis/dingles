@@ -1,0 +1,11 @@
+{
+  "id": "ding-387efd68",
+  "title": "Add 'discovered-from' field to issues",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T04:04:15.866947758Z",
+  "updated_at": "2026-04-15T04:04:15.866947758Z",
+  "version": 1,
+  "hash": "90425f48df7b2b0c575d5554b2ac7e99e4dce9984f5d9baef53fe95b031b801f"
+}

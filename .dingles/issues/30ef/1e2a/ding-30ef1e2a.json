@@ -1,0 +1,11 @@
+{
+  "id": "ding-30ef1e2a",
+  "title": "Fix: Auto-create issues branch on init in branch mode",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T04:20:17.850182088Z",
+  "updated_at": "2026-04-15T04:23:44.706225134Z",
+  "version": 2,
+  "hash": "762b849f1aa2b584f4007dcc7440b342f1ff2373252522678e5467dafe0133ab"
+}

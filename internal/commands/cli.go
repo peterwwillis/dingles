@@ -267,7 +267,7 @@ func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error 
 	return nil
 }
 
-func (c *CLI) DepTree(id string) error {
+func (c *CLI) DepTree(id string, all bool) error {
 	issues, err := c.store.ListIssues()
 	if err != nil {
 		return err
@@ -278,10 +278,30 @@ func (c *CLI) DepTree(id string) error {
 		issueMap[issue.ID] = issue
 	}
 
-	var printTree func(issueID string, indent int, visited map[string]bool)
-	printTree = func(issueID string, indent int, visited map[string]bool) {
+	children := make(map[string][]*types.Issue)
+	for _, issue := range issues {
+		for _, depID := range issue.DependsOn {
+			children[depID] = append(children[depID], issue)
+		}
+	}
+
+	statusChar := func(s types.Status) string {
+		switch s {
+		case types.StatusClosed:
+			return "x"
+		case types.StatusInProgress:
+			return "~"
+		default:
+			return " "
+		}
+	}
+
+	indent := "  "
+	showClosedRoot := id != ""
+	var printTree func(issueID string, depth int, visited map[string]bool)
+	printTree = func(issueID string, depth int, visited map[string]bool) {
 		if visited[issueID] {
-			fmt.Printf("%s%s (circular)\n", strings.Repeat("  ", indent), issueID)
+			fmt.Printf("%s%s (circular)\n", strings.Repeat(indent, depth), issueID)
 			return
 		}
 		visited[issueID] = true
@@ -290,15 +310,30 @@ func (c *CLI) DepTree(id string) error {
 		if !ok {
 			return
 		}
-
-		status := " "
-		if issue.Status == types.StatusClosed {
-			status = "x"
+		if !all {
+			if depth == 0 && !showClosedRoot && issue.Status == types.StatusClosed {
+				return
+			}
+			if depth > 0 && issue.Status == types.StatusClosed {
+				return
+			}
 		}
-		fmt.Printf("%s[%s] %s (%s, P%d)\n", strings.Repeat("  ", indent), status, issue.Title, issue.Status, issue.Priority)
 
-		for _, depID := range issue.DependsOn {
-			printTree(depID, indent+1, visited)
+		fmt.Printf("%s[%s] %s  %s (%s, P%d)\n",
+			strings.Repeat(indent, depth),
+			statusChar(issue.Status),
+			issue.ID,
+			issue.Title,
+			issue.Status,
+			issue.Priority,
+		)
+
+		kids := children[issueID]
+		sort.Slice(kids, func(i, j int) bool {
+			return kids[i].CreatedAt.Before(kids[j].CreatedAt)
+		})
+		for _, child := range kids {
+			printTree(child.ID, depth+1, visited)
 		}
 	}
 
@@ -312,6 +347,22 @@ func (c *CLI) DepTree(id string) error {
 		}
 	}
 
+	total := 0
+	open := 0
+	inProgress := 0
+	closed := 0
+	for _, issue := range issues {
+		total++
+		switch issue.Status {
+		case types.StatusOpen:
+			open++
+		case types.StatusInProgress:
+			inProgress++
+		case types.StatusClosed:
+			closed++
+		}
+	}
+	fmt.Printf("Total: %d | Open: %d | In Progress: %d | Closed: %d\n", total, open, inProgress, closed)
 	return nil
 }
 

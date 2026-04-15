@@ -1379,15 +1379,26 @@ func cmdDepRemove() error {
 
 func cmdTree() error {
 	flagTree := flag.NewFlagSet("tree", flag.ExitOnError)
+	_ = flagTree.Bool("all", false, "Include closed items")
 
 	flagTree.Usage = func() {
 		fmt.Println("Usage: dingles tree [options] [issue-id]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --all   Include closed items in tree")
 	}
 	flagTree.Parse(os.Args[2:])
 
-	var id string
+	id := ""
 	if flagTree.NArg() > 0 {
 		id = flagTree.Arg(0)
+	}
+
+	all := false
+	for _, arg := range os.Args[2:] {
+		if arg == "--all" {
+			all = true
+			break
+		}
 	}
 
 	cli, err := getCLI()
@@ -1403,7 +1414,7 @@ func cmdTree() error {
 		verbose("Showing dependency tree")
 	}
 
-	return cli.DepTree(id)
+	return cli.DepTree(id, all)
 }
 
 func cmdDelete() error {
