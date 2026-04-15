@@ -3,9 +3,10 @@
   "title": "Fix: Create config.json on init with sensible defaults",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-04-15T04:20:12.175440736Z",
-  "updated_at": "2026-04-15T04:23:39.647591016Z",
-  "version": 2,
-  "hash": "bcf1f4d0f93dec4fa46f4d65abf71cc2169e14b727b37681d6c0d18ce048077e"
+  "updated_at": "2026-04-15T05:57:22.265987947Z",
+  "closed_at": "2026-04-15T05:57:22.265987947Z",
+  "version": 3,
+  "hash": "314d2196dcc2b90b593dd1b835cb89fa37724d3448a8f9eefdb875b709c90fa4"
 }

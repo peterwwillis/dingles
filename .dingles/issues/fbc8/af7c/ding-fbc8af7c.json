@@ -3,9 +3,10 @@
   "title": "Add: Sync warning for write operations without --sync flag",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-04-15T04:23:54.005082043Z",
-  "updated_at": "2026-04-15T04:23:54.005082043Z",
-  "version": 1,
-  "hash": "4db16110c2d2b3ae345d708a8314f01f9222cfc0a036c7a5b391cb8666ce73c2"
+  "updated_at": "2026-04-15T05:57:26.242765921Z",
+  "closed_at": "2026-04-15T05:57:26.242765921Z",
+  "version": 2,
+  "hash": "22af2db3e9b7779ea5d2de486984508a45d485fcd517a725919c972c3515eb9d"
 }

@@ -2,11 +2,12 @@
 
 A simple, git-backed issue tracker for AI coding agents.
 
-Dingles stores issues as JSON Lines (JSONL) in your git repository, making it easy for AI agents to create, track, and manage tasks without losing context between sessions.
+Dingles stores issues as JSON files in your git repository, making it easy for AI agents to create, track, and manage tasks without losing context between sessions.
 
 ## Features
 
-- **Git-native**: Issues stored in `.dingles/events.jsonl`, committed like any code
+- **Git-native**: Issues stored in `.dingles/issues/`, synced via git
+- **Two modes**: Branch mode (separate issues branch) or JSONL mode (same branch as code)
 - **Simple**: Pure Go, no external dependencies (no database server required)
 - **Dependency tracking**: Issues can depend on other issues
 - **AI-friendly**: Machine-readable JSON output, easy to script
@@ -183,15 +184,41 @@ dingles --verbose list
 ```
 .
 ├── .dingles/
-│   ├── events.jsonl    # All issue events (commit this)
-│   └── hooks/          # Git hook scripts (used by dingles hooks)
-├── .dingles-hooks/     # Shared hooks (if using --shared)
+│   ├── config.json      # Configuration (mode, issues_branch, auto_sync)
+│   ├── issues/          # Issue JSON files (used by both modes)
+│   ├── events.jsonl     # Event log (JSONL mode only)
+│   └── hooks/           # Git hook scripts
+├── .dingles-hooks/      # Shared hooks (if using --shared)
 └── .git/               # Git repository
 ```
 
+In **branch mode** (default), issues are synced to the `issues` branch.
+In **JSONL mode**, issues are committed to the same branch as code.
+
 ## Git Integration
 
-Dingles automatically detects the git repository root and stores issues in `.dingles/events.jsonl`.
+Dingles automatically detects the git repository root and stores issues based on the configured mode.
+
+For **branch mode**, issues are synced to the `issues` branch:
+
+```bash
+# Sync changes to issues branch
+dingles create --sync "New issue"
+dingles close ding-abc123 --reason "Done" --sync
+
+# Or manually
+git add .dingles/issues/
+git commit -m "Update issues"
+git push origin issues
+```
+
+For **JSONL mode**, issues are committed to the same branch:
+
+```bash
+git add .dingles/events.jsonl
+git commit -m "dingles: update issues"
+git push
+```
 
 ## AI Agent Setup
 
@@ -207,20 +234,14 @@ The generated `AGENTS.md` includes:
 - Workflow instructions for AI agents
 - Important rules (use dingles, not TODOs)
 
-### Auto-commit
+### Sync Flags
 
-Use the `--commit` flag to automatically commit changes:
-
-```bash
-dingles create --commit "Add new feature"
-dingles close --commit ding-abc123 --reason "Done"
-```
-
-### Manual Commit
+- `--commit`: Auto-commit changes to local git
+- `--sync`: Auto-commit and push to issues branch
 
 ```bash
-git add .dingles/events.jsonl
-git commit -m "dingles: update issues"
+dingles create --sync "New issue"
+dingles close ding-abc123 --reason "Done" --sync
 ```
 
 ### Sharing Issues
@@ -257,9 +278,11 @@ The `--shared` option is useful for teams because the hooks are stored in `.ding
 
 ### Hook Behavior
 
-- **pre-commit**: Runs `dingles compact --quiet` to ensure closed issues are compacted before commit
-- **pre-push**: Checks for uncommitted changes to `.dingles/events.jsonl` and blocks the push if there are any
-- **post-merge**: Runs `dingles compact --quiet` after pull/merge to sync local state
+Hooks are mode-aware and check `config.json` to determine behavior:
+
+- **pre-commit**: When `auto_sync: true`, auto-commits changes to issues
+- **pre-push**: Checks for uncommitted changes in `.dingles/issues/` (branch mode) or `.dingles/events.jsonl` (JSONL mode)
+- **post-merge**: When `auto_sync: true`, pulls latest from issues branch
 
 ## Environment Variables
 
@@ -268,7 +291,42 @@ The `--shared` option is useful for teams because the hooks are stored in `.ding
 
 ## Configuration
 
-Dingles stores no configuration files. All options are passed via command-line flags.
+Dingles stores configuration in `.dingles/config.json`:
+
+```json
+{
+  "mode": "branch",
+  "issues_branch": "issues",
+  "auto_sync": false
+}
+```
+
+### Config Options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `mode` | `branch` | Storage mode: `branch` or `jsonl` |
+| `issues_branch` | `issues` | Branch name for issues (branch mode) |
+| `auto_sync` | `false` | Auto-sync changes on every operation |
+
+### Storage Modes
+
+**Branch Mode (default)**: Issues stored in `.dingles/issues/*.json`, synced to a dedicated `issues` branch. Clean separation between code and issues.
+
+**JSONL Mode**: Issues stored in `.dingles/events.jsonl` as an append-only event log, committed to the same branch as code. Full audit trail of changes.
+
+See [DESIGN.md](DESIGN.md) for detailed comparison.
+
+### Sync Behavior
+
+By default (`auto_sync: false`), changes are local. Use `--sync` flag to commit and push:
+
+```bash
+dingles create "New issue" --sync
+dingles close ding-abc123 --reason "Done" --sync
+```
+
+Without `--sync`, a warning is shown if local changes exist.
 
 ## Exit Codes
 

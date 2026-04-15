@@ -150,6 +150,47 @@ func (g *Git) Stash(msg string) error {
 	return nil
 }
 
+func (g *Git) BranchExists(branchName string) bool {
+	args := []string{"-C", g.repoPath, "rev-parse", "--verify", branchName}
+	cmd := exec.Command("git", args...)
+	_, err := cmd.Output()
+	return err == nil
+}
+
+func (g *Git) CreateBranch(branchName string) error {
+	args := []string{"-C", g.repoPath, "branch", branchName}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func (g *Git) Checkout(branchName string) error {
+	args := []string{"-C", g.repoPath, "checkout", branchName}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func (g *Git) HasRemote() bool {
+	args := []string{"-C", g.repoPath, "remote"}
+	cmd := exec.Command("git", args...)
+	output, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	return len(strings.TrimSpace(string(output))) > 0
+}
+
+func (g *Git) Push(branchName string) error {
+	args := []string{"-C", g.repoPath, "push", "-u", "origin", branchName}
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
 func FindRepoRoot(startPath string) (string, error) {
 	absPath, err := filepath.Abs(startPath)
 	if err != nil {

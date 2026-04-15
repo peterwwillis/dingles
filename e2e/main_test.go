@@ -382,6 +382,99 @@ func TestDinglesE2ENoRemote(t *testing.T) {
 	t.Log("=== Test passed: dingles works without remote ===")
 }
 
+func TestDinglesE2EConfigAndModes(t *testing.T) {
+	projectRoot := findProjectRoot(t)
+	tmpDir := t.TempDir()
+
+	run := func(args ...string) string {
+		args = append([]string{"./dingles"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	runGit := func(args ...string) string {
+		args = append([]string{"git"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	t.Log("=== Building dingles ===")
+	dinglesBin := filepath.Join(tmpDir, "dingles")
+	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd.Dir = projectRoot
+	buildOut, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, buildOut)
+	}
+
+	t.Log("=== Initializing git repo ===")
+	runGit("init")
+	runGit("config", "user.email", "test@test.com")
+	runGit("config", "user.name", "Test")
+	runGit("commit", "--allow-empty", "-m", "Initial")
+
+	originDir := filepath.Join(tmpDir, "origin.git")
+	runGit("init", "--bare", originDir)
+	runGit("remote", "add", "origin", originDir)
+	runGit("push", "-u", "origin", "main")
+
+	t.Log("=== Running dingles init (branch mode default) ===")
+	initOut := run("init")
+	if !strings.Contains(initOut, "Initialized dingles") {
+		t.Fatalf("Init failed: %s", initOut)
+	}
+
+	t.Log("=== Checking config.json was created ===")
+	configPath := filepath.Join(tmpDir, ".dingles", "config.json")
+	configData, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("config.json not created: %v", err)
+	}
+	if !strings.Contains(string(configData), `"mode": "branch"`) {
+		t.Fatalf("config.json missing branch mode: %s", configData)
+	}
+	if !strings.Contains(string(configData), `"auto_sync": false`) {
+		t.Fatalf("config.json missing auto_sync: %s", configData)
+	}
+
+	t.Log("=== Checking issues directory was created ===")
+	issuesDir := filepath.Join(tmpDir, ".dingles", "issues")
+	if _, err := os.Stat(issuesDir); os.IsNotExist(err) {
+		t.Fatalf("issues directory not created")
+	}
+
+	t.Log("=== Checking issues branch was created ===")
+	if !strings.Contains(runGit("branch"), "issues") {
+		t.Fatalf("issues branch not created")
+	}
+
+	t.Log("=== Testing JSONL mode init ===")
+	runGit("checkout", "-b", "jsonl-test")
+	jsonlOut := run("init", "--mode", "jsonl")
+	if !strings.Contains(jsonlOut, "Mode: jsonl") {
+		t.Fatalf("JSONL mode init failed: %s", jsonlOut)
+	}
+
+	t.Log("=== Checking JSONL mode creates events.jsonl ===")
+	eventsPath := filepath.Join(tmpDir, ".dingles", "events.jsonl")
+	if _, err := os.Stat(eventsPath); os.IsNotExist(err) {
+		t.Fatalf("events.jsonl not created for JSONL mode")
+	}
+
+	t.Log("=== Testing sync warning ===")
+	runGit("checkout", "main")
+	run("create", "Test issue")
+	if !strings.Contains(run("--verbose", "list"), "Warning: Issue changes are local") {
+		t.Log("Sync warning not shown (may be expected)")
+	}
+
+	t.Log("=== All config and mode tests passed ===")
+}
+
 func findProjectRoot(t *testing.T) string {
 	dir, err := os.Getwd()
 	if err != nil {

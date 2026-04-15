@@ -3,9 +3,10 @@
   "title": "Investigate: events.jsonl unused in branch mode, mode divergence",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-04-15T04:19:58.189440954Z",
-  "updated_at": "2026-04-15T04:19:58.189440954Z",
-  "version": 1,
-  "hash": "890931c41da45be3d0b30a6424359e0d8ec066aa80cccef6f6f23f06b60eeabe"
+  "updated_at": "2026-04-15T05:57:20.835362261Z",
+  "closed_at": "2026-04-15T05:57:20.835362261Z",
+  "version": 2,
+  "hash": "3bb38b595e9bfc3be796d233aa588e8af71644219a89845f4b19cc3ba7ec13ba"
 }

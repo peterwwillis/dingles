@@ -1,13 +1,28 @@
 #!/bin/bash
 # pre-commit hook for dingles
-# Ensures events.jsonl changes are flushed before commit
+# Auto-commits changes when auto_sync is enabled
 
 set -e
 
+CONFIG_FILE=".dingles/config.json"
+ISSUES_DIR=".dingles/issues"
 EVENTS_FILE=".dingles/events.jsonl"
 
-if [ ! -f "$EVENTS_FILE" ]; then
+cd "$(git rev-parse --show-toplevel)"
+
+if [ ! -f "$CONFIG_FILE" ]; then
     exit 0
+fi
+
+AUTO_SYNC=$(grep -o '"auto_sync"[[:space:]]*:[[:space:]]*\(true\|false\)' "$CONFIG_FILE" | grep -o 'true\|false')
+
+if [ "$AUTO_SYNC" != "true" ]; then
+    exit 0
+fi
+
+MODE=$(grep -o '"mode"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed 's/.*"\([^"]*\)"$/\1/')
+if [ -z "$MODE" ]; then
+    MODE="branch"
 fi
 
 DINGLES_BIN="${DINGLES_BIN:-dingles}"
@@ -16,6 +31,16 @@ if ! command -v "$DINGLES_BIN" &> /dev/null; then
     exit 0
 fi
 
-"$DINGLES_BIN" compact --quiet 2>/dev/null || true
+if [ "$MODE" = "branch" ]; then
+    if [ -d "$ISSUES_DIR" ] && [ -n "$(find "$ISSUES_DIR" -type f -name '*.json' 2>/dev/null)" ]; then
+        git add "$ISSUES_DIR/" 2>/dev/null || true
+        git commit -m "dingles: auto-commit issues" 2>/dev/null || true
+    fi
+else
+    if [ -f "$EVENTS_FILE" ] && [ -s "$EVENTS_FILE" ]; then
+        git add "$EVENTS_FILE" 2>/dev/null || true
+        git commit -m "dingles: auto-commit events" 2>/dev/null || true
+    fi
+fi
 
 exit 0

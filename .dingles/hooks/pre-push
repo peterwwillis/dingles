@@ -1,20 +1,39 @@
 #!/bin/bash
 # pre-push hook for dingles
-# Prevents pushing if there are uncommitted dingles changes
+# Checks for uncommitted dingles changes before push
 
 set -e
 
+CONFIG_FILE=".dingles/config.json"
+ISSUES_DIR=".dingles/issues"
 EVENTS_FILE=".dingles/events.jsonl"
-
-if [ ! -f "$EVENTS_FILE" ]; then
-    exit 0
-fi
 
 cd "$(git rev-parse --show-toplevel)"
 
-if [ -n "$(git status --porcelain "$EVENTS_FILE" 2>/dev/null)" ]; then
-    echo "error: $EVENTS_FILE has uncommitted changes. Commit them before pushing."
-    echo "Run: git add $EVENTS_FILE && git commit -m 'Update issues'"
+if [ ! -f "$CONFIG_FILE" ]; then
+    exit 0
+fi
+
+MODE=$(grep -o '"mode"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed 's/.*"\([^"]*\)"$/\1/')
+if [ -z "$MODE" ]; then
+    MODE="branch"
+fi
+
+UNCOMMITTED=""
+
+if [ "$MODE" = "branch" ]; then
+    if [ -d "$ISSUES_DIR" ]; then
+        UNCOMMITTED=$(git status --porcelain "$ISSUES_DIR/" 2>/dev/null | grep -v "^??" || true)
+    fi
+else
+    if [ -f "$EVENTS_FILE" ]; then
+        UNCOMMITTED=$(git status --porcelain "$EVENTS_FILE" 2>/dev/null | grep -v "^??" || true)
+    fi
+fi
+
+if [ -n "$UNCOMMITTED" ]; then
+    echo "error: dingles changes are uncommitted. Commit them before pushing."
+    echo "Run: git add $ISSUES_DIR && git commit -m 'Update issues'"
     exit 1
 fi
 
