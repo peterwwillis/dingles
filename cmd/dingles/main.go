@@ -804,7 +804,6 @@ func getDingablesReadme() string {
 		"2. `dingles claim <id>` - Claim your task\n" +
 		"3. Work on it\n" +
 		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n" +
-		"Always close your issues when you finish them.\n\n" +
 		"## Useful Commands\n\n" +
 		"- `dingles list` - List all issues\n" +
 		"- `dingles show <id>` - Show details\n" +
@@ -813,9 +812,10 @@ func getDingablesReadme() string {
 		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
 		"## Rules\n\n" +
 		"- Use dingles for ALL task tracking\n" +
+		"- Create issues when discovering new work.\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
-		"- Link discovered work with `--depends-on`\n" +
-		 "- Always close your issues when finished.\n" +
+		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
+		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
 		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n"
 }
