@@ -786,9 +786,9 @@ func getDingablesReadme() string {
 		"**IMPORTANT**: This project uses **dingles** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.\n\n" +
 		"## Quick Start\n\n" +
 		"- `dingles ready` - Check for ready work\n" +
-		"- `dingles create \"Title\" --description \"Details\" --priority 0` - Create issue\n" +
+		"- `dingles create --commit --description \"Details\" --priority 0 \"Title\"` - Create issue and commit to Git\n" +
 		"- `dingles claim <id>` - Claim an issue\n" +
-		"- `dingles close <id> --reason \"Done\"` - Close when done\n\n" +
+		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n\n" +
 		"## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
 		"- `bug` - Bug report\n" +
@@ -803,7 +803,8 @@ func getDingablesReadme() string {
 		"1. `dingles ready` - Find unblocked issues\n" +
 		"2. `dingles claim <id>` - Claim your task\n" +
 		"3. Work on it\n" +
-		"4. `dingles close <id> --reason \"Done\"` - Complete\n\n" +
+		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n" +
+		"Always close your issues when you finish them.\n\n" +
 		"## Useful Commands\n\n" +
 		"- `dingles list` - List all issues\n" +
 		"- `dingles show <id>` - Show details\n" +
@@ -814,6 +815,7 @@ func getDingablesReadme() string {
 		"- Use dingles for ALL task tracking\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Link discovered work with `--depends-on`\n" +
+		 "- Always close your issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
 		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n"
 }
