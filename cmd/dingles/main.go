@@ -164,6 +164,10 @@ func editInEditor(content string) (string, error) {
 }
 
 func parseIssueFromEditor(title, description, issueType, assignee, parent, discoveredFrom string, priority int, dependsOn, tags []string) (string, string, string, string, string, string, int, []string, []string, error) {
+	descPlaceholder := description
+	if descPlaceholder == "" {
+		descPlaceholder = "<enter description>"
+	}
 	template := fmt.Sprintf(`# Edit issue below. Lines starting with '#' are comments.
 # Delete a line to leave that field unchanged/empty.
 
@@ -185,7 +189,7 @@ tags: %s
 
 description: |
 %s
-`, title, issueType, priority, assignee, parent, discoveredFrom, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), description)
+`, title, issueType, priority, assignee, parent, discoveredFrom, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), descPlaceholder)
 
 	content, err := editInEditor(template)
 	if err != nil {
@@ -201,6 +205,9 @@ description: |
 	newDependsOn := dependsOn
 	newTags := tags
 	newDescription := description
+	if newDescription == "<enter description>" {
+		newDescription = ""
+	}
 
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
@@ -263,16 +270,14 @@ description: |
 			val := strings.TrimSpace(strings.TrimPrefix(line, "discovered_from:"))
 			newDiscoveredFrom = val
 		} else if strings.HasPrefix(line, "description:") {
-			descStart := strings.Index(content, "description:|")
+			descStart := strings.Index(content, "description: |")
+			if descStart == -1 {
+				descStart = strings.Index(content, "description:|")
+			}
 			if descStart != -1 {
-				descLineEnd := strings.Index(content[descStart:], "\n")
-				if descLineEnd != -1 {
-					descContent := content[descStart+len("description:|"):]
-					lines := strings.SplitN(descContent, "\n", 2)
-					if len(lines) > 1 {
-						newDescription = strings.TrimRight(lines[1], "\n")
-					}
-				}
+				descContent := content[descStart+len("description: |"):]
+				newDescription = strings.TrimRight(descContent, " \n")
+				newDescription = strings.TrimLeft(newDescription, "\n")
 			}
 		}
 	}

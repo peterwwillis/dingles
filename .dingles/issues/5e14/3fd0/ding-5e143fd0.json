@@ -1,0 +1,13 @@
+{
+  "id": "ding-5e143fd0",
+  "title": "Dingles is not storing description field in issues",
+  "description": "When I create a dingles issue with 'dingles create --edit', it is not saving the description field in the issue. Same for 'dingles update --edit \u003cid\u003e'.",
+  "type": "task",
+  "priority": 1,
+  "status": "closed",
+  "created_at": "2026-04-15T17:56:52.899621834Z",
+  "updated_at": "2026-04-15T18:02:17.408264466Z",
+  "closed_at": "2026-04-15T18:02:17.408264466Z",
+  "version": 2,
+  "hash": "41647f07e916d92fece962f7119f6790f14cfb51dbefdf6b460cce8c051f6f5b"
+}

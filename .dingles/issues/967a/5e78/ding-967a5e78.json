@@ -1,0 +1,11 @@
+{
+  "id": "ding-967a5e78",
+  "title": "Make git hooks work for both storage modes",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-04-15T16:20:01.083837496Z",
+  "updated_at": "2026-04-15T16:20:01.083837496Z",
+  "version": 1,
+  "hash": "a28ab89fcdb33dd02b225faeb75cddfe9cff235a339e2b163cdba49801a07703"
+}
