@@ -131,24 +131,25 @@ func generateID(title string) string {
 	return "ding-" + hex.EncodeToString(h.Sum(nil))[:8]
 }
 
-func (s *JSONLStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
+func (s *JSONLStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent, discoveredFrom string, dependsOn, tags []string, force bool) (*types.Issue, error) {
 	id := generateID(title)
 
 	now := time.Now().UTC()
 	issue := &types.Issue{
-		ID:          id,
-		Title:       title,
-		Description: description,
-		Type:        issueType,
-		Priority:    priority,
-		Status:      types.StatusOpen,
-		Assignee:    assignee,
-		Parent:      parent,
-		DependsOn:   dependsOn,
-		Tags:        tags,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		Version:     1,
+		ID:             id,
+		Title:          title,
+		Description:    description,
+		Type:           issueType,
+		Priority:       priority,
+		Status:         types.StatusOpen,
+		Assignee:       assignee,
+		Parent:         parent,
+		DependsOn:      dependsOn,
+		Tags:           tags,
+		DiscoveredFrom: discoveredFrom,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+		Version:        1,
 	}
 	issue.Hash = issue.CalculateHash()
 

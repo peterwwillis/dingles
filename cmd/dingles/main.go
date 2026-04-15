@@ -24,27 +24,28 @@ const (
 )
 
 var (
-	flagQuiet       bool
-	flagVerbose     bool
-	flagDebug       bool
-	flagFormat      string
-	flagNoGit       bool
-	flagAutoCommit  bool
-	flagForce       bool
-	flagDryRun      bool
-	flagMode        string
-	flagPriority    int
-	flagStatus      int
-	flagType        string
-	flagAssignee    string
-	flagParent      string
-	flagDependsOn   string
-	flagTags        string
-	flagDescription string
-	flagAgents      bool
-	flagShared      bool
-	flagEdit        bool
-	flagSync        bool
+	flagQuiet          bool
+	flagVerbose        bool
+	flagDebug          bool
+	flagFormat         string
+	flagNoGit          bool
+	flagAutoCommit     bool
+	flagForce          bool
+	flagDryRun         bool
+	flagMode           string
+	flagPriority       int
+	flagStatus         int
+	flagType           string
+	flagAssignee       string
+	flagParent         string
+	flagDependsOn      string
+	flagTags           string
+	flagDescription    string
+	flagDiscoveredFrom string
+	flagAgents         bool
+	flagShared         bool
+	flagEdit           bool
+	flagSync           bool
 )
 
 var (
@@ -162,7 +163,7 @@ func editInEditor(content string) (string, error) {
 	return string(edited), nil
 }
 
-func parseIssueFromEditor(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string) (string, string, string, string, string, int, []string, []string, error) {
+func parseIssueFromEditor(title, description, issueType, assignee, parent, discoveredFrom string, priority int, dependsOn, tags []string) (string, string, string, string, string, string, int, []string, []string, error) {
 	template := fmt.Sprintf(`# Edit issue below. Lines starting with '#' are comments.
 # Delete a line to leave that field unchanged/empty.
 
@@ -176,17 +177,19 @@ assignee: %s
 
 parent: %s
 
+discovered_from: %s
+
 depends_on: %s
 
 tags: %s
 
 description: |
 %s
-`, title, issueType, priority, assignee, parent, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), description)
+`, title, issueType, priority, assignee, parent, discoveredFrom, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), description)
 
 	content, err := editInEditor(template)
 	if err != nil {
-		return "", "", "", "", "", 0, nil, nil, err
+		return "", "", "", "", "", "", 0, nil, nil, err
 	}
 
 	newTitle := title
@@ -194,6 +197,7 @@ description: |
 	newPriority := priority
 	newAssignee := assignee
 	newParent := parent
+	newDiscoveredFrom := discoveredFrom
 	newDependsOn := dependsOn
 	newTags := tags
 	newDescription := description
@@ -255,6 +259,9 @@ description: |
 			} else {
 				newTags = nil
 			}
+		} else if strings.HasPrefix(line, "discovered_from:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "discovered_from:"))
+			newDiscoveredFrom = val
 		} else if strings.HasPrefix(line, "description:") {
 			descStart := strings.Index(content, "description:|")
 			if descStart != -1 {
@@ -270,7 +277,7 @@ description: |
 		}
 	}
 
-	return newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, nil
+	return newTitle, newType, newAssignee, newParent, newDiscoveredFrom, newDescription, newPriority, newDependsOn, newTags, nil
 }
 
 var (
@@ -643,8 +650,9 @@ func getCLI() (*commands.CLI, error) {
 	}
 
 	var g store.GitOps
+	var gitClient *git.Git
 	if !flagNoGit {
-		gitClient, err := git.New(repoRoot)
+		gitClient, err = git.New(repoRoot)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create git client: %w", err)
 		}
@@ -656,7 +664,7 @@ func getCLI() (*commands.CLI, error) {
 		return nil, fmt.Errorf("failed to create store: %w", err)
 	}
 
-	cli := commands.New(s, nil)
+	cli := commands.New(s, gitClient)
 	cli.SetQuiet(flagQuiet)
 	debug("CLI initialized with quiet=%v, verbose=%v, debug=%v", flagQuiet, flagVerbose, flagDebug)
 	return cli, nil
@@ -750,6 +758,71 @@ func (a *gitOpsAdapter) MergeFrom(branch string) error {
 
 func (a *gitOpsAdapter) RepoPath() string {
 	return a.git.RepoPath()
+}
+
+func scanFlags(args []string) {
+	flagAutoCommit = false
+	flagSync = false
+	flagForce = false
+	flagEdit = false
+	flagDescription = ""
+	flagType = "task"
+	flagPriority = 1
+	flagAssignee = ""
+	flagParent = ""
+	flagDependsOn = ""
+	flagTags = ""
+	flagDiscoveredFrom = ""
+
+	for i, arg := range args {
+		if arg == "--commit" || arg == "-c" {
+			flagAutoCommit = true
+		} else if arg == "--sync" || arg == "-s" {
+			flagSync = true
+		} else if arg == "--force" || arg == "-f" {
+			flagForce = true
+		} else if arg == "--edit" || arg == "-e" {
+			flagEdit = true
+		} else if arg == "--all" || arg == "-a" {
+			// handled by individual commands
+		} else if arg == "--description" && i+1 < len(args) {
+			flagDescription = args[i+1]
+		} else if strings.HasPrefix(arg, "--description=") {
+			flagDescription = strings.TrimPrefix(arg, "--description=")
+		} else if arg == "--type" && i+1 < len(args) {
+			flagType = args[i+1]
+		} else if strings.HasPrefix(arg, "--type=") {
+			flagType = strings.TrimPrefix(arg, "--type=")
+		} else if arg == "--priority" && i+1 < len(args) {
+			if p, err := strconv.Atoi(args[i+1]); err == nil {
+				flagPriority = p
+			}
+		} else if strings.HasPrefix(arg, "--priority=") {
+			if p, err := strconv.Atoi(strings.TrimPrefix(arg, "--priority=")); err == nil {
+				flagPriority = p
+			}
+		} else if arg == "--assignee" && i+1 < len(args) {
+			flagAssignee = args[i+1]
+		} else if strings.HasPrefix(arg, "--assignee=") {
+			flagAssignee = strings.TrimPrefix(arg, "--assignee=")
+		} else if arg == "--parent" && i+1 < len(args) {
+			flagParent = args[i+1]
+		} else if strings.HasPrefix(arg, "--parent=") {
+			flagParent = strings.TrimPrefix(arg, "--parent=")
+		} else if arg == "--depends-on" && i+1 < len(args) {
+			flagDependsOn = args[i+1]
+		} else if strings.HasPrefix(arg, "--depends-on=") {
+			flagDependsOn = strings.TrimPrefix(arg, "--depends-on=")
+		} else if arg == "--tags" && i+1 < len(args) {
+			flagTags = args[i+1]
+		} else if strings.HasPrefix(arg, "--tags=") {
+			flagTags = strings.TrimPrefix(arg, "--tags=")
+		} else if (arg == "--discovered-from" || arg == "-d") && i+1 < len(args) {
+			flagDiscoveredFrom = args[i+1]
+		} else if strings.HasPrefix(arg, "--discovered-from=") {
+			flagDiscoveredFrom = strings.TrimPrefix(arg, "--discovered-from=")
+		}
+	}
 }
 
 func cmdInit() error {
@@ -1133,6 +1206,7 @@ func cmdCreate() error {
 	flagCreate.IntVar(&flagPriority, "priority", 1, "Priority (0-4, lower is higher)")
 	flagCreate.StringVar(&flagAssignee, "assignee", "", "Assignee")
 	flagCreate.StringVar(&flagParent, "parent", "", "Parent issue ID")
+	flagCreate.StringVar(&flagDiscoveredFrom, "discovered-from", "", "Source or context where the issue was discovered")
 	flagCreate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagCreate.StringVar(&flagTags, "tags", "", "Comma-separated tags")
 	flagCreate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
@@ -1146,13 +1220,16 @@ func cmdCreate() error {
 		fmt.Println("  --type string         Issue type (task, bug, epic)")
 		fmt.Println("  --priority int        Priority (0-4, lower is higher)")
 		fmt.Println("  --assignee string     Assignee")
-		fmt.Println("  --parent string       Parent issue ID")
-		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
+		fmt.Println("  --parent string        Parent issue ID")
+		fmt.Println("  --discovered-from string  Source or context where the issue was discovered")
+		fmt.Println("  --depends-on string    Comma-separated dependency IDs")
 		fmt.Println("  --tags string         Comma-separated tags")
 		fmt.Println("  --commit              Auto-commit changes")
 		fmt.Println("  --sync                Commit and push changes to issues branch")
 		fmt.Println("  --edit                Open editor to edit full issue")
 	}
+
+	scanFlags(os.Args[2:])
 	flagCreate.Parse(os.Args[2:])
 
 	title := flagCreate.Arg(0)
@@ -1182,8 +1259,8 @@ func cmdCreate() error {
 	}
 
 	if flagEdit {
-		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, err := parseIssueFromEditor(
-			title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags,
+		newTitle, newType, newAssignee, newParent, newDiscoveredFrom, newDescription, newPriority, newDependsOn, newTags, err := parseIssueFromEditor(
+			title, flagDescription, flagType, flagAssignee, flagParent, flagDiscoveredFrom, flagPriority, dependsOn, tags,
 		)
 		if err != nil {
 			return err
@@ -1192,6 +1269,7 @@ func cmdCreate() error {
 		flagType = newType
 		flagAssignee = newAssignee
 		flagParent = newParent
+		flagDiscoveredFrom = newDiscoveredFrom
 		flagDescription = newDescription
 		flagPriority = newPriority
 		dependsOn = newDependsOn
@@ -1210,7 +1288,7 @@ func cmdCreate() error {
 	debug("Creating issue: title=%q, type=%s, priority=%d", title, flagType, flagPriority)
 	verbose("Creating issue: %s", title)
 
-	issue, err := cli.Create(title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags, flagAutoCommit, flagForce)
+	issue, err := cli.Create(title, flagDescription, flagType, flagAssignee, flagParent, flagDiscoveredFrom, flagPriority, dependsOn, tags, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -1317,6 +1395,7 @@ func cmdUpdate() error {
 		fmt.Println("  --force               Force operation (override conflicts)")
 		fmt.Println("  --edit                Open editor to edit full issue")
 	}
+	scanFlags(os.Args[2:])
 	flagUpdate.Parse(os.Args[2:])
 
 	if flagUpdate.NArg() < 1 {
@@ -1337,8 +1416,8 @@ func cmdUpdate() error {
 			return err
 		}
 
-		_, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, _, err := parseIssueFromEditor(
-			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, int(existing.Priority), existing.DependsOn, existing.Tags,
+		_, newType, newAssignee, newParent, _, newDescription, newPriority, newDependsOn, _, err := parseIssueFromEditor(
+			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, existing.DiscoveredFrom, int(existing.Priority), existing.DependsOn, existing.Tags,
 		)
 		if err != nil {
 			return err
@@ -1414,6 +1493,7 @@ func cmdClose() error {
 		fmt.Println("  --sync            Commit and push changes to issues branch")
 		fmt.Println("  --force           Force operation (override conflicts)")
 	}
+	scanFlags(os.Args[2:])
 	flagClose.Parse(os.Args[2:])
 
 	if flagClose.NArg() < 1 {
@@ -1470,6 +1550,7 @@ func cmdClaim() error {
 		fmt.Println("  --sync              Commit and push changes to issues branch")
 		fmt.Println("  --force             Force operation (override conflicts)")
 	}
+	scanFlags(os.Args[2:])
 	flagClaim.Parse(os.Args[2:])
 
 	if flagClaim.NArg() < 1 {
@@ -1584,6 +1665,7 @@ func cmdDepAdd() error {
 	flagDepAdd.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepAdd.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
 
+	scanFlags(os.Args[3:])
 	flagDepAdd.Parse(os.Args[3:])
 
 	if flagDepAdd.NArg() < 2 {
@@ -1630,6 +1712,7 @@ func cmdDepRemove() error {
 	flagDepRemove.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepRemove.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
 
+	scanFlags(os.Args[3:])
 	flagDepRemove.Parse(os.Args[3:])
 
 	if flagDepRemove.NArg() < 2 {
@@ -1722,6 +1805,7 @@ func cmdDelete() error {
 		fmt.Println("  --commit   Auto-commit changes")
 		fmt.Println("  --force    Force operation (override conflicts)")
 	}
+	scanFlags(os.Args[2:])
 	flagDelete.Parse(os.Args[2:])
 
 	if flagDelete.NArg() < 1 {

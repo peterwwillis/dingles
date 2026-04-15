@@ -34,7 +34,7 @@ func (c *CLI) GetIssue(id string) (*types.Issue, error) {
 	return c.store.GetIssue(id)
 }
 
-func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
+func (c *CLI) Create(title, description, issueType, assignee, parent, discoveredFrom string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
 	if title == "" {
 		return nil, fmt.Errorf("title is required")
 	}
@@ -49,7 +49,7 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 		return nil, fmt.Errorf("priority must be between 0 and 4")
 	}
 
-	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, dependsOn, tags, force)
+	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, discoveredFrom, dependsOn, tags, force)
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +123,9 @@ func (c *CLI) Show(id, format string) error {
 	}
 	if len(issue.Tags) > 0 {
 		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(issue.Tags, ", "))
+	}
+	if issue.DiscoveredFrom != "" {
+		fmt.Fprintf(w, "Discovered From:\t%s\n", issue.DiscoveredFrom)
 	}
 	fmt.Fprintf(w, "Created:\t%s\n", issue.CreatedAt.Format("2006-01-02 15:04:05 MST"))
 	fmt.Fprintf(w, "Updated:\t%s\n", issue.UpdatedAt.Format("2006-01-02 15:04:05 MST"))
@@ -385,8 +388,8 @@ func (c *CLI) Compact() error {
 }
 
 func (c *CLI) autoCommit(issueID, action string) error {
-	eventsFile := c.store.EventsPath()
-	relPath, err := relPath(c.git.RepoPath(), eventsFile)
+	dinglesDir := c.store.BasePath()
+	relPath, err := relPath(c.git.RepoPath(), dinglesDir)
 	if err != nil {
 		return err
 	}

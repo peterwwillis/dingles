@@ -172,7 +172,7 @@ func (s *BranchStore) ensureDir(id string) error {
 	return os.MkdirAll(filepath.Join(s.issuesPath, dir1, dir2), 0755)
 }
 
-func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
+func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent, discoveredFrom string, dependsOn, tags []string, force bool) (*types.Issue, error) {
 	if s.git != nil {
 		if err := s.Sync(); err != nil {
 			return nil, err
@@ -183,19 +183,20 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 
 	now := time.Now().UTC()
 	issue := &types.Issue{
-		ID:          id,
-		Title:       title,
-		Description: description,
-		Type:        issueType,
-		Priority:    priority,
-		Status:      types.StatusOpen,
-		Assignee:    assignee,
-		Parent:      parent,
-		DependsOn:   dependsOn,
-		Tags:        tags,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		Version:     1,
+		ID:             id,
+		Title:          title,
+		Description:    description,
+		Type:           issueType,
+		Priority:       priority,
+		Status:         types.StatusOpen,
+		Assignee:       assignee,
+		Parent:         parent,
+		DependsOn:      dependsOn,
+		Tags:           tags,
+		DiscoveredFrom: discoveredFrom,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+		Version:        1,
 	}
 	issue.Hash = issue.CalculateHash()
 

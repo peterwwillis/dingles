@@ -16,7 +16,7 @@ func TestBranchStore(t *testing.T) {
 	}
 
 	t.Run("CreateIssue", func(t *testing.T) {
-		issue, err := s.CreateIssue("Test Issue", "Description", types.TypeTask, types.PriorityP1, "user", "", nil, nil, false)
+		issue, err := s.CreateIssue("Test Issue", "Description", types.TypeTask, types.PriorityP1, "user", "", "", nil, nil, false)
 		if err != nil {
 			t.Fatalf("failed to create issue: %v", err)
 		}
@@ -32,7 +32,7 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("GetIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Get Test", "", types.TypeBug, types.PriorityP0, "", "", nil, nil, false)
+		created, _ := s.CreateIssue("Get Test", "", types.TypeBug, types.PriorityP0, "", "", "", nil, nil, false)
 
 		got, err := s.GetIssue(created.ID)
 		if err != nil {
@@ -54,8 +54,8 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("ListIssues", func(t *testing.T) {
-		s.CreateIssue("List Test 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
-		s.CreateIssue("List Test 2", "", types.TypeBug, types.PriorityP1, "", "", nil, nil, false)
+		s.CreateIssue("List Test 1", "", types.TypeTask, types.PriorityP0, "", "", "", nil, nil, false)
+		s.CreateIssue("List Test 2", "", types.TypeBug, types.PriorityP1, "", "", "", nil, nil, false)
 
 		issues, err := s.ListIssues()
 		if err != nil {
@@ -67,7 +67,7 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("UpdateIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
 
 		status := types.StatusInProgress
 		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", &status, nil, false)
@@ -83,7 +83,7 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("CloseIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		created, _ := s.CreateIssue("Close Test", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
 
 		closed, err := s.CloseIssue(created.ID, "Fixed", false)
 		if err != nil {
@@ -98,7 +98,7 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("DeleteIssue", func(t *testing.T) {
-		created, _ := s.CreateIssue("Delete Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		created, _ := s.CreateIssue("Delete Test", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
 
 		err := s.DeleteIssue(created.ID, false)
 		if err != nil {
@@ -112,24 +112,24 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("IssueTypes", func(t *testing.T) {
-		task, _ := s.CreateIssue("Type Task", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		task, _ := s.CreateIssue("Type Task", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
 		if task.Type != types.TypeTask {
 			t.Errorf("expected type 'task', got '%s'", task.Type)
 		}
 
-		bug, _ := s.CreateIssue("Type Bug", "", types.TypeBug, types.PriorityP1, "", "", nil, nil, false)
+		bug, _ := s.CreateIssue("Type Bug", "", types.TypeBug, types.PriorityP1, "", "", "", nil, nil, false)
 		if bug.Type != types.TypeBug {
 			t.Errorf("expected type 'bug', got '%s'", bug.Type)
 		}
 
-		epic, _ := s.CreateIssue("Type Epic", "", types.TypeEpic, types.PriorityP1, "", "", nil, nil, false)
+		epic, _ := s.CreateIssue("Type Epic", "", types.TypeEpic, types.PriorityP1, "", "", "", nil, nil, false)
 		if epic.Type != types.TypeEpic {
 			t.Errorf("expected type 'epic', got '%s'", epic.Type)
 		}
 	})
 
 	t.Run("IssueTags", func(t *testing.T) {
-		issue, err := s.CreateIssue("Tags Test", "", types.TypeTask, types.PriorityP1, "", "", nil, []string{"frontend", "urgent"}, false)
+		issue, err := s.CreateIssue("Tags Test", "", types.TypeTask, types.PriorityP1, "", "", "", nil, []string{"frontend", "urgent"}, false)
 		if err != nil {
 			t.Fatalf("failed to create issue with tags: %v", err)
 		}
@@ -139,8 +139,8 @@ func TestBranchStore(t *testing.T) {
 	})
 
 	t.Run("GetStats", func(t *testing.T) {
-		s.CreateIssue("Stats Open", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		s.CreateIssue("Stats Open", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
+		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
 		s.CloseIssue(closedIssue.ID, "Done", false)
 
 		total, open, closedCount, err := s.GetStats()
@@ -164,7 +164,7 @@ func TestBranchStore_IssueFilePath(t *testing.T) {
 		t.Fatalf("failed to create store: %v", err)
 	}
 
-	issue, _ := s.CreateIssue("File Path Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+	issue, _ := s.CreateIssue("File Path Test", "", types.TypeTask, types.PriorityP1, "", "", "", nil, nil, false)
 
 	issueDir := filepath.Join(tmpDir, "issues")
 	hash := issueHash(issue.ID)

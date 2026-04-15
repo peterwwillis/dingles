@@ -3,9 +3,11 @@
   "title": "Add 'discovered-from' field to issues",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
+  "assignee": "peterw",
   "created_at": "2026-04-15T04:04:15.866947758Z",
-  "updated_at": "2026-04-15T04:04:15.866947758Z",
-  "version": 1,
-  "hash": "90425f48df7b2b0c575d5554b2ac7e99e4dce9984f5d9baef53fe95b031b801f"
+  "updated_at": "2026-04-15T06:50:17.842840092Z",
+  "closed_at": "2026-04-15T06:50:17.842840092Z",
+  "version": 3,
+  "hash": "b5ff150ae0765cc2742cc9ba01fef89f6dc2120594ad851123d73dbcac040a0d"
 }

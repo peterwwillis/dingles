@@ -35,22 +35,23 @@ const (
 )
 
 type Issue struct {
-	ID           string     `json:"id"`
-	Title        string     `json:"title"`
-	Description  string     `json:"description,omitempty"`
-	Type         IssueType  `json:"type"`
-	Priority     Priority   `json:"priority"`
-	Status       Status     `json:"status"`
-	Assignee     string     `json:"assignee,omitempty"`
-	Parent       string     `json:"parent,omitempty"`
-	DependsOn    []string   `json:"depends_on,omitempty"`
-	Tags         []string   `json:"tags,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	ClosedAt     *time.Time `json:"closed_at,omitempty"`
-	ClosedReason string     `json:"closed_reason,omitempty"`
-	Version      int        `json:"version"`
-	Hash         string     `json:"hash"`
+	ID             string     `json:"id"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description,omitempty"`
+	Type           IssueType  `json:"type"`
+	Priority       Priority   `json:"priority"`
+	Status         Status     `json:"status"`
+	Assignee       string     `json:"assignee,omitempty"`
+	Parent         string     `json:"parent,omitempty"`
+	DependsOn      []string   `json:"depends_on,omitempty"`
+	Tags           []string   `json:"tags,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	ClosedAt       *time.Time `json:"closed_at,omitempty"`
+	ClosedReason   string     `json:"closed_reason,omitempty"`
+	DiscoveredFrom string     `json:"discovered_from,omitempty"`
+	Version        int        `json:"version"`
+	Hash           string     `json:"hash"`
 }
 
 func (i *Issue) Clone() *Issue {
