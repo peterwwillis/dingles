@@ -16,7 +16,7 @@ Dingles stores issues as JSON Lines (JSONL) in your git repository, making it ea
 
 ```bash
 # Build from source
-git clone https://github.com/peterwillis/dingles.git
+git clone https://codeberg.org/mutablecc/dingles.git
 cd dingles
 make build
 
