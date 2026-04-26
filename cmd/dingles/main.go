@@ -654,6 +654,10 @@ func getCLI() (*commands.CLI, error) {
 		mode = types.ModeJSONL
 	}
 
+	if _, err := os.Stat(filepath.Join(dinglesPath, "config.json")); os.IsNotExist(err) {
+		return nil, fmt.Errorf("dingles not initialized. Run 'dingles init' first to initialize in this directory")
+	}
+
 	var g store.GitOps
 	var gitClient *git.Git
 	if !flagNoGit {
@@ -1109,9 +1113,13 @@ else
     fi
 fi
 
-if [ -n "$UNCOMMITTED" ]; then
+	if [ -n "$UNCOMMITTED" ]; then
     echo "error: dingles changes are uncommitted. Commit them before pushing."
-    echo "Run: git add $ISSUES_DIR && git commit -m 'Update issues'"
+    if [ "$MODE" = "branch" ]; then
+        echo "Run: git add $ISSUES_DIR && git commit -m 'Update issues'"
+    else
+        echo "Run: git add $EVENTS_FILE && git commit -m 'Update issues'"
+    fi
     exit 1
 fi
 
