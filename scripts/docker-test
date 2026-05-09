@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run Go tests inside a Docker container.
+# Usage: scripts/docker-test <go test args>
+# Example: scripts/docker-test ./internal/...
+
+set -eu
+
+IMAGE="golang:1.24-alpine"
+
+docker run --rm \
+  -v "$(pwd):/src:ro" \
+  -w /tmp/app \
+  "$IMAGE" \
+  sh -c "cp -r /src/. . && go test -v $*"

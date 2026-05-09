@@ -2,6 +2,16 @@
 
 ## Development Practices
 
+### Running Tests
+
+**Always run a build (which itself also runs all the tests) before finalizing any changes:**
+
+```bash
+make build
+```
+
+This runs unit, integration, and E2E tests. Use `make test-unit`, `make test-integration`, or `make test-e2e` for individual test layers.
+
 ### Temporary Directories
 
 When creating temporary directories for testing or development:

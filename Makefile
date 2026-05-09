@@ -1,48 +1,61 @@
-.PHONY: build test lint clean install fmt
+.PHONY: build test test-unit test-integration test-e2e test-cover lint clean install fmt docker-build
 
 BINARY_NAME=dingles
-GO_CMD=go
-GO_FILES=./...
 
-build:
-	$(GO_CMD) build -o $(BINARY_NAME) ./cmd/dingles
+build: test
+	go build -o $(BINARY_NAME) ./cmd/dingles
 
 install: build
 	install -m 755 $(BINARY_NAME) ~/.local/bin/$(BINARY_NAME)
 
-test:
-	$(GO_CMD) test -v -race ./...
+test: test-unit test-integration test-e2e
+
+test-unit:
+	scripts/docker-test ./internal/...
+
+test-integration:
+	scripts/docker-test ./integration/...
+
+test-e2e:
+	scripts/docker-test-git ./e2e/...
 
 test-cover:
-	$(GO_CMD) test -v -race -coverprofile=coverage.out ./...
-	$(GO_CMD) tool cover -html=coverage.out -o coverage.html
+	scripts/docker-test-git "./... -coverprofile=coverage.out"
+	go tool cover -html=coverage.out -o coverage.html
+
+docker-build:
+	docker build -t $(BINARY_NAME) .
 
 lint:
-	$(GO_CMD) vet ./...
+	go vet ./...
 	@which golangci-lint > /dev/null || (echo "golangci-lint not installed, skipping..." && exit 0)
 	golangci-lint run ./...
 
 fmt:
-	$(GO_CMD) fmt ./...
+	go fmt ./...
 
 clean:
 	rm -f $(BINARY_NAME)
 	rm -f coverage.out coverage.html
 
 deps:
-	$(GO_CMD) mod download
-	$(GO_CMD) mod tidy
+	go mod download
+	go mod tidy
 
 all: deps fmt lint test build
 
 help:
 	@echo "Available targets:"
-	@echo "  build       - Build the dingles binary"
-	@echo "  install     - Install dingles to ~/.local/bin"
-	@echo "  test        - Run tests"
-	@echo "  test-cover  - Run tests with coverage report"
-	@echo "  lint        - Run linters"
-	@echo "  fmt         - Format code"
-	@echo "  clean       - Clean build artifacts"
-	@echo "  deps        - Download and tidy dependencies"
-	@echo "  all         - Run all checks and build"
+	@echo "  build            - Build the dingles binary"
+	@echo "  install          - Install dingles to ~/.local/bin"
+	@echo "  test             - Run all tests in Docker (unit + integration + e2e)"
+	@echo "  test-unit        - Run unit tests in Docker"
+	@echo "  test-integration - Run integration tests in Docker"
+	@echo "  test-e2e         - Run E2E tests in Docker"
+	@echo "  test-cover       - Run all tests with coverage report in Docker"
+	@echo "  docker-build     - Build Docker image (also runs all tests)"
+	@echo "  lint             - Run linters"
+	@echo "  fmt              - Format code"
+	@echo "  clean            - Clean build artifacts"
+	@echo "  deps             - Download and tidy dependencies"
+	@echo "  all              - Run all checks and build"

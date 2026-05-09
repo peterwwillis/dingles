@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run Go tests inside a Docker container with a fresh git repo.
+# Usage: scripts/docker-test-git <go test args>
+# Example: scripts/docker-test-git ./e2e/...
+
+set -eu
+
+IMAGE="golang:1.24-alpine"
+
+docker run --rm \
+  -v "$(pwd):/src:ro" \
+  -w /tmp/app \
+  "$IMAGE" \
+  sh -c "
+    cp -r /src/. . &&
+    rm -rf .git &&
+    apk add --no-cache git >/dev/null 2>&1 &&
+    git init &&
+    git config user.email test@test.com &&
+    git config user.name Test &&
+    git commit --allow-empty -m init &&
+    go test -v $*
+  "
