@@ -90,7 +90,7 @@ func (s *JSONLStore) loadConfig() error {
 				IssuesBranch: "issues",
 				AutoSync:     false,
 			}
-			return nil
+			return s.saveConfig()
 		}
 		return fmt.Errorf("failed to read config: %w", err)
 	}
@@ -131,25 +131,24 @@ func generateID(title string) string {
 	return "ding-" + hex.EncodeToString(h.Sum(nil))[:8]
 }
 
-func (s *JSONLStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent, discoveredFrom string, dependsOn, tags []string, force bool) (*types.Issue, error) {
+func (s *JSONLStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
 	id := generateID(title)
 
 	now := time.Now().UTC()
 	issue := &types.Issue{
-		ID:             id,
-		Title:          title,
-		Description:    description,
-		Type:           issueType,
-		Priority:       priority,
-		Status:         types.StatusOpen,
-		Assignee:       assignee,
-		Parent:         parent,
-		DependsOn:      dependsOn,
-		Tags:           tags,
-		DiscoveredFrom: discoveredFrom,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-		Version:        1,
+		ID:          id,
+		Title:       title,
+		Description: description,
+		Type:        issueType,
+		Priority:    priority,
+		Status:      types.StatusOpen,
+		Assignee:    assignee,
+		Parent:      parent,
+		DependsOn:   dependsOn,
+		Tags:        tags,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+		Version:     1,
 	}
 	issue.Hash = issue.CalculateHash()
 
@@ -257,7 +256,7 @@ type eventLine struct {
 	Data    json.RawMessage
 }
 
-func (s *JSONLStore) UpdateIssue(id, title, description, assignee string, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
+func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
@@ -281,11 +280,24 @@ func (s *JSONLStore) UpdateIssue(id, title, description, assignee string, status
 	if assignee != "" {
 		issue.Assignee = assignee
 	}
+	if parent != "" {
+		issue.Parent = parent
+	}
+	if issueType != "" {
+		issue.Type = issueType
+	}
+	if priority != nil {
+		issue.Priority = *priority
+	}
 	if status != nil {
 		issue.Status = *status
+		if issue.Status == types.StatusOpen {
+			issue.ClosedReason = ""
+			issue.ClosedAt = nil
+		}
 	}
 	if dependsOn != nil {
-		if err := s.checkCircularDeps(id, dependsOn); err != nil {
+		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
 			return nil, err
 		}
 		issue.DependsOn = dependsOn
@@ -445,36 +457,6 @@ func (s *JSONLStore) appendEvent(eventType string, issue *types.Issue, issueID *
 	return nil
 }
 
-func (s *JSONLStore) checkCircularDeps(id string, dependsOn []string) error {
-	deps := make(map[string][]string)
-	issues, _ := s.ListIssues()
-	for _, issue := range issues {
-		deps[issue.ID] = issue.DependsOn
-	}
-	deps[id] = dependsOn
-
-	var visit func(node string, path map[string]bool) bool
-	visit = func(node string, path map[string]bool) bool {
-		if path[node] {
-			return true
-		}
-		path[node] = true
-		for _, dep := range deps[node] {
-			if visit(dep, path) {
-				return true
-			}
-		}
-		delete(path, node)
-		return false
-	}
-
-	path := make(map[string]bool)
-	if visit(id, path) {
-		return ErrCircularDep
-	}
-	return nil
-}
-
 func (s *JSONLStore) AddDependency(childID, parentID string, force bool) error {
 	child, err := s.GetIssue(childID)
 	if err != nil {
@@ -488,7 +470,7 @@ func (s *JSONLStore) AddDependency(childID, parentID string, force bool) error {
 	}
 
 	newDeps := append(child.DependsOn, parentID)
-	if err := s.checkCircularDeps(childID, newDeps); err != nil {
+	if err := checkCircularDeps(s.ListIssues, childID, newDeps); err != nil {
 		return err
 	}
 

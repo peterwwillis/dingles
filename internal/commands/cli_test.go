@@ -1,0 +1,341 @@
+package commands
+
+import (
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"peterw.io/dingles/internal/store"
+	"peterw.io/dingles/internal/types"
+)
+
+func newTestCLI(t *testing.T) *CLI {
+	t.Helper()
+	tmpDir := t.TempDir()
+	s, err := store.New(tmpDir, types.ModeBranch, nil)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	return New(s, nil)
+}
+
+func captureStdout(fn func()) string {
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+	fn()
+	w.Close()
+	os.Stdout = old
+	out, _ := io.ReadAll(r)
+	return string(out)
+}
+
+func TestCLI_Create(t *testing.T) {
+	cli := newTestCLI(t)
+
+	issue, err := cli.Create("Test Issue", "A description", string(types.TypeTask), "alice", "", 1, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	if issue.Title != "Test Issue" {
+		t.Errorf("title: got %q, want %q", issue.Title, "Test Issue")
+	}
+	if issue.Description != "A description" {
+		t.Errorf("description: got %q, want %q", issue.Description, "A description")
+	}
+	if issue.Type != types.TypeTask {
+		t.Errorf("type: got %s, want %s", issue.Type, types.TypeTask)
+	}
+	if issue.Priority != types.PriorityP1 {
+		t.Errorf("priority: got %d, want %d", issue.Priority, types.PriorityP1)
+	}
+	if issue.Assignee != "alice" {
+		t.Errorf("assignee: got %q, want %q", issue.Assignee, "alice")
+	}
+	if issue.Status != types.StatusOpen {
+		t.Errorf("status: got %s, want %s", issue.Status, types.StatusOpen)
+	}
+	if issue.Version != 1 {
+		t.Errorf("version: got %d, want 1", issue.Version)
+	}
+	if issue.Hash == "" {
+		t.Error("hash should not be empty")
+	}
+}
+
+func TestCLI_Create_InvalidPriority(t *testing.T) {
+	cli := newTestCLI(t)
+	if _, err := cli.Create("Bad", "", string(types.TypeTask), "", "", 5, nil, nil, false, false); err == nil {
+		t.Error("expected error for priority 5")
+	}
+	if _, err := cli.Create("Bad", "", string(types.TypeTask), "", "", -1, nil, nil, false, false); err == nil {
+		t.Error("expected error for priority -1")
+	}
+}
+
+func TestCLI_Create_EmptyTitle(t *testing.T) {
+	cli := newTestCLI(t)
+	if _, err := cli.Create("", "", string(types.TypeTask), "", "", 1, nil, nil, false, false); err == nil {
+		t.Error("expected error for empty title")
+	}
+}
+
+func TestCLI_GetIssue(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Get Me", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	got, err := cli.GetIssue(created.ID)
+	if err != nil {
+		t.Fatalf("get failed: %v", err)
+	}
+	if got.ID != created.ID {
+		t.Errorf("id mismatch: got %s, want %s", got.ID, created.ID)
+	}
+
+	if _, err := cli.GetIssue("nonexistent"); err == nil {
+		t.Error("expected error for nonexistent issue")
+	}
+}
+
+func TestCLI_Update_AllFields(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Original", "desc", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	status := 1 // in_progress
+	priority := 2
+	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", "parent-123", string(types.TypeBug), &status, &priority, nil, false, false)
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if updated.Title != "New Title" {
+		t.Errorf("title: got %q, want %q", updated.Title, "New Title")
+	}
+	if updated.Description != "New desc" {
+		t.Errorf("description: got %q, want %q", updated.Description, "New desc")
+	}
+	if updated.Assignee != "bob" {
+		t.Errorf("assignee: got %q, want %q", updated.Assignee, "bob")
+	}
+	if updated.Parent != "parent-123" {
+		t.Errorf("parent: got %q, want %q", updated.Parent, "parent-123")
+	}
+	if updated.Type != types.TypeBug {
+		t.Errorf("type: got %s, want %s", updated.Type, types.TypeBug)
+	}
+	if updated.Status != types.StatusInProgress {
+		t.Errorf("status: got %s, want %s", updated.Status, types.StatusInProgress)
+	}
+	if updated.Priority != types.PriorityP2 {
+		t.Errorf("priority: got %d, want %d", updated.Priority, types.PriorityP2)
+	}
+	if updated.Version != 2 {
+		t.Errorf("version: got %d, want 2", updated.Version)
+	}
+}
+
+func TestCLI_Update_ClosedIssue(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Close Me", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	cli.Close(created.ID, "done", false, false)
+
+	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, false, false); err == nil {
+		t.Error("expected error updating closed issue without force")
+	}
+	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, false, true); err != nil {
+		t.Errorf("expected force update to succeed: %v", err)
+	}
+}
+
+func TestCLI_CloseAndReopen(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	closed, err := cli.Close(created.ID, "fixed", false, false)
+	if err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+	if closed.Status != types.StatusClosed {
+		t.Errorf("status: got %s, want closed", closed.Status)
+	}
+	if closed.ClosedReason != "fixed" {
+		t.Errorf("reason: got %q, want fixed", closed.ClosedReason)
+	}
+	if closed.ClosedAt == nil {
+		t.Error("closed_at should be set")
+	}
+
+	status := 0 // open
+	reopened, err := cli.Update(created.ID, "", "", "", "", "", &status, nil, nil, false, true)
+	if err != nil {
+		t.Fatalf("reopen failed: %v", err)
+	}
+	if reopened.Status != types.StatusOpen {
+		t.Errorf("status after reopen: got %s, want open", reopened.Status)
+	}
+}
+
+func TestCLI_Claim(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Claim Me", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	claimed, err := cli.Claim(created.ID, "charlie", false, false)
+	if err != nil {
+		t.Fatalf("claim failed: %v", err)
+	}
+	if claimed.Assignee != "charlie" {
+		t.Errorf("assignee: got %q, want charlie", claimed.Assignee)
+	}
+	if claimed.Status != types.StatusInProgress {
+		t.Errorf("status: got %s, want in_progress", claimed.Status)
+	}
+}
+
+func TestCLI_Dependencies(t *testing.T) {
+	cli := newTestCLI(t)
+	parent, _ := cli.Create("Parent", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	child, _ := cli.Create("Child", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	if err := cli.DepAdd(child.ID, parent.ID, false, false); err != nil {
+		t.Fatalf("add dep failed: %v", err)
+	}
+
+	got, _ := cli.GetIssue(child.ID)
+	if len(got.DependsOn) != 1 || got.DependsOn[0] != parent.ID {
+		t.Errorf("depends_on: got %v, want [%s]", got.DependsOn, parent.ID)
+	}
+
+	if err := cli.DepRemove(child.ID, parent.ID, false, false); err != nil {
+		t.Fatalf("remove dep failed: %v", err)
+	}
+
+	got, _ = cli.GetIssue(child.ID)
+	if len(got.DependsOn) != 0 {
+		t.Errorf("depends_on after remove: got %v, want []", got.DependsOn)
+	}
+}
+
+func TestCLI_CircularDependency(t *testing.T) {
+	cli := newTestCLI(t)
+	a, _ := cli.Create("A", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	b, _ := cli.Create("B", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	c, _ := cli.Create("C", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	cli.DepAdd(b.ID, a.ID, false, false)
+	cli.DepAdd(c.ID, b.ID, false, false)
+
+	if err := cli.DepAdd(a.ID, c.ID, false, false); err == nil {
+		t.Error("expected circular dependency error")
+	}
+}
+
+func TestCLI_Ready(t *testing.T) {
+	cli := newTestCLI(t)
+	a, _ := cli.Create("Blocked", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	b, _ := cli.Create("Blocker", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	c, _ := cli.Create("Free", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	cli.DepAdd(a.ID, b.ID, false, false)
+	cli.Close(b.ID, "done", false, false)
+
+	out := captureStdout(func() { _ = cli.Ready("table") })
+	if !strings.Contains(out, a.ID) {
+		t.Error("unblocked issue should be ready")
+	}
+	if !strings.Contains(out, c.ID) {
+		t.Error("free issue should be ready")
+	}
+	if strings.Contains(out, b.ID) {
+		t.Error("closed blocker should not be ready")
+	}
+}
+
+func TestCLI_Stats(t *testing.T) {
+	cli := newTestCLI(t)
+	cli.Create("Open1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	cli.Close(closed.ID, "done", false, false)
+
+	out := captureStdout(func() { _ = cli.Stats() })
+	if !strings.Contains(out, "Total Issues:  2") {
+		t.Errorf("stats total missing, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Open:          1") {
+		t.Errorf("stats open missing, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Closed:        1") {
+		t.Errorf("stats closed missing, got:\n%s", out)
+	}
+}
+
+func TestCLI_DepTree(t *testing.T) {
+	cli := newTestCLI(t)
+	parent, _ := cli.Create("Parent", "", string(types.TypeEpic), "", "", 0, nil, nil, false, false)
+	child, _ := cli.Create("Child", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	cli.DepAdd(child.ID, parent.ID, false, false)
+
+	out := captureStdout(func() { _ = cli.DepTree(parent.ID, false) })
+	if !strings.Contains(out, parent.ID) {
+		t.Errorf("tree output missing parent %s", parent.ID)
+	}
+	if !strings.Contains(out, child.ID) {
+		t.Errorf("tree output missing child %s", child.ID)
+	}
+}
+
+func TestCLI_ListAndShow(t *testing.T) {
+	cli := newTestCLI(t)
+	issue, _ := cli.Create("Issue One", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	cli.Create("Issue Two", "", string(types.TypeBug), "", "", 2, nil, nil, false, false)
+
+	if err := cli.List("", "", "table", false); err != nil {
+		t.Errorf("list failed: %v", err)
+	}
+	if err := cli.List("", "", "json", false); err != nil {
+		t.Errorf("list json failed: %v", err)
+	}
+
+	if err := cli.Show(issue.ID, "table"); err != nil {
+		t.Errorf("show failed: %v", err)
+	}
+	if err := cli.Show(issue.ID, "json"); err != nil {
+		t.Errorf("show json failed: %v", err)
+	}
+}
+
+func TestCLI_Delete(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Delete Me", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	if err := cli.Delete(created.ID, false, false); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	if _, err := cli.GetIssue(created.ID); err == nil {
+		t.Error("expected error after delete")
+	}
+}
+
+func TestCLI_Compact(t *testing.T) {
+	cli := newTestCLI(t)
+	openIssue, _ := cli.Create("Open", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	closedIssue, _ := cli.Create("Closed", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	cli.Close(closedIssue.ID, "done", false, false)
+
+	if err := cli.Compact(); err != nil {
+		t.Fatalf("compact failed: %v", err)
+	}
+
+	issues, _ := cli.store.ListIssues()
+	foundOpen := false
+	for _, issue := range issues {
+		if issue.ID == openIssue.ID {
+			foundOpen = true
+		}
+		if issue.ID == closedIssue.ID {
+			t.Error("closed issue should have been removed by compact")
+		}
+	}
+	if !foundOpen {
+		t.Error("open issue should remain after compact")
+	}
+}

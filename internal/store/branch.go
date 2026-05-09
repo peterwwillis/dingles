@@ -65,7 +65,7 @@ func (s *BranchStore) Config() (*types.Config, error) {
 		s.config = &types.Config{
 			Mode:         types.ModeBranch,
 			IssuesBranch: s.issuesBranch,
-			AutoSync:     true,
+			AutoSync:     false,
 		}
 	}
 	return s.config, nil
@@ -86,9 +86,9 @@ func (s *BranchStore) loadConfig() error {
 			s.config = &types.Config{
 				Mode:         types.ModeBranch,
 				IssuesBranch: s.issuesBranch,
-				AutoSync:     true,
+				AutoSync:     false,
 			}
-			return nil
+			return s.saveConfig()
 		}
 		return fmt.Errorf("failed to read config: %w", err)
 	}
@@ -172,7 +172,7 @@ func (s *BranchStore) ensureDir(id string) error {
 	return os.MkdirAll(filepath.Join(s.issuesPath, dir1, dir2), 0755)
 }
 
-func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent, discoveredFrom string, dependsOn, tags []string, force bool) (*types.Issue, error) {
+func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
 	if s.git != nil {
 		if err := s.Sync(); err != nil {
 			return nil, err
@@ -183,20 +183,19 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 
 	now := time.Now().UTC()
 	issue := &types.Issue{
-		ID:             id,
-		Title:          title,
-		Description:    description,
-		Type:           issueType,
-		Priority:       priority,
-		Status:         types.StatusOpen,
-		Assignee:       assignee,
-		Parent:         parent,
-		DependsOn:      dependsOn,
-		Tags:           tags,
-		DiscoveredFrom: discoveredFrom,
-		CreatedAt:      now,
-		UpdatedAt:      now,
-		Version:        1,
+		ID:          id,
+		Title:       title,
+		Description: description,
+		Type:        issueType,
+		Priority:    priority,
+		Status:      types.StatusOpen,
+		Assignee:    assignee,
+		Parent:      parent,
+		DependsOn:   dependsOn,
+		Tags:        tags,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+		Version:     1,
 	}
 	issue.Hash = issue.CalculateHash()
 
@@ -277,7 +276,7 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 	return issues, nil
 }
 
-func (s *BranchStore) UpdateIssue(id, title, description, assignee string, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
+func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
 	if s.git != nil {
 		if err := s.Sync(); err != nil {
 			return nil, err
@@ -307,10 +306,26 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee string, statu
 	if assignee != "" {
 		issue.Assignee = assignee
 	}
+	if parent != "" {
+		issue.Parent = parent
+	}
+	if issueType != "" {
+		issue.Type = issueType
+	}
+	if priority != nil {
+		issue.Priority = *priority
+	}
 	if status != nil {
 		issue.Status = *status
+		if issue.Status == types.StatusOpen {
+			issue.ClosedReason = ""
+			issue.ClosedAt = nil
+		}
 	}
 	if dependsOn != nil {
+		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
+			return nil, err
+		}
 		issue.DependsOn = dependsOn
 	}
 	issue.UpdatedAt = time.Now().UTC()
@@ -498,7 +513,11 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 		}
 	}
 
-	child.DependsOn = append(child.DependsOn, parentID)
+	newDeps := append(child.DependsOn, parentID)
+	if err := checkCircularDeps(s.ListIssues, childID, newDeps); err != nil {
+		return err
+	}
+	child.DependsOn = newDeps
 	child.UpdatedAt = time.Now().UTC()
 	child.Version++
 	child.Hash = child.CalculateHash()
@@ -554,6 +573,51 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 }
 
 func (s *BranchStore) Compact() error {
+	issues, err := s.ListIssues()
+	if err != nil {
+		return err
+	}
+
+	for _, issue := range issues {
+		if issue.Status == types.StatusClosed {
+			path := s.issuePath(issue.ID)
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("failed to remove closed issue %s: %w", issue.ID, err)
+			}
+		}
+	}
+
+	return s.cleanupEmptyDirs()
+}
+
+func (s *BranchStore) cleanupEmptyDirs() error {
+	for {
+		removed := false
+		err := filepath.WalkDir(s.issuesPath, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if !d.IsDir() || path == s.issuesPath {
+				return nil
+			}
+			entries, err := os.ReadDir(path)
+			if err != nil {
+				return nil
+			}
+			if len(entries) == 0 {
+				if err := os.Remove(path); err == nil {
+					removed = true
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if !removed {
+			break
+		}
+	}
 	return nil
 }
 

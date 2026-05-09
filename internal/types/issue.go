@@ -49,7 +49,6 @@ type Issue struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 	ClosedAt       *time.Time `json:"closed_at,omitempty"`
 	ClosedReason   string     `json:"closed_reason,omitempty"`
-	DiscoveredFrom string     `json:"discovered_from,omitempty"`
 	Version        int        `json:"version"`
 	Hash           string     `json:"hash"`
 }

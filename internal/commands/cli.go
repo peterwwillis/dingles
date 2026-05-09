@@ -34,7 +34,7 @@ func (c *CLI) GetIssue(id string) (*types.Issue, error) {
 	return c.store.GetIssue(id)
 }
 
-func (c *CLI) Create(title, description, issueType, assignee, parent, discoveredFrom string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
+func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
 	if title == "" {
 		return nil, fmt.Errorf("title is required")
 	}
@@ -49,7 +49,7 @@ func (c *CLI) Create(title, description, issueType, assignee, parent, discovered
 		return nil, fmt.Errorf("priority must be between 0 and 4")
 	}
 
-	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, discoveredFrom, dependsOn, tags, force)
+	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, dependsOn, tags, force)
 	if err != nil {
 		return nil, err
 	}
@@ -124,9 +124,6 @@ func (c *CLI) Show(id, format string) error {
 	if len(issue.Tags) > 0 {
 		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(issue.Tags, ", "))
 	}
-	if issue.DiscoveredFrom != "" {
-		fmt.Fprintf(w, "Discovered From:\t%s\n", issue.DiscoveredFrom)
-	}
 	fmt.Fprintf(w, "Created:\t%s\n", issue.CreatedAt.Format("2006-01-02 15:04:05 MST"))
 	fmt.Fprintf(w, "Updated:\t%s\n", issue.UpdatedAt.Format("2006-01-02 15:04:05 MST"))
 	if issue.ClosedAt != nil {
@@ -139,7 +136,7 @@ func (c *CLI) Show(id, format string) error {
 	return w.Flush()
 }
 
-func (c *CLI) Update(id, title, description, assignee string, status, priority *int, dependsOn []string, autoCommit, force bool) (*types.Issue, error) {
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, status, priority *int, dependsOn []string, autoCommit, force bool) (*types.Issue, error) {
 	var st *types.Status
 	if status != nil {
 		s := types.Status("")
@@ -156,17 +153,17 @@ func (c *CLI) Update(id, title, description, assignee string, status, priority *
 		st = &s
 	}
 
-	issue, err := c.store.UpdateIssue(id, title, description, assignee, st, dependsOn, force)
-	if err != nil {
-		return nil, err
+	var p *types.Priority
+	if priority != nil {
+		pr := types.Priority(*priority)
+		p = &pr
 	}
 
-	if priority != nil {
-		issue, err = c.store.UpdateIssue(id, "", "", "", nil, nil, force)
-		if err != nil {
-			return nil, err
-		}
-		issue.Priority = types.Priority(*priority)
+	it := types.IssueType(issueType)
+
+	issue, err := c.store.UpdateIssue(id, title, description, assignee, parent, it, p, st, dependsOn, force)
+	if err != nil {
+		return nil, err
 	}
 
 	if autoCommit && c.git != nil {

@@ -1,0 +1,228 @@
+package integration
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"peterw.io/dingles/internal/commands"
+	"peterw.io/dingles/internal/store"
+	"peterw.io/dingles/internal/types"
+)
+
+func runWorkflow(t *testing.T, mode types.Mode) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	s, err := store.New(tmpDir, mode, nil)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	cli := commands.New(s, nil)
+
+	// 1. Create issues
+	issue1, err := cli.Create("Epic One", "Description", string(types.TypeEpic), "alice", "", 0, nil, []string{"mvp"}, false, false)
+	if err != nil {
+		t.Fatalf("create issue1 failed: %v", err)
+	}
+	issue2, err := cli.Create("Task One", "Do something", string(types.TypeTask), "", issue1.ID, 1, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create issue2 failed: %v", err)
+	}
+	issue3, err := cli.Create("Bug One", "Fix crash", string(types.TypeBug), "bob", "", 2, []string{issue2.ID}, nil, false, false)
+	if err != nil {
+		t.Fatalf("create issue3 failed: %v", err)
+	}
+
+	// 2. List
+	if err := cli.List("", "", "table", false); err != nil {
+		t.Errorf("list failed: %v", err)
+	}
+
+	// 3. Show
+	if err := cli.Show(issue1.ID, "json"); err != nil {
+		t.Errorf("show failed: %v", err)
+	}
+
+	// 4. Update
+	status := 1
+	priority := 2
+	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &status, &priority, nil, false, false)
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if updated.Title != "Task One Updated" {
+		t.Errorf("title not updated: got %q", updated.Title)
+	}
+	if updated.Priority != types.PriorityP2 {
+		t.Errorf("priority not updated: got %d", updated.Priority)
+	}
+	if updated.Type != types.TypeBug {
+		t.Errorf("type not updated: got %s", updated.Type)
+	}
+
+	// 5. Close dependency to unblock issue3
+	_, err = cli.Close(issue2.ID, "done", false, false)
+	if err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+
+	// 6. Ready should include issue3 now
+	readyIssues, err := s.GetReadyIssues()
+	if err != nil {
+		t.Fatalf("get ready issues failed: %v", err)
+	}
+	found := false
+	for _, r := range readyIssues {
+		if r.ID == issue3.ID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("issue3 should be ready after dependency closed")
+	}
+
+	// 7. Claim issue3
+	claimed, err := cli.Claim(issue3.ID, "dave", false, false)
+	if err != nil {
+		t.Fatalf("claim failed: %v", err)
+	}
+	if claimed.Assignee != "dave" {
+		t.Errorf("assignee not claimed: got %q", claimed.Assignee)
+	}
+
+	// 8. Close issue3
+	_, err = cli.Close(issue3.ID, "fixed", false, false)
+	if err != nil {
+		t.Fatalf("close issue3 failed: %v", err)
+	}
+
+	// 9. Stats
+	total, open, closed, err := s.GetStats()
+	if err != nil {
+		t.Fatalf("stats failed: %v", err)
+	}
+	if total != 3 {
+		t.Errorf("total: got %d, want 3", total)
+	}
+	if open != 1 {
+		t.Errorf("open: got %d, want 1", open)
+	}
+	if closed != 2 {
+		t.Errorf("closed: got %d, want 2", closed)
+	}
+
+	// 10. Compact
+	if err := cli.Compact(); err != nil {
+		t.Fatalf("compact failed: %v", err)
+	}
+	issues, _ := s.ListIssues()
+	if len(issues) != 1 {
+		t.Errorf("after compact: got %d issues, want 1", len(issues))
+	}
+	if issues[0].ID != issue1.ID {
+		t.Errorf("remaining issue: got %s, want %s", issues[0].ID, issue1.ID)
+	}
+
+	// 11. Delete remaining
+	if err := cli.Delete(issue1.ID, false, false); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	issues, _ = s.ListIssues()
+	if len(issues) != 0 {
+		t.Errorf("after delete: got %d issues, want 0", len(issues))
+	}
+
+	// 12. Config check
+	cfg, err := s.Config()
+	if err != nil {
+		t.Fatalf("config failed: %v", err)
+	}
+	if cfg.Mode != mode {
+		t.Errorf("config mode: got %s, want %s", cfg.Mode, mode)
+	}
+}
+
+func TestWorkflow_BranchMode(t *testing.T) {
+	runWorkflow(t, types.ModeBranch)
+}
+
+func TestWorkflow_JSONLMode(t *testing.T) {
+	runWorkflow(t, types.ModeJSONL)
+}
+
+func TestInit_ConfigPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	dinglesPath := filepath.Join(tmpDir, ".dingles")
+	if err := os.MkdirAll(dinglesPath, 0755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+
+	s, err := store.New(dinglesPath, types.ModeJSONL, nil)
+	if err != nil {
+		t.Fatalf("store new failed: %v", err)
+	}
+
+	configPath := filepath.Join(dinglesPath, "config.json")
+	if _, err := os.Stat(configPath); os.IsNotExist(err) {
+		t.Error("config.json should exist after store init")
+	}
+
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("failed to read config: %v", err)
+	}
+	if !strings.Contains(string(data), "jsonl") {
+		t.Error("config should contain jsonl mode")
+	}
+
+	cfg, err := s.Config()
+	if err != nil {
+		t.Fatalf("failed to get config: %v", err)
+	}
+	if cfg.Mode != types.ModeJSONL {
+		t.Errorf("config mode: got %s, want %s", cfg.Mode, types.ModeJSONL)
+	}
+}
+
+func TestCircularDependency_Detected(t *testing.T) {
+	tmpDir := t.TempDir()
+	s, _ := store.New(tmpDir, types.ModeJSONL, nil)
+	cli := commands.New(s, nil)
+
+	a, _ := cli.Create("A", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	b, _ := cli.Create("B", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	c, _ := cli.Create("C", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	cli.DepAdd(b.ID, a.ID, false, false)
+	cli.DepAdd(c.ID, b.ID, false, false)
+
+	if err := cli.DepAdd(a.ID, c.ID, false, false); err == nil {
+		t.Error("expected circular dependency error")
+	}
+}
+
+func TestReopenClosedIssue(t *testing.T) {
+	tmpDir := t.TempDir()
+	s, _ := store.New(tmpDir, types.ModeJSONL, nil)
+	cli := commands.New(s, nil)
+
+	issue, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	cli.Close(issue.ID, "done", false, false)
+
+	status := 0
+	reopened, err := cli.Update(issue.ID, "", "", "", "", "", &status, nil, nil, false, true)
+	if err != nil {
+		t.Fatalf("reopen failed: %v", err)
+	}
+	if reopened.Status != types.StatusOpen {
+		t.Errorf("status: got %s, want open", reopened.Status)
+	}
+	if reopened.ClosedReason != "" {
+		t.Errorf("closed_reason should be cleared, got %q", reopened.ClosedReason)
+	}
+	if reopened.ClosedAt != nil {
+		t.Error("closed_at should be nil after reopen")
+	}
+}
