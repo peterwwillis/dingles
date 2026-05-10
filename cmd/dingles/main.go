@@ -77,6 +77,11 @@ func errorMsg(format string, args ...interface{}) {
 	fmt.Fprintf(stderr, "[ERROR] "+format+"\n", args...)
 }
 
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func hasUncommittedChanges(repoPath string) bool {
 	args := []string{"-C", repoPath, "status", "--porcelain", ".dingles/"}
 	cmd := exec.Command("git", args...)
@@ -857,13 +862,18 @@ func cmdInit() error {
 	}
 
 	dinglesPath := filepath.Join(wd, dinglesDir)
+	configFile := filepath.Join(dinglesPath, "config.json")
+
+	if flagAgents && fileExists(configFile) {
+		return updateAgentsFile(wd, dinglesPath)
+	}
+
 	verbose("Creating .dingles directory at %s", dinglesPath)
 
 	if err := os.MkdirAll(dinglesPath, 0755); err != nil {
 		return fmt.Errorf("failed to create .dingles directory: %w", err)
 	}
 
-	configFile := filepath.Join(dinglesPath, "config.json")
 	debug("Creating config file at %s", configFile)
 
 	mode := types.ModeBranch
@@ -966,18 +976,11 @@ func setupIssuesBranch(repoPath, branchName string) error {
 		return fmt.Errorf("failed to create branch: %w", err)
 	}
 
-	if gitClient.HasRemote() {
-		verbose("Pushing issues branch to remote")
-		if err := gitClient.Push(branchName); err != nil {
-			return fmt.Errorf("failed to push branch: %w", err)
-		}
-	}
-
 	if err := gitClient.Checkout(currentBranch); err != nil {
 		return fmt.Errorf("failed to checkout back to '%s': %w", currentBranch, err)
 	}
 
-	info("Created issues branch '%s' (synced to remote if available)", branchName)
+	info("Created issues branch '%s'", branchName)
 	return nil
 }
 
