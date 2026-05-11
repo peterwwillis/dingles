@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -473,6 +474,129 @@ func TestDinglesE2EConfigAndModes(t *testing.T) {
 	}
 
 	t.Log("=== All config and mode tests passed ===")
+}
+
+func TestDinglesE2ENoPushWithoutSyncFlag(t *testing.T) {
+	projectRoot := findProjectRoot(t)
+	tmpDir := t.TempDir()
+
+	// Create a git wrapper script that logs every invocation to a file.
+	// This lets us detect whether "git push" was executed by dingles.
+	gitLogFile := filepath.Join(tmpDir, "git-log.txt")
+	gitWrapperDir := filepath.Join(tmpDir, "git-wrapper")
+	if err := os.MkdirAll(gitWrapperDir, 0755); err != nil {
+		t.Fatalf("failed to create git wrapper dir: %v", err)
+	}
+	gitWrapper := filepath.Join(gitWrapperDir, "git")
+	wrapperScript := fmt.Sprintf(`#!/bin/sh
+echo "$@" >> %q
+/usr/bin/git "$@"
+`, gitLogFile)
+	if err := os.WriteFile(gitWrapper, []byte(wrapperScript), 0755); err != nil {
+		t.Fatalf("failed to write git wrapper: %v", err)
+	}
+
+	// Prepend wrapper to PATH so dingles uses it.
+	newPath := gitWrapperDir + ":" + os.Getenv("PATH")
+
+	run := func(args ...string) string {
+		args = append([]string{"./dingles"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		cmd.Env = append(os.Environ(), "PATH="+newPath)
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	runGit := func(args ...string) string {
+		args = append([]string{"git"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		cmd.Env = append(os.Environ(), "PATH="+newPath)
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	pushCount := func() int {
+		data, err := os.ReadFile(gitLogFile)
+		if err != nil {
+			return 0
+		}
+		count := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			// git commands may start with -C <path>, so look for "push" anywhere in the line
+			if strings.Contains(line, " push ") || strings.HasPrefix(line, "push ") {
+				count++
+			}
+		}
+		return count
+	}
+
+	t.Log("=== Building dingles ===")
+	dinglesBin := filepath.Join(tmpDir, "dingles")
+	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd.Dir = projectRoot
+	buildOut, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, buildOut)
+	}
+
+	t.Log("=== Initializing git repo with remote ===")
+	runGit("init")
+	runGit("config", "user.email", "test@test.com")
+	runGit("config", "user.name", "Test")
+	runGit("commit", "--allow-empty", "-m", "Initial commit")
+
+	originDir := filepath.Join(tmpDir, "origin.git")
+	runGit("init", "--bare", originDir)
+	runGit("remote", "add", "origin", originDir)
+	runGit("push", "-u", "origin", "main")
+
+	// Create and push issues branch.
+	runGit("checkout", "-b", "issues")
+	runGit("push", "-u", "origin", "issues")
+	runGit("checkout", "main")
+
+	// Clear the git log so we only count commands issued by dingles.
+	os.Remove(gitLogFile)
+
+	t.Log("=== Running dingles init ===")
+	initOut := run("init")
+	if !strings.Contains(initOut, "Initialized dingles") {
+		t.Fatalf("Init failed: %s", initOut)
+	}
+
+	// Count pushes after init (should be zero).
+	pushesAfterInit := pushCount()
+	t.Logf("Git push count after init: %d", pushesAfterInit)
+
+	t.Log("=== Creating issue WITHOUT --sync ===")
+	createOut := run("create", "No sync issue")
+	if !strings.Contains(createOut, "Created issue") {
+		t.Fatalf("Create failed: %s", createOut)
+	}
+
+	pushesAfterCreate := pushCount()
+	t.Logf("Git push count after create (no --sync): %d", pushesAfterCreate)
+
+	if pushesAfterCreate > pushesAfterInit {
+		t.Fatalf("BUG: dingles performed a git push during create without --sync!")
+	}
+
+	t.Log("=== Creating issue WITH --sync ===")
+	createSyncOut := run("create", "--sync", "Sync issue")
+	if !strings.Contains(createSyncOut, "Created issue") {
+		t.Fatalf("Create with --sync failed: %s", createSyncOut)
+	}
+
+	pushesAfterSync := pushCount()
+	t.Logf("Git push count after create --sync: %d", pushesAfterSync)
+
+	if pushesAfterSync <= pushesAfterCreate {
+		t.Fatal("--sync did not perform a git push")
+	}
+
+	t.Log("=== Test passed: create without --sync does NOT push, create with --sync DOES push ===")
 }
 
 func findProjectRoot(t *testing.T) string {

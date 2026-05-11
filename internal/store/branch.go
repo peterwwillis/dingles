@@ -207,12 +207,6 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 		return nil, err
 	}
 
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
-		}
-	}
-
 	return issue, nil
 }
 
@@ -336,12 +330,6 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 		return nil, err
 	}
 
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
-		}
-	}
-
 	return issue, nil
 }
 
@@ -378,12 +366,6 @@ func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, e
 		return nil, err
 	}
 
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
-		}
-	}
-
 	return issue, nil
 }
 
@@ -402,12 +384,6 @@ func (s *BranchStore) DeleteIssue(id string, force bool) error {
 	path := s.issuePath(id)
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("failed to delete issue file: %w", err)
-	}
-
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return fmt.Errorf("failed to push to issues branch: %w", err)
-		}
 	}
 
 	return nil
@@ -442,12 +418,6 @@ func (s *BranchStore) ClaimIssue(id, assignee string, force bool) (*types.Issue,
 
 	if err := s.writeIssue(issue); err != nil {
 		return nil, err
-	}
-
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return nil, fmt.Errorf("failed to push to issues branch: %w", err)
-		}
 	}
 
 	return issue, nil
@@ -526,12 +496,6 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 		return err
 	}
 
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return fmt.Errorf("failed to push to issues branch: %w", err)
-		}
-	}
-
 	return nil
 }
 
@@ -561,12 +525,6 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 
 	if err := s.writeIssue(child); err != nil {
 		return err
-	}
-
-	if s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return fmt.Errorf("failed to push to issues branch: %w", err)
-		}
 	}
 
 	return nil
@@ -711,12 +669,6 @@ func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, in
 
 	if err != nil {
 		return merged, skipped, fmt.Errorf("error walking source issues: %w", err)
-	}
-
-	if !dryRun && s.git != nil {
-		if err := s.git.Push(s.issuesBranch); err != nil {
-			return merged, skipped, fmt.Errorf("failed to push merged issues: %w", err)
-		}
 	}
 
 	debug("Merge complete: merged=%d, skipped=%d", merged, skipped)
