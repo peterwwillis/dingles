@@ -4,9 +4,10 @@
   "description": "Write integration tests that exercise the Store interface against real git repositories in both branch and JSONL modes. Include a multi-stage Dockerfile that builds the binary and runs the full test suite in isolation.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-05-04T05:29:58.648100055Z",
-  "updated_at": "2026-05-04T05:29:58.648100055Z",
-  "version": 1,
-  "hash": "d8800743af1d729befbd9f6b5505e05f6c0b3d0f87809d48de19f5ae6b30d325"
+  "updated_at": "2026-05-12T02:52:45.548360887Z",
+  "closed_at": "2026-05-12T02:52:45.548360887Z",
+  "version": 2,
+  "hash": "ed7813ec6d300225fbb3c41519b91fa4c9759728a8a23bccf918f763a09e8914"
 }

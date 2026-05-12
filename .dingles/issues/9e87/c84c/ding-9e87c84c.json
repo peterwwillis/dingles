@@ -4,9 +4,10 @@
   "description": "Write unit tests for every field of the Issue struct, every store method, every CLI method, and all edge cases (closed issue modifications, invalid priorities, missing IDs, etc.). Tests must be fast and use temporary directories.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-05-04T05:29:57.421782727Z",
-  "updated_at": "2026-05-04T05:29:57.421782727Z",
-  "version": 1,
-  "hash": "7c8ec3d4177e3ea34e1c8631260dbda243b9a1e36f25b1bea502461cb13d133a"
+  "updated_at": "2026-05-12T02:52:31.831021303Z",
+  "closed_at": "2026-05-12T02:52:31.831021303Z",
+  "version": 2,
+  "hash": "bda44f2af5beddc11b716898e9f60fdffebefdbd4faab5b8dac6923b0be5ce53"
 }

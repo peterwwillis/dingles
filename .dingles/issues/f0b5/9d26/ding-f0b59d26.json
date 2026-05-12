@@ -4,9 +4,10 @@
   "description": "Write end-to-end tests that invoke the compiled dingles binary as a subprocess. Cover every command, every flag, both output formats, sync behavior, hook installation, and all three remote scenarios (no remote, remote without issues branch, full remote).",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-05-04T05:30:00.153598124Z",
-  "updated_at": "2026-05-04T05:30:00.153598124Z",
-  "version": 1,
-  "hash": "9471bd2e3bce479e57b09c82839906874c399bcbc331ed6900eb4cc8fb1fda18"
+  "updated_at": "2026-05-12T02:52:55.33556303Z",
+  "closed_at": "2026-05-12T02:52:55.33556303Z",
+  "version": 2,
+  "hash": "c02280c8e79a56c6294eac161b2a035af48011017e5ef4e0222fa582cb2b276b"
 }
