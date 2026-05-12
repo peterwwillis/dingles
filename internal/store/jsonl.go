@@ -505,15 +505,24 @@ func (s *JSONLStore) RemoveDependency(childID, parentID string, force bool) erro
 }
 
 func (s *JSONLStore) Compact() error {
+	file, err := os.Open(s.eventsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to open events file: %w", err)
+	}
+	defer file.Close()
+
 	issues, err := s.ListIssues()
 	if err != nil {
 		return err
 	}
 
-	activeIssues := make(map[string]*types.Issue)
+	closedIssueIDs := make(map[string]bool)
 	for _, issue := range issues {
-		if issue.Status != types.StatusClosed {
-			activeIssues[issue.ID] = issue
+		if issue.Status == types.StatusClosed {
+			closedIssueIDs[issue.ID] = true
 		}
 	}
 
@@ -524,14 +533,39 @@ func (s *JSONLStore) Compact() error {
 	}
 	defer f.Close()
 
-	for _, issue := range activeIssues {
-		ev := types.IssueEvent{
-			Type:      "create",
-			Issue:     issue,
-			Timestamp: issue.CreatedAt,
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" {
+			continue
 		}
-		data, _ := json.Marshal(ev)
-		f.WriteString(string(data) + "\n")
+
+		var ev struct {
+			Type    string          `json:"type"`
+			IssueID string          `json:"issue_id,omitempty"`
+			Issue   *types.Issue    `json:"issue,omitempty"`
+		}
+
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+
+		if ev.Type == "delete" && ev.IssueID != "" {
+			if !closedIssueIDs[ev.IssueID] {
+				f.WriteString(line + "\n")
+			}
+			continue
+		}
+
+		if ev.Issue != nil && ev.Issue.ID != "" {
+			if !closedIssueIDs[ev.Issue.ID] {
+				f.WriteString(line + "\n")
+			}
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("failed to scan events file: %w", err)
 	}
 
 	if err := f.Close(); err != nil {
