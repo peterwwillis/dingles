@@ -1,0 +1,11 @@
+{
+  "id": "ding-b948cc78",
+  "title": "Test reopen bug",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-05-12T00:26:40.738920036Z",
+  "updated_at": "2026-05-12T00:26:48.088675763Z",
+  "version": 3,
+  "hash": "0d31b6e3056919a69c121a0373ed31c84c1b083d537cff956c2b92db5f14b6b3"
+}

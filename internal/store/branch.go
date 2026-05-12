@@ -282,7 +282,8 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
+	isReopen := status != nil && *status == types.StatusOpen && issue.Status == types.StatusClosed
+	if !force && issue.Status == types.StatusClosed && !isReopen {
 		return nil, &types.ConflictError{
 			IssueID:  id,
 			Reason:   "cannot modify closed issue",

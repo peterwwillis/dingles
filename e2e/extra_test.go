@@ -136,6 +136,62 @@ func TestDinglesE2EReopen(t *testing.T) {
 	}
 }
 
+func TestDinglesE2EReopenWithoutForce(t *testing.T) {
+	projectRoot := findProjectRoot(t)
+	tmpDir := t.TempDir()
+
+	run := func(args ...string) string {
+		args = append([]string{"./dingles"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	runGit := func(args ...string) string {
+		args = append([]string{"git"}, args...)
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = tmpDir
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+
+	dinglesBin := filepath.Join(tmpDir, "dingles")
+	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd.Dir = projectRoot
+	buildOut, err := buildCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, buildOut)
+	}
+
+	runGit("init")
+	runGit("config", "user.email", "test@test.com")
+	runGit("config", "user.name", "Test")
+	runGit("commit", "--allow-empty", "-m", "Initial")
+
+	run("init")
+	createOut := run("create", "Reopen without force")
+	id := extractCreateID(createOut)
+	if id == "" {
+		t.Fatalf("Failed to extract ID from: %s", createOut)
+	}
+
+	run("close", "--reason", "done", id)
+
+	updateOut := run("update", "--status", "0", id)
+	if !strings.Contains(updateOut, "Updated issue") {
+		t.Fatalf("Reopen without --force should work: %s", updateOut)
+	}
+
+	showOut := run("show", "--format", "json", id)
+	if !strings.Contains(showOut, `"status": "open"`) {
+		t.Errorf("Issue not reopened: %s", showOut)
+	}
+	if strings.Contains(showOut, `"closed_reason"`) {
+		t.Errorf("closed_reason should be cleared after reopen: %s", showOut)
+	}
+}
+
 func TestDinglesE2ECircularDep(t *testing.T) {
 	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()

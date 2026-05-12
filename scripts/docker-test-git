@@ -7,7 +7,7 @@ set -eu
 
 IMAGE="golang:1.24-alpine"
 
-docker run --rm \
+docker --context default run --rm \
   -v "$(pwd):/src:ro" \
   -w /tmp/app \
   "$IMAGE" \
