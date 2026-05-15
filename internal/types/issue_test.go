@@ -191,6 +191,27 @@ func TestCalculateHash(t *testing.T) {
 	}
 }
 
+func TestStatus_IsValid(t *testing.T) {
+	tests := []struct {
+		status Status
+		valid  bool
+	}{
+		{StatusOpen, true},
+		{StatusInProgress, true},
+		{StatusClosed, true},
+		{Status(""), false},
+		{Status("completed"), false},
+		{Status("done"), false},
+		{Status("in_progress"), true},
+	}
+	for _, tt := range tests {
+		got := tt.status.IsValid()
+		if got != tt.valid {
+			t.Errorf("Status(%q).IsValid() = %v, want %v", tt.status, got, tt.valid)
+		}
+	}
+}
+
 func TestIssue_Clone(t *testing.T) {
 	original := &Issue{
 		ID:        "test",

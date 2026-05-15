@@ -291,6 +291,9 @@ func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string
 		issue.Priority = *priority
 	}
 	if status != nil {
+		if !status.IsValid() {
+			return nil, fmt.Errorf("invalid status: %q (valid values: open, in_progress, closed)", *status)
+		}
 		issue.Status = *status
 		if issue.Status == types.StatusOpen {
 			issue.ClosedReason = ""

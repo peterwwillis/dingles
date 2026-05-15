@@ -16,6 +16,15 @@ const (
 	StatusClosed     Status = "closed"
 )
 
+func (s Status) IsValid() bool {
+	switch s {
+	case StatusOpen, StatusInProgress, StatusClosed:
+		return true
+	default:
+		return false
+	}
+}
+
 type Priority int
 
 const (

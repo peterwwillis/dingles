@@ -82,6 +82,16 @@ func TestBranchStore(t *testing.T) {
 		}
 	})
 
+	t.Run("UpdateIssue_InvalidStatus", func(t *testing.T) {
+		created, _ := s.CreateIssue("Invalid Status Update", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+
+		invalid := types.Status("completed")
+		_, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, &invalid, nil, false)
+		if err == nil {
+			t.Fatal("expected error for invalid status, got nil")
+		}
+	})
+
 	t.Run("UpdateIssue_AllFields", func(t *testing.T) {
 		created, _ := s.CreateIssue("All Fields", "desc", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
 		status := types.StatusInProgress
