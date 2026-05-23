@@ -1,0 +1,17 @@
+{
+  "id": "ding-bcd96982",
+  "title": "Add AddComment to Store interface and tests",
+  "description": "Add AddComment method signature to Store interface in store.go. Write tests for AddComment in both JSONL and Branch stores.",
+  "type": "task",
+  "priority": 0,
+  "status": "open",
+  "tags": [
+    "comments",
+    "store",
+    "interface"
+  ],
+  "created_at": "2026-05-23T17:49:33.139404171Z",
+  "updated_at": "2026-05-23T17:49:33.139404171Z",
+  "version": 1,
+  "hash": "edf7367fa168334d7be863b15165bb3ce11135a92496375b8d031a23fe0624a5"
+}
