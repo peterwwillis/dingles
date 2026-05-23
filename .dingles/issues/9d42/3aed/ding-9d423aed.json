@@ -1,0 +1,16 @@
+{
+  "id": "ding-9d423aed",
+  "title": "Add AddComment CLI method and Show comments display",
+  "description": "Add AddComment method to CLI, update Show to display comments, write CLI tests.",
+  "type": "task",
+  "priority": 0,
+  "status": "open",
+  "tags": [
+    "comments",
+    "cli"
+  ],
+  "created_at": "2026-05-23T17:49:35.50354983Z",
+  "updated_at": "2026-05-23T17:49:35.50354983Z",
+  "version": 1,
+  "hash": "f9d05afc77c7e09f7221bbb3843d4c91843ba856ab0923524a2be288bdb46163"
+}
