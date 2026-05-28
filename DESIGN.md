@@ -134,11 +134,19 @@ Issues are stored as JSON files in `.dingles/issues/`:
   "parent": "ding-xyz98765",
   "depends_on": ["ding-abc11111"],
   "tags": ["security", "urgent"],
+  "comments": [
+    {
+      "id": "cmt-a1b2c3d4",
+      "author": "agent-1",
+      "body": "Found root cause in auth.go:42",
+      "created_at": "2026-04-01T14:00:00Z"
+    }
+  ],
   "created_at": "2026-04-01T12:00:00Z",
-  "updated_at": "2026-04-01T12:00:00Z",
+  "updated_at": "2026-04-01T14:00:00Z",
   "closed_at": null,
   "closed_reason": null,
-  "version": 1,
+  "version": 2,
   "hash": "abc123..."
 }
 ```
@@ -179,6 +187,32 @@ In JSONL mode, each change is also appended to `.dingles/events.jsonl` as an eve
 Issues can depend on other issues. An issue with open dependencies will not appear in the `ready` list until all dependencies are closed.
 
 Circular dependencies are detected and prevented at creation time.
+
+### Comments
+
+Issues can accumulate comments as work progresses. Comments are append-only and can be added via the `update` command:
+
+```bash
+# Simple comment
+dingles update --comment "Found root cause in auth.go:42" ding-abc123
+
+# Comment from a file
+dingles update --comment-file findings.txt ding-abc123
+
+# With author identification (useful for AI agents)
+dingles update --author ai --comment "Analysis complete: parser.go line 42" ding-abc123
+
+# Combined with status updates
+dingles update --status 1 --comment "Starting implementation" ding-abc123
+```
+
+Each comment has:
+- `id`: Unique identifier (`cmt-` prefix)
+- `author`: Who made the comment (defaults to `$USER`)
+- `body`: The comment text
+- `created_at`: Timestamp of when the comment was added
+
+Comments are displayed in `dingles show <id>` output and are included in JSON format output. They are stored as part of the issue's JSON and included in hash calculations for merge deduplication.
 
 ## Components
 
@@ -343,4 +377,4 @@ Warnings ensure users are aware of sync status without forcing auto-sync behavio
 - [ ] Integration with other tools (Jira, GitHub Issues)
 - [ ] Issue templates
 - [ ] Due dates and reminders
-- [ ] Issue comments/threading
+- [x] Issue comments/threading

@@ -115,12 +115,20 @@ Options:
 dingles update [options] <issue-id>
 
 Options:
-  --description string   New description
+  --title string        New title
+  --description string  New description
   --assignee string     New assignee
   --priority int        New priority (0-4)
-  --status int         New status (0=open, 1=in_progress, 2=closed)
+  --status int          New status (0=open, 1=in_progress, 2=closed)
+  --type string         New issue type (task, bug, epic)
+  --parent string       New parent issue ID
   --depends-on string   Comma-separated dependency IDs
-  --commit             Auto-commit changes
+  --comment string      Add a progress comment
+  --comment-file string Read comment from a file
+  --author string       Comment author (defaults to $USER)
+  --commit              Auto-commit changes
+  --force               Force operation (override conflicts)
+  --edit                Open editor to edit full issue
 ```
 
 ### Close Options
@@ -161,6 +169,10 @@ dingles ready
 dingles claim ding-abc123
 
 # Do the work...
+
+# Update with progress comments
+dingles update --comment "Found root cause in auth.go:42" ding-abc123
+dingles update --comment "Fixed by adding input validation" ding-abc123
 
 # Close when done
 dingles close ding-abc123 --reason "Implemented feature X"
@@ -243,6 +255,21 @@ The generated `AGENTS.md` includes:
 dingles create --sync "New issue"
 dingles close ding-abc123 --reason "Done" --sync
 ```
+
+### Progress Comments
+
+```bash
+# Add a comment with findings
+dingles update --comment "Root cause is a race condition in worker.go" ding-abc123
+
+# Add a comment from a file (for longer notes)
+dingles update --comment-file findings.txt ding-abc123
+
+# Update status AND add a comment atomically
+dingles update --status 1 --comment "Starting implementation" ding-abc123
+
+# AI agents should identify themselves
+dingles update --author ai --comment "Analyzed the call stack, issue is in parser.go:42" ding-abc123
 
 ### Sharing Issues
 

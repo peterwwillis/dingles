@@ -41,6 +41,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `parent` | `--parent` | Displayed in `show` | Must be updatable | Correct after update |
 | `depends_on` | `--depends-on` | Displayed in `show`/`tree` | `dep add/remove`, `--depends-on` | Correct after update |
 | `tags` | `--tags` | Displayed | `--tags` | Correct after update |
+| `comments` | `--comment`, `--comment-file` | Displayed in `show` | `--comment`, `--comment-file` | Correct after comment add |
 | `created_at` | Auto-set to UTC | Displayed | Immutable | Correct in file/events |
 | `updated_at` | Auto-set to UTC | Displayed | Updated on every mutation | Correct after update |
 | `closed_at` | Set by `close` | Displayed | Set/unset via `close`/`reopen` | Correct after close |
@@ -56,7 +57,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `create` | `--description`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--discovered-from`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
-| `update` | `--description`, `--assignee`, `--priority`, `--status`, `--depends-on`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `update` | `--title`, `--description`, `--assignee`, `--priority`, `--status`, `--type`, `--parent`, `--depends-on`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | `--reason`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `claim` | `--assignee`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `ready` | `--format`, `--quiet` | `table`, `json` | N/A |

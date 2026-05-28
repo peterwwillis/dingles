@@ -1038,6 +1038,7 @@ func getDingablesReadme() string {
 		"- `dingles ready` - Check for ready work\n" +
 		"- `dingles create --commit --description \"Details\" --priority 0 \"Title\"` - Create issue and commit to Git\n" +
 		"- `dingles claim <id>` - Claim an issue\n" +
+		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
 		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n\n" +
 		"## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
@@ -1052,11 +1053,14 @@ func getDingablesReadme() string {
 		"## Workflow\n\n" +
 		"1. `dingles ready` - Find unblocked issues\n" +
 		"2. `dingles claim <id>` - Claim your task\n" +
-		"3. Work on it\n" +
+		"3. Work on it, adding progress comments: `dingles update --comment \"Found root cause\" <id>`\n" +
 		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n" +
 		"## Useful Commands\n\n" +
 		"- `dingles list` - List all issues\n" +
-		"- `dingles show <id>` - Show details\n" +
+		"- `dingles show <id>` - Show details (includes comments)\n" +
+		"- `dingles update --comment \"text\" <id>` - Add a comment\n" +
+		"- `dingles update --comment-file path <id>` - Add comment from file\n" +
+		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
 		"- `dingles stats` - Statistics\n" +
 		"- `dingles tree` - Dependency tree\n" +
 		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
@@ -1065,6 +1069,7 @@ func getDingablesReadme() string {
 		"- Create issues when discovering new work.\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
+		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
 		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
 		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n"
