@@ -118,6 +118,63 @@ func TestTypeConstants(t *testing.T) {
 	}
 }
 
+func TestCommentJSON(t *testing.T) {
+	now := time.Now().UTC()
+	cmt := Comment{
+		ID:        "cmt-abc123",
+		Author:    "alice",
+		Body:      "Found the root cause",
+		CreatedAt: now,
+	}
+
+	data, err := json.Marshal(cmt)
+	if err != nil {
+		t.Fatalf("failed to marshal comment: %v", err)
+	}
+
+	var unmarshaled Comment
+	if err := json.Unmarshal(data, &unmarshaled); err != nil {
+		t.Fatalf("failed to unmarshal comment: %v", err)
+	}
+
+	if unmarshaled.ID != cmt.ID {
+		t.Errorf("expected ID '%s', got '%s'", cmt.ID, unmarshaled.ID)
+	}
+	if unmarshaled.Author != cmt.Author {
+		t.Errorf("expected Author '%s', got '%s'", cmt.Author, unmarshaled.Author)
+	}
+	if unmarshaled.Body != cmt.Body {
+		t.Errorf("expected Body '%s', got '%s'", cmt.Body, unmarshaled.Body)
+	}
+}
+
+func TestCalculateHash_WithComments(t *testing.T) {
+	issue := &Issue{
+		ID:          "ding-hash-cmt",
+		Title:       "Hash Comment Test",
+		Description: "Desc",
+		Type:        TypeTask,
+		Priority:    PriorityP1,
+		Status:      StatusOpen,
+	}
+	hashNoComment := issue.CalculateHash()
+
+	issue.Comments = []Comment{
+		{ID: "cmt-1", Author: "ai", Body: "first comment"},
+	}
+	hashWithComment := issue.CalculateHash()
+
+	if hashNoComment == hashWithComment {
+		t.Error("hash should change when comments are added")
+	}
+
+	issue.Comments = append(issue.Comments, Comment{ID: "cmt-2", Author: "user", Body: "second comment"})
+	hashTwoComments := issue.CalculateHash()
+	if hashWithComment == hashTwoComments {
+		t.Error("hash should change when an additional comment is added")
+	}
+}
+
 func TestCalculateHash(t *testing.T) {
 	issue := &Issue{
 		ID:          "ding-abc123",
@@ -218,6 +275,9 @@ func TestIssue_Clone(t *testing.T) {
 		Title:     "Test",
 		DependsOn: []string{"dep1", "dep2"},
 		Tags:      []string{"tag1", "tag2"},
+		Comments: []Comment{
+			{ID: "cmt-1", Author: "alice", Body: "first"},
+		},
 	}
 
 	clone := original.Clone()
@@ -234,5 +294,10 @@ func TestIssue_Clone(t *testing.T) {
 	clone.Tags[0] = "modified"
 	if original.Tags[0] == "modified" {
 		t.Error("clone's Tags slice should be a copy, not a reference")
+	}
+
+	clone.Comments[0].Body = "modified"
+	if original.Comments[0].Body == "modified" {
+		t.Error("clone's Comments slice should be a copy, not a reference")
 	}
 }

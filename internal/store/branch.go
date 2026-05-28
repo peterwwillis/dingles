@@ -534,6 +534,45 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 	return nil
 }
 
+func (s *BranchStore) AddComment(id, author, body string, force bool) (*types.Issue, error) {
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
+	}
+
+	issue, err := s.GetIssue(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if !force && issue.Status == types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "cannot add comment to closed issue",
+			Current:  issue,
+			Expected: issue.Version,
+		}
+	}
+
+	cmt := types.Comment{
+		ID:        types.GenerateCommentID(id, body),
+		Author:    author,
+		Body:      body,
+		CreatedAt: time.Now().UTC(),
+	}
+	issue.Comments = append(issue.Comments, cmt)
+	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
+
+	if err := s.writeIssue(issue); err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
 func (s *BranchStore) Compact() error {
 	issues, err := s.ListIssues()
 	if err != nil {

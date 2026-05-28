@@ -133,10 +133,31 @@ func (c *CLI) Show(id, format string) error {
 	if issue.Description != "" {
 		fmt.Fprintf(w, "\nDescription:\n%s\n", issue.Description)
 	}
+	if len(issue.Comments) > 0 {
+		fmt.Fprintf(w, "\nComments:\n")
+		for _, cmt := range issue.Comments {
+			fmt.Fprintf(w, "  [%s] %s: %s\n", cmt.CreatedAt.Format("2006-01-02 15:04:05 MST"), cmt.Author, cmt.Body)
+		}
+	}
 	return w.Flush()
 }
 
-func (c *CLI) Update(id, title, description, assignee, parent, issueType string, status, priority *int, dependsOn []string, autoCommit, force bool) (*types.Issue, error) {
+func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*types.Issue, error) {
+	issue, err := c.store.AddComment(id, author, body, force)
+	if err != nil {
+		return nil, err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(id, "comment"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return issue, nil
+}
+
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, status, priority *int, dependsOn []string, comment, author string, autoCommit, force bool) (*types.Issue, error) {
 	var st *types.Status
 	if status != nil {
 		s := types.Status("")
@@ -161,13 +182,35 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 
 	it := types.IssueType(issueType)
 
-	issue, err := c.store.UpdateIssue(id, title, description, assignee, parent, it, p, st, dependsOn, force)
-	if err != nil {
-		return nil, err
+	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || status != nil || priority != nil || dependsOn != nil
+
+	var issue *types.Issue
+	var err error
+
+	if hasChanges {
+		issue, err = c.store.UpdateIssue(id, title, description, assignee, parent, it, p, st, dependsOn, force)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if comment != "" {
+		issue, err = c.store.AddComment(id, author, comment, force)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if issue == nil {
+		return nil, fmt.Errorf("no changes provided")
 	}
 
 	if autoCommit && c.git != nil {
-		if err := c.autoCommit(id, "update"); err != nil {
+		action := "update"
+		if comment != "" {
+			action = "comment"
+		}
+		if err := c.autoCommit(issue.ID, action); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
 		}
 	}

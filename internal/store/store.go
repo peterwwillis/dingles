@@ -24,6 +24,8 @@ type Store interface {
 	AddDependency(childID, parentID string, force bool) error
 	RemoveDependency(childID, parentID string, force bool) error
 
+	AddComment(id, author, body string, force bool) (*types.Issue, error)
+
 	Compact() error
 	Sync() error
 

@@ -2,6 +2,7 @@ package types
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -54,6 +55,7 @@ type Issue struct {
 	Parent         string     `json:"parent,omitempty"`
 	DependsOn      []string   `json:"depends_on,omitempty"`
 	Tags           []string   `json:"tags,omitempty"`
+	Comments       []Comment  `json:"comments,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	ClosedAt       *time.Time `json:"closed_at,omitempty"`
@@ -72,6 +74,10 @@ func (i *Issue) Clone() *Issue {
 		clone.Tags = make([]string, len(i.Tags))
 		copy(clone.Tags, i.Tags)
 	}
+	if i.Comments != nil {
+		clone.Comments = make([]Comment, len(i.Comments))
+		copy(clone.Comments, i.Comments)
+	}
 	return &clone
 }
 
@@ -88,17 +94,18 @@ func (i *Issue) HasOpenDeps(issues []*Issue) bool {
 
 func (i *Issue) CalculateHash() string {
 	type hashIssue struct {
-		ID          string   `json:"id"`
-		Title       string   `json:"title"`
-		Description string   `json:"description"`
-		Type        string   `json:"type"`
-		Priority    int      `json:"priority"`
-		Status      string   `json:"status"`
-		Assignee    string   `json:"assignee"`
-		Parent      string   `json:"parent"`
-		DependsOn   []string `json:"depends_on"`
-		Tags        []string `json:"tags"`
-		Version     int      `json:"version"`
+		ID          string      `json:"id"`
+		Title       string      `json:"title"`
+		Description string      `json:"description"`
+		Type        string      `json:"type"`
+		Priority    int         `json:"priority"`
+		Status      string      `json:"status"`
+		Assignee    string      `json:"assignee"`
+		Parent      string      `json:"parent"`
+		DependsOn   []string    `json:"depends_on"`
+		Tags        []string    `json:"tags"`
+		Comments    []Comment   `json:"comments"`
+		Version     int         `json:"version"`
 	}
 
 	deps := i.DependsOn
@@ -109,6 +116,10 @@ func (i *Issue) CalculateHash() string {
 	if tags == nil {
 		tags = []string{}
 	}
+	comments := i.Comments
+	if comments == nil {
+		comments = []Comment{}
+	}
 
 	sortedDeps := make([]string, len(deps))
 	copy(sortedDeps, deps)
@@ -117,6 +128,12 @@ func (i *Issue) CalculateHash() string {
 	sortedTags := make([]string, len(tags))
 	copy(sortedTags, tags)
 	sort.Strings(sortedTags)
+
+	sortedComments := make([]Comment, len(comments))
+	copy(sortedComments, comments)
+	sort.Slice(sortedComments, func(a, b int) bool {
+		return sortedComments[a].ID < sortedComments[b].ID
+	})
 
 	hi := hashIssue{
 		ID:          i.ID,
@@ -129,6 +146,7 @@ func (i *Issue) CalculateHash() string {
 		Parent:      i.Parent,
 		DependsOn:   sortedDeps,
 		Tags:        sortedTags,
+		Comments:    sortedComments,
 		Version:     i.Version,
 	}
 
@@ -169,6 +187,19 @@ const (
 	ModeBranch Mode = "branch"
 	ModeJSONL  Mode = "jsonl"
 )
+
+type Comment struct {
+	ID        string    `json:"id"`
+	Author    string    `json:"author"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func GenerateCommentID(issueID, body string) string {
+	h := sha256.New()
+	h.Write([]byte(fmt.Sprintf("%s-%s-%d", issueID, body, time.Now().UnixNano())))
+	return "cmt-" + hex.EncodeToString(h.Sum(nil))[:8]
+}
 
 type Config struct {
 	Mode         Mode   `json:"mode"`

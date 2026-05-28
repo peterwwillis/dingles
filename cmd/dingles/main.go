@@ -46,6 +46,9 @@ var (
 	flagShared         bool
 	flagEdit           bool
 	flagSync           bool
+	flagComment        string
+	flagCommentFile    string
+	flagAuthor         string
 )
 
 var (
@@ -168,7 +171,7 @@ func editInEditor(content string) (string, error) {
 	return string(edited), nil
 }
 
-func parseIssueFromEditor(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string) (string, string, string, string, string, int, []string, []string, error) {
+func parseIssueFromEditor(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string) (string, string, string, string, string, int, []string, []string, string, error) {
 	descPlaceholder := description
 	if descPlaceholder == "" {
 		descPlaceholder = "<enter description>"
@@ -192,11 +195,14 @@ tags: %s
 
 description: |
 %s
+
+comment:
+<enter comment>
 `, title, issueType, priority, assignee, parent, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), descPlaceholder)
 
 	content, err := editInEditor(template)
 	if err != nil {
-		return "", "", "", "", "", 0, nil, nil, err
+		return "", "", "", "", "", 0, nil, nil, "", err
 	}
 
 	newTitle := title
@@ -210,6 +216,7 @@ description: |
 	if newDescription == "<enter description>" {
 		newDescription = ""
 	}
+	newComment := ""
 
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
@@ -278,10 +285,22 @@ description: |
 				newDescription = strings.TrimRight(descContent, " \n")
 				newDescription = strings.TrimLeft(newDescription, "\n")
 			}
+		} else if strings.HasPrefix(line, "comment:") {
+			cmtStart := strings.Index(content, "comment:")
+			if cmtStart != -1 {
+				cmtContent := content[cmtStart+len("comment:"):]
+				cmtContent = strings.TrimSpace(cmtContent)
+				if strings.HasPrefix(cmtContent, "|") {
+					cmtContent = strings.TrimSpace(cmtContent[1:])
+				}
+				if cmtContent != "" && cmtContent != "<enter comment>" {
+					newComment = cmtContent
+				}
+			}
 		}
 	}
 
-	return newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, nil
+	return newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, newComment, nil
 }
 
 var (
@@ -792,6 +811,9 @@ func scanFlags(args []string) {
 	flagParent = ""
 	flagDependsOn = ""
 	flagTags = ""
+	flagComment = ""
+	flagCommentFile = ""
+	flagAuthor = ""
 
 	for i, arg := range args {
 		if arg == "--commit" || arg == "-c" {
@@ -840,6 +862,18 @@ func scanFlags(args []string) {
 			flagTags = args[i+1]
 		} else if strings.HasPrefix(arg, "--tags=") {
 			flagTags = strings.TrimPrefix(arg, "--tags=")
+		} else if arg == "--comment" && i+1 < len(args) {
+			flagComment = args[i+1]
+		} else if strings.HasPrefix(arg, "--comment=") {
+			flagComment = strings.TrimPrefix(arg, "--comment=")
+		} else if arg == "--comment-file" && i+1 < len(args) {
+			flagCommentFile = args[i+1]
+		} else if strings.HasPrefix(arg, "--comment-file=") {
+			flagCommentFile = strings.TrimPrefix(arg, "--comment-file=")
+		} else if arg == "--author" && i+1 < len(args) {
+			flagAuthor = args[i+1]
+		} else if strings.HasPrefix(arg, "--author=") {
+			flagAuthor = strings.TrimPrefix(arg, "--author=")
 		}
 	}
 }
@@ -1274,7 +1308,7 @@ func cmdCreate() error {
 	}
 
 	if flagEdit {
-		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, err := parseIssueFromEditor(
+		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, _, err := parseIssueFromEditor(
 			title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags,
 		)
 		if err != nil {
@@ -1394,6 +1428,9 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagType, "type", "", "New issue type (task, bug, epic)")
 	flagUpdate.StringVar(&flagParent, "parent", "", "New parent issue ID")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
+	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
+	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file")
+	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 	flagUpdate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
@@ -1402,18 +1439,21 @@ func cmdUpdate() error {
 	flagUpdate.Usage = func() {
 		fmt.Println("Usage: dingles update [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --title string        New title")
-		fmt.Println("  --description string   New description")
-		fmt.Println("  --assignee string     New assignee")
-		fmt.Println("  --priority int        New priority (0-4)")
-		fmt.Println("  --status int          New status (0=open, 1=in_progress, 2=closed)")
-		fmt.Println("  --type string         New issue type (task, bug, epic)")
-		fmt.Println("  --parent string       New parent issue ID")
-		fmt.Println("  --depends-on string   Comma-separated dependency IDs")
-		fmt.Println("  --commit              Auto-commit changes")
-		fmt.Println("  --sync                Commit and push changes to issues branch")
-		fmt.Println("  --force               Force operation (override conflicts)")
-		fmt.Println("  --edit                Open editor to edit full issue")
+		fmt.Println("  --title string          New title")
+		fmt.Println("  --description string    New description")
+		fmt.Println("  --assignee string       New assignee")
+		fmt.Println("  --priority int          New priority (0-4)")
+		fmt.Println("  --status int            New status (0=open, 1=in_progress, 2=closed)")
+		fmt.Println("  --type string           New issue type (task, bug, epic)")
+		fmt.Println("  --parent string         New parent issue ID")
+		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
+		fmt.Println("  --comment string        Add a comment to the issue")
+		fmt.Println("  --comment-file string   Read comment from file")
+		fmt.Println("  --author string         Comment author (defaults to $USER)")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --sync                  Commit and push changes to issues branch")
+		fmt.Println("  --force                 Force operation (override conflicts)")
+		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
 	scanFlags(os.Args[2:])
 	flagUpdate.Parse(os.Args[2:])
@@ -1453,13 +1493,33 @@ func cmdUpdate() error {
 		debug("Updating dependencies to: %v", dependsOn)
 	}
 
+	commentBody := strings.TrimSpace(flagComment)
+	if flagCommentFile != "" {
+		if commentBody != "" {
+			return fmt.Errorf("--comment and --comment-file are mutually exclusive")
+		}
+		data, err := os.ReadFile(flagCommentFile)
+		if err != nil {
+			return fmt.Errorf("failed to read comment file: %w", err)
+		}
+		commentBody = strings.TrimSpace(string(data))
+	}
+
+	author := flagAuthor
+	if author == "" {
+		author = os.Getenv("USER")
+		if author == "" {
+			author = "unknown"
+		}
+	}
+
 	if flagEdit {
 		existing, err := cli.GetIssue(id)
 		if err != nil {
 			return err
 		}
 
-		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, _, err := parseIssueFromEditor(
+		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, _, editComment, err := parseIssueFromEditor(
 			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, int(existing.Priority), existing.DependsOn, existing.Tags,
 		)
 		if err != nil {
@@ -1477,7 +1537,10 @@ func cmdUpdate() error {
 		if flagDependsOn == "" && newDependsOn != nil {
 			dependsOn = newDependsOn
 		}
-		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, flagAutoCommit, flagForce); err != nil {
+		if editComment != "" {
+			commentBody = editComment
+		}
+		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce); err != nil {
 			return err
 		}
 		info("Updated issue %s", id)
@@ -1496,7 +1559,7 @@ func cmdUpdate() error {
 	debug("Updating issue: %s", id)
 	verbose("Updating issue: %s", id)
 
-	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, flagAutoCommit, flagForce)
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}

@@ -383,6 +383,75 @@ func TestBranchStore(t *testing.T) {
 			t.Errorf("expected parent '%s', got '%s'", parent.ID, child.Parent)
 		}
 	})
+
+	t.Run("AddComment", func(t *testing.T) {
+		issue, _ := s.CreateIssue("Comment Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+
+		updated, err := s.AddComment(issue.ID, "alice", "Found the root cause", false)
+		if err != nil {
+			t.Fatalf("AddComment failed: %v", err)
+		}
+		if len(updated.Comments) != 1 {
+			t.Fatalf("expected 1 comment, got %d", len(updated.Comments))
+		}
+		if updated.Comments[0].Author != "alice" {
+			t.Errorf("expected author 'alice', got '%s'", updated.Comments[0].Author)
+		}
+		if updated.Comments[0].Body != "Found the root cause" {
+			t.Errorf("expected body 'Found the root cause', got '%s'", updated.Comments[0].Body)
+		}
+		if updated.Comments[0].ID == "" {
+			t.Error("expected comment ID to be non-empty")
+		}
+		if updated.Comments[0].CreatedAt.IsZero() {
+			t.Error("expected comment CreatedAt to be set")
+		}
+		if updated.Version != issue.Version+1 {
+			t.Errorf("expected version %d, got %d", issue.Version+1, updated.Version)
+		}
+	})
+
+	t.Run("AddComment_Multiple", func(t *testing.T) {
+		issue, _ := s.CreateIssue("Multi Comment", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+
+		s.AddComment(issue.ID, "alice", "First comment", false)
+		updated, _ := s.AddComment(issue.ID, "bob", "Second comment", false)
+
+		if len(updated.Comments) != 2 {
+			t.Fatalf("expected 2 comments, got %d", len(updated.Comments))
+		}
+		if updated.Comments[0].Author != "alice" || updated.Comments[0].Body != "First comment" {
+			t.Error("first comment should be preserved")
+		}
+		if updated.Comments[1].Author != "bob" || updated.Comments[1].Body != "Second comment" {
+			t.Error("second comment should be appended")
+		}
+	})
+
+	t.Run("AddComment_ClosedIssue", func(t *testing.T) {
+		issue, _ := s.CreateIssue("Closed Comment", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		s.CloseIssue(issue.ID, "Done", false)
+
+		_, err := s.AddComment(issue.ID, "alice", "Should fail", false)
+		if err == nil {
+			t.Fatal("expected error when adding comment to closed issue without force")
+		}
+
+		updated, err := s.AddComment(issue.ID, "alice", "Should succeed", true)
+		if err != nil {
+			t.Fatalf("expected force add to succeed: %v", err)
+		}
+		if len(updated.Comments) != 1 {
+			t.Errorf("expected 1 comment, got %d", len(updated.Comments))
+		}
+	})
+
+	t.Run("AddComment_Nonexistent", func(t *testing.T) {
+		_, err := s.AddComment("nonexistent", "alice", "body", false)
+		if err != ErrIssueNotFound {
+			t.Errorf("expected ErrIssueNotFound, got %v", err)
+		}
+	})
 }
 
 func TestBranchStore_IssueFilePath(t *testing.T) {

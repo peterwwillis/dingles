@@ -507,6 +507,39 @@ func (s *JSONLStore) RemoveDependency(childID, parentID string, force bool) erro
 	return s.appendEvent("update", child, nil)
 }
 
+func (s *JSONLStore) AddComment(id, author, body string, force bool) (*types.Issue, error) {
+	issue, err := s.GetIssue(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if !force && issue.Status == types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "cannot add comment to closed issue",
+			Current:  issue,
+			Expected: issue.Version,
+		}
+	}
+
+	cmt := types.Comment{
+		ID:        types.GenerateCommentID(id, body),
+		Author:    author,
+		Body:      body,
+		CreatedAt: time.Now().UTC(),
+	}
+	issue.Comments = append(issue.Comments, cmt)
+	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
+
+	if err := s.appendEvent("update", issue, nil); err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
 func (s *JSONLStore) Compact() error {
 	file, err := os.Open(s.eventsPath)
 	if err != nil {
