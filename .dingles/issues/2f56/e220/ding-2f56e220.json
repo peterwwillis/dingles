@@ -6,7 +6,8 @@
   "priority": 1,
   "status": "open",
   "depends_on": [
-    "ding-b621865d"
+    "ding-b621865d",
+    "ding-02ad4d98"
   ],
   "tags": [
     "ci",
@@ -15,7 +16,7 @@
     "codeberg"
   ],
   "created_at": "2026-05-31T01:27:50.339317145Z",
-  "updated_at": "2026-05-31T01:27:50.339317145Z",
-  "version": 1,
-  "hash": "9b0e6bb342b05251e2dd02cb3ac25108bb67af3c3926aefee6dc72cec4eb1fc6"
+  "updated_at": "2026-05-31T01:28:13.166271836Z",
+  "version": 2,
+  "hash": "9c930159d7f8a930cb6dfce559d5f10ce7db6bca956c0d699d0851f6b7288e25"
 }
