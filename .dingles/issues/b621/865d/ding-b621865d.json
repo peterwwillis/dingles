@@ -1,0 +1,21 @@
+{
+  "id": "ding-b621865d",
+  "title": "Add Docker image build and push to Codeberg registry",
+  "description": "Add Docker image build and push step to WoodpeckerCI workflow:\n\nBuild:\n- Use existing Dockerfile (multi-stage: build + test + minimal runtime)\n- Build image tagged with: version (e.g., v1.3.0) and latest\n- Support linux/amd64 and linux/arm64 platforms (use docker buildx)\n\nPush to Codeberg registry:\n- Push to codeberg.org/mutablecc/dingles/packages\n- Authenticate using Woodpecker secrets (DOCKER_USERNAME, DOCKER_PASSWORD)\n- Tag format: codeberg.org/mutablecc/dingles:{version} and codeberg.org/mutablecc/dingles:latest\n\nThis step should run after multi-platform build completes successfully.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "depends_on": [
+    "ding-51329770"
+  ],
+  "tags": [
+    "ci",
+    "docker",
+    "registry",
+    "container"
+  ],
+  "created_at": "2026-05-31T01:27:43.243220547Z",
+  "updated_at": "2026-05-31T01:27:43.243220547Z",
+  "version": 1,
+  "hash": "80753a70b40d9bd9c7052c948985ea83ae9b4be869837fe06f7484cd0863a86e"
+}
