@@ -1,0 +1,21 @@
+{
+  "id": "ding-2f56e220",
+  "title": "Add approval gate and Codeberg release creation",
+  "description": "Implement the approval gate and release creation pipeline:\n\nPR creation step:\n- After changelog and build complete, create a PR (or draft release) containing:\n  - Generated CHANGELOG.md content\n  - Version number\n  - List of built artifacts\n- PR must be reviewed and merged before proceeding\n\nApproval gate:\n- After PR merge, add a WoodpeckerCI approval step that pauses the pipeline\n- Pipeline waits for manual approval in CI UI\n\nRelease creation (after approval):\n- Create git tag for the new version (e.g., v1.3.0)\n- Push tag to repository\n- Create Codeberg release with:\n  - Release notes from changelog\n  - Attach all binary artifacts (linux/darwin/windows x amd64/arm64)\n  - Link to Docker image in Codeberg registry\n- Notify on completion\n\nThis is the final step that ties everything together for the release workflow.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "depends_on": [
+    "ding-b621865d"
+  ],
+  "tags": [
+    "ci",
+    "release",
+    "approval",
+    "codeberg"
+  ],
+  "created_at": "2026-05-31T01:27:50.339317145Z",
+  "updated_at": "2026-05-31T01:27:50.339317145Z",
+  "version": 1,
+  "hash": "9b0e6bb342b05251e2dd02cb3ac25108bb67af3c3926aefee6dc72cec4eb1fc6"
+}
