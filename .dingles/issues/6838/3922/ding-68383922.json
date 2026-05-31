@@ -1,0 +1,17 @@
+{
+  "id": "ding-68383922",
+  "title": "Create base WoodpeckerCI workflow for build and test",
+  "description": "Create a base WoodpeckerCI workflow file (.woodpecker.yml) that:\n- Triggers on manual dispatch AND on tag push (v*)\n- Sets up Go 1.24 build environment\n- Runs make lint (go vet + golangci-lint)\n- Runs make test (unit, integration, e2e via docker-test scripts)\n- Builds the dingles binary with go build\n- Caches Go modules for faster builds\n- Defines pipeline stages: lint, test, build\n\nThis is the foundation for the release CI/CD pipeline.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "tags": [
+    "ci",
+    "woodpecker",
+    "infrastructure"
+  ],
+  "created_at": "2026-05-31T01:27:22.175998156Z",
+  "updated_at": "2026-05-31T01:27:22.175998156Z",
+  "version": 1,
+  "hash": "52d0da7f126bf38e3a3b770044db985bcdb801ddc8b4a7ef15cd58ef69c29dce"
+}
