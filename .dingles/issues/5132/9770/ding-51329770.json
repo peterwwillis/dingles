@@ -1,0 +1,20 @@
+{
+  "id": "ding-51329770",
+  "title": "Add multi-platform build matrix to WoodpeckerCI",
+  "description": "Extend the WoodpeckerCI workflow with a multi-platform build matrix:\n- Build binaries for: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64\n- Use Go cross-compilation (GOOS/GOARCH)\n- Upload each binary as a pipeline artifact with naming: dingles-{os}-{arch}\n- Compress binaries (tar.gz for unix, zip for windows)\n- Ensure build step runs after lint and test pass",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "depends_on": [
+    "ding-68383922"
+  ],
+  "tags": [
+    "ci",
+    "build",
+    "cross-compilation"
+  ],
+  "created_at": "2026-05-31T01:27:28.429584919Z",
+  "updated_at": "2026-05-31T01:27:28.429584919Z",
+  "version": 1,
+  "hash": "65aebc1d650d4be0ed8717c36a637d22e79c6a07263e23d782ce32fed781d73b"
+}
