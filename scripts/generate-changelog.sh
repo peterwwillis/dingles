@@ -155,5 +155,8 @@ ${INTERNAL:-_No internal changes_}
 Generated from commits since $CURRENT_VERSION
 EOF
 
+# Write version file for CI consumption
+echo "$NEXT_VERSION" > dist/VERSION
+
 # Output version to stdout
 echo "$NEXT_VERSION"

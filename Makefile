@@ -1,9 +1,10 @@
 .PHONY: build test test-unit test-integration test-e2e test-cover lint clean install fmt docker-build
 
 BINARY_NAME=dingles
+VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "dev")
 
 build: test
-	go build -o $(BINARY_NAME) ./cmd/dingles
+	go build -ldflags "-X main.version=$(VERSION)" -o $(BINARY_NAME) ./cmd/dingles
 
 install: build
 	install -m 755 $(BINARY_NAME) ~/.local/bin/$(BINARY_NAME)
@@ -24,7 +25,7 @@ test-cover:
 	go tool cover -html=coverage.out -o coverage.html
 
 docker-build:
-	docker build -t $(BINARY_NAME) .
+	docker build --build-arg VERSION=$(VERSION) -t $(BINARY_NAME) .
 
 lint:
 	go vet ./...

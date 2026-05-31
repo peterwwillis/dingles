@@ -14,6 +14,7 @@ _No documentation changes_
 
 ## Internal
 
+- Add WoodpeckerCI jobs for building releases (17d2dad41b9cc778bba568a8197943cbf0d14bb5)
 - dingles: add dependency for release ticket (6246130c5c7d26612773da288010b7b012bf796d)
 - dingles: create issue ding-a021350b (a29b4bc1ee557ddeaa7fef13c1343f9682a7f404)
 - dingles: create issue ding-2f56e220 (57a6ab34c809b10c31751f462cfbc1fe7a4f4702)

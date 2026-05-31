@@ -25,6 +25,8 @@ steps:
   - name: build
     image: golang:1.24-alpine
     commands:
-      - go build -o dingles ./cmd/dingles
+      - apk add --no-cache git
+      - VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
+      - go build -ldflags "-X main.version=$VERSION" -o dingles ./cmd/dingles
     environment:
       CGO_ENABLED: "0"

@@ -18,10 +18,9 @@ import (
 	"peterw.io/dingles/internal/types"
 )
 
-const (
-	dinglesDir = ".dingles"
-	version    = "1.0.0"
-)
+const dinglesDir = ".dingles"
+
+var version = "dev"
 
 var (
 	flagQuiet          bool

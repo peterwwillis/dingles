@@ -96,4 +96,15 @@ You can test the changelog generation locally:
 ```bash
 ./scripts/generate-changelog.sh
 cat dist/CHANGELOG.md
+cat dist/VERSION
 ```
+
+## Using the Release Skill
+
+If you are using [OpenCode](https://opencode.ai), the `release` skill automates this workflow. Load it with:
+
+```
+/release
+```
+
+Or ask OpenCode to "issue a new release" and it will load the skill automatically.
