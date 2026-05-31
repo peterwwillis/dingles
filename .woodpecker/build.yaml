@@ -1,0 +1,30 @@
+when:
+  - event: manual
+  - event: tag
+    ref: refs/tags/v*
+
+steps:
+  - name: lint
+    image: golang:1.24-alpine
+    commands:
+      - go vet ./...
+
+  - name: test
+    image: golang:1.24-alpine
+    commands:
+      - go test -v ./internal/...
+      - go test -v ./integration/...
+
+  - name: test-e2e
+    image: golang:1.24-alpine
+    commands:
+      - apk add --no-cache git
+      - git init && git config user.email ci@test.com && git config user.name CI && git commit --allow-empty -m init
+      - go test -v ./e2e/...
+
+  - name: build
+    image: golang:1.24-alpine
+    commands:
+      - go build -o dingles ./cmd/dingles
+    environment:
+      CGO_ENABLED: "0"

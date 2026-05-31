@@ -4,7 +4,8 @@
   "description": "Add Docker image build and push step to WoodpeckerCI workflow:\n\nBuild:\n- Use existing Dockerfile (multi-stage: build + test + minimal runtime)\n- Build image tagged with: version (e.g., v1.3.0) and latest\n- Support linux/amd64 and linux/arm64 platforms (use docker buildx)\n\nPush to Codeberg registry:\n- Push to codeberg.org/mutablecc/dingles/packages\n- Authenticate using Woodpecker secrets (DOCKER_USERNAME, DOCKER_PASSWORD)\n- Tag format: codeberg.org/mutablecc/dingles:{version} and codeberg.org/mutablecc/dingles:latest\n\nThis step should run after multi-platform build completes successfully.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
+  "assignee": "peterw",
   "depends_on": [
     "ding-51329770"
   ],
@@ -14,8 +15,17 @@
     "registry",
     "container"
   ],
+  "comments": [
+    {
+      "id": "cmt-b1918b84",
+      "author": "ai",
+      "body": "Created .woodpecker/docker.yaml with:\n- Uses woodpeckerci/plugin-docker-buildx plugin\n- Builds multi-platform images (linux/amd64, linux/arm64)\n- Pushes to Codeberg registry: codeberg.org/${CI_REPO_OWNER}/dingles\n- Uses auto_tag for automatic semver tagging\n- Requires codeberg_token secret in WoodpeckerCI\n\nNote: Requires privileged mode enabled in WoodpeckerCI repo settings for buildx.",
+      "created_at": "2026-05-31T01:34:10.865985326Z"
+    }
+  ],
   "created_at": "2026-05-31T01:27:43.243220547Z",
-  "updated_at": "2026-05-31T01:27:43.243220547Z",
-  "version": 1,
-  "hash": "80753a70b40d9bd9c7052c948985ea83ae9b4be869837fe06f7484cd0863a86e"
+  "updated_at": "2026-05-31T01:34:15.73124545Z",
+  "closed_at": "2026-05-31T01:34:15.73124545Z",
+  "version": 5,
+  "hash": "32c09c37ea01bb36d60b11a3b04b449aad52fc2a4fd297640219f31a6e58e8a6"
 }

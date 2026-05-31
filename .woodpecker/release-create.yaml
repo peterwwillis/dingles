@@ -1,0 +1,94 @@
+when:
+  - event: manual
+  - event: tag
+    ref: refs/tags/v*
+
+steps:
+  - name: lint
+    image: golang:1.24-alpine
+    commands:
+      - go vet ./...
+
+  - name: test
+    image: golang:1.24-alpine
+    commands:
+      - go test -v ./internal/...
+      - go test -v ./integration/...
+
+  - name: test-e2e
+    image: golang:1.24-alpine
+    commands:
+      - apk add --no-cache git
+      - git init && git config user.email ci@test.com && git config user.name CI && git commit --allow-empty -m init
+      - go test -v ./e2e/...
+
+  - name: build
+    image: golang:1.24-alpine
+    commands:
+      - apk add --no-cache zip tar git
+      - mkdir -p dist
+      - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/dingles-linux-amd64 ./cmd/dingles
+      - CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o dist/dingles-linux-arm64 ./cmd/dingles
+      - CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o dist/dingles-darwin-amd64 ./cmd/dingles
+      - CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o dist/dingles-darwin-arm64 ./cmd/dingles
+      - CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/dingles-windows-amd64.exe ./cmd/dingles
+      - CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o dist/dingles-windows-arm64.exe ./cmd/dingles
+      - cd dist && tar czf dingles-linux-amd64.tar.gz dingles-linux-amd64
+      - cd dist && tar czf dingles-linux-arm64.tar.gz dingles-linux-arm64
+      - cd dist && tar czf dingles-darwin-amd64.tar.gz dingles-darwin-amd64
+      - cd dist && tar czf dingles-darwin-arm64.tar.gz dingles-darwin-arm64
+      - cd dist && zip dingles-windows-amd64.zip dingles-windows-amd64.exe
+      - cd dist && zip dingles-windows-arm64.zip dingles-windows-arm64.exe
+
+  - name: generate-changelog
+    image: golang:1.24-alpine
+    commands:
+      - apk add --no-cache git
+      - ./scripts/generate-changelog.sh
+
+  - name: docker-build
+    image: woodpeckerci/plugin-docker-buildx
+    settings:
+      repo: codeberg.org/${CI_REPO_OWNER}/dingles
+      registry: codeberg.org
+      platforms: linux/amd64,linux/arm64
+      auto_tag: true
+      username: ${CI_REPO_OWNER}
+      password:
+        from_secret: codeberg_token
+    when:
+      event: manual
+
+  - name: create-tag
+    image: alpine:latest
+    commands:
+      - apk add --no-cache git
+      - VERSION=$(cat dist/VERSION 2>/dev/null || echo "")
+      - |
+        if [ -z "$VERSION" ]; then
+          VERSION=$(./scripts/generate-changelog.sh 2>/dev/null | tail -1)
+        fi
+      - git config user.email "ci@woodpecker"
+      - git config user.name "Woodpecker CI"
+      - git tag -a "$VERSION" -m "Release $VERSION"
+      - git push origin "$VERSION"
+    when:
+      event: manual
+
+  - name: release
+    image: woodpeckerci/plugin-release
+    settings:
+      files:
+        - "dist/dingles-linux-amd64.tar.gz"
+        - "dist/dingles-linux-arm64.tar.gz"
+        - "dist/dingles-darwin-amd64.tar.gz"
+        - "dist/dingles-darwin-arm64.tar.gz"
+        - "dist/dingles-windows-amd64.zip"
+        - "dist/dingles-windows-arm64.zip"
+      note: "dist/CHANGELOG.md"
+      api_key:
+        from_secret: codeberg_token
+      file_exists: overwrite
+      overwrite: true
+    when:
+      event: manual
