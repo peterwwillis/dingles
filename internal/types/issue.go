@@ -45,23 +45,23 @@ const (
 )
 
 type Issue struct {
-	ID             string     `json:"id"`
-	Title          string     `json:"title"`
-	Description    string     `json:"description,omitempty"`
-	Type           IssueType  `json:"type"`
-	Priority       Priority   `json:"priority"`
-	Status         Status     `json:"status"`
-	Assignee       string     `json:"assignee,omitempty"`
-	Parent         string     `json:"parent,omitempty"`
-	DependsOn      []string   `json:"depends_on,omitempty"`
-	Tags           []string   `json:"tags,omitempty"`
-	Comments       []Comment  `json:"comments,omitempty"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	ClosedAt       *time.Time `json:"closed_at,omitempty"`
-	ClosedReason   string     `json:"closed_reason,omitempty"`
-	Version        int        `json:"version"`
-	Hash           string     `json:"hash"`
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	Description  string     `json:"description,omitempty"`
+	Type         IssueType  `json:"type"`
+	Priority     Priority   `json:"priority"`
+	Status       Status     `json:"status"`
+	Assignee     string     `json:"assignee,omitempty"`
+	Parent       string     `json:"parent,omitempty"`
+	DependsOn    []string   `json:"depends_on,omitempty"`
+	Tags         []string   `json:"tags,omitempty"`
+	Comments     []Comment  `json:"comments,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	ClosedAt     *time.Time `json:"closed_at,omitempty"`
+	ClosedReason string     `json:"closed_reason,omitempty"`
+	Version      int        `json:"version"`
+	Hash         string     `json:"hash"`
 }
 
 func (i *Issue) Clone() *Issue {
@@ -94,18 +94,18 @@ func (i *Issue) HasOpenDeps(issues []*Issue) bool {
 
 func (i *Issue) CalculateHash() string {
 	type hashIssue struct {
-		ID          string      `json:"id"`
-		Title       string      `json:"title"`
-		Description string      `json:"description"`
-		Type        string      `json:"type"`
-		Priority    int         `json:"priority"`
-		Status      string      `json:"status"`
-		Assignee    string      `json:"assignee"`
-		Parent      string      `json:"parent"`
-		DependsOn   []string    `json:"depends_on"`
-		Tags        []string    `json:"tags"`
-		Comments    []Comment   `json:"comments"`
-		Version     int         `json:"version"`
+		ID          string    `json:"id"`
+		Title       string    `json:"title"`
+		Description string    `json:"description"`
+		Type        string    `json:"type"`
+		Priority    int       `json:"priority"`
+		Status      string    `json:"status"`
+		Assignee    string    `json:"assignee"`
+		Parent      string    `json:"parent"`
+		DependsOn   []string  `json:"depends_on"`
+		Tags        []string  `json:"tags"`
+		Comments    []Comment `json:"comments"`
+		Version     int       `json:"version"`
 	}
 
 	deps := i.DependsOn

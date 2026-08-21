@@ -23,31 +23,31 @@ const dinglesDir = ".dingles"
 var version = "dev"
 
 var (
-	flagQuiet          bool
-	flagVerbose        bool
-	flagDebug          bool
-	flagFormat         string
-	flagNoGit          bool
-	flagAutoCommit     bool
-	flagForce          bool
-	flagDryRun         bool
-	flagMode           string
-	flagPriority       int
-	flagStatus         int
-	flagType           string
-	flagAssignee       string
-	flagParent         string
-	flagDependsOn      string
-	flagTags           string
-	flagDescription    string
-	flagTitle          string
-	flagAgents         bool
-	flagShared         bool
-	flagEdit           bool
-	flagSync           bool
-	flagComment        string
-	flagCommentFile    string
-	flagAuthor         string
+	flagQuiet       bool
+	flagVerbose     bool
+	flagDebug       bool
+	flagFormat      string
+	flagNoGit       bool
+	flagAutoCommit  bool
+	flagForce       bool
+	flagDryRun      bool
+	flagMode        string
+	flagPriority    int
+	flagStatus      int
+	flagType        string
+	flagAssignee    string
+	flagParent      string
+	flagDependsOn   string
+	flagTags        string
+	flagDescription string
+	flagTitle       string
+	flagAgents      bool
+	flagShared      bool
+	flagEdit        bool
+	flagSync        bool
+	flagComment     string
+	flagCommentFile string
+	flagAuthor      string
 )
 
 var (

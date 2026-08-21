@@ -577,9 +577,9 @@ func (s *JSONLStore) Compact() error {
 		}
 
 		var ev struct {
-			Type    string          `json:"type"`
-			IssueID string          `json:"issue_id,omitempty"`
-			Issue   *types.Issue    `json:"issue,omitempty"`
+			Type    string       `json:"type"`
+			IssueID string       `json:"issue_id,omitempty"`
+			Issue   *types.Issue `json:"issue,omitempty"`
 		}
 
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
