@@ -29,8 +29,11 @@ docker-build:
 
 lint:
 	go vet ./...
-	@which golangci-lint > /dev/null || (echo "golangci-lint not installed, skipping..." && exit 0)
-	golangci-lint run ./...
+	@if command -v golangci-lint > /dev/null 2>&1; then \
+		golangci-lint run ./...; \
+	else \
+		echo "golangci-lint not installed, skipping..."; \
+	fi
 
 fmt:
 	go fmt ./...
