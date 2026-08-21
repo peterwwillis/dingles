@@ -27,6 +27,9 @@ Both modes use:
 
 **Git Integration**: Issues are synced to a dedicated `issues` branch, separate from code branches (main, feature, etc.).
 
+> **Note for AI agents**: the `issues` branch is internal dingles storage. Do not check it
+> out or switch to it; always use the `dingles` CLI from your normal working branch.
+
 ```
 Repository:
   main branch:           code files...
@@ -98,7 +101,7 @@ Repository:
 By default (`auto_sync: false`), changes are local and users must sync manually:
 
 ```bash
-# Branch mode - sync to issues branch
+# Branch mode - sync to dingles storage branch (internal; no manual checkout needed)
 git add .dingles/issues/
 git commit -m "Update issues"
 git push origin issues
@@ -257,7 +260,7 @@ Dingles includes shell scripts for git hooks that ensure issues stay synced. Hoo
 
 - **pre-commit**: (when `auto_sync: true`) Auto-commits changes
 - **pre-push**: Checks for uncommitted changes, blocks if found
-- **post-merge**: (when `auto_sync: true`) Pulls latest from issues branch
+- **post-merge**: (when `auto_sync: true`) Pulls latest from issues branch (internal storage; no manual checkout needed)
 
 Hooks can be installed locally (`.git/hooks/`) or shared (`.dingles-hooks/` with `core.hooksPath`).
 

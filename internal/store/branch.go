@@ -130,7 +130,7 @@ func (s *BranchStore) Sync() error {
 	debug("Syncing with issues branch: %s", s.issuesBranch)
 
 	if err := s.git.Pull(s.issuesBranch); err != nil {
-		return fmt.Errorf("failed to pull from issues branch: %w", err)
+		return fmt.Errorf("failed to pull from issues branch (internal storage; do not check it out manually): %w", err)
 	}
 
 	return nil
@@ -649,7 +649,7 @@ func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, in
 	cmd.Stdout = nil
 	cmd.Stderr = nil
 	if err := cmd.Run(); err != nil {
-		return 0, 0, fmt.Errorf("failed to checkout source branch files: %w", err)
+		return 0, 0, fmt.Errorf("failed to read issue files from source branch: %w", err)
 	}
 
 	srcIssuesPath := filepath.Join(s.git.RepoPath(), ".dingles", "issues")

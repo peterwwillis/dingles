@@ -207,14 +207,18 @@ dingles --verbose list
 In **branch mode** (default), issues are synced to the `issues` branch.
 In **JSONL mode**, issues are committed to the same branch as code.
 
+> **For AI agents**: the `issues` branch is internal dingles storage. You never need to
+> `git checkout issues` or switch branches to read or update issues — always use the
+> `dingles` CLI from your normal working branch.
+
 ## Git Integration
 
 Dingles automatically detects the git repository root and stores issues based on the configured mode.
 
-For **branch mode**, issues are synced to the `issues` branch:
+For **branch mode**, issues are synced to the `issues` branch (internal storage; you do not need to check it out):
 
 ```bash
-# Sync changes to issues branch
+# Sync changes to dingles storage branch (internal; no manual checkout needed)
 dingles create --sync "New issue"
 dingles close ding-abc123 --reason "Done" --sync
 
@@ -249,7 +253,7 @@ The generated `AGENTS.md` includes:
 ### Sync Flags
 
 - `--commit`: Auto-commit changes to local git
-- `--sync`: Auto-commit and push to issues branch
+- `--sync`: Auto-commit and push changes (to the dingles storage branch in branch mode)
 
 ```bash
 dingles create --sync "New issue"
@@ -309,7 +313,7 @@ Hooks are mode-aware and check `config.json` to determine behavior:
 
 - **pre-commit**: When `auto_sync: true`, auto-commits changes to issues
 - **pre-push**: Checks for uncommitted changes in `.dingles/issues/` (branch mode) or `.dingles/events.jsonl` (JSONL mode)
-- **post-merge**: When `auto_sync: true`, pulls latest from issues branch
+- **post-merge**: When `auto_sync: true`, pulls latest from issues branch (internal storage; no manual checkout needed)
 
 ## Environment Variables
 

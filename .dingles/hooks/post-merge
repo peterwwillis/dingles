@@ -1,6 +1,9 @@
 #!/bin/bash
 # post-merge hook for dingles
 # Pulls latest issues when auto_sync is enabled
+# NOTE: this only syncs .dingles/issues/ from the internal storage branch.
+# It never switches the working branch, so agents should keep working on their
+# current branch and never check out the issues branch manually.
 
 set -e
 

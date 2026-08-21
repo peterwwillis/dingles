@@ -553,8 +553,8 @@ Options:
   --dry-run       Show what would be merged without making changes
 
 Example:
-  dingles merge issues/feature-x
-  dingles merge issues/feature-x --dry-run
+  dingles merge feature-x
+  dingles merge feature-x --dry-run
 `)
 	case "hooks":
 		fmt.Print(`Usage: dingles hooks [options]
@@ -922,7 +922,7 @@ func cmdInit() error {
 
 	if mode == types.ModeBranch {
 		if err := setupIssuesBranch(wd, "issues"); err != nil {
-			warn("Failed to setup issues branch: %v", err)
+			warn("Failed to setup issues branch (dingles will still work, changes stay local): %v", err)
 		}
 	}
 
@@ -995,7 +995,7 @@ func setupIssuesBranch(repoPath, branchName string) error {
 	}
 
 	if gitClient.BranchExists(branchName) {
-		verbose("Issues branch '%s' already exists", branchName)
+		verbose("Issues branch '%s' already exists (internal storage only, no need to check it out)", branchName)
 		return nil
 	}
 
@@ -1004,7 +1004,7 @@ func setupIssuesBranch(repoPath, branchName string) error {
 		return fmt.Errorf("failed to get current branch: %w", err)
 	}
 
-	verbose("Creating issues branch '%s'", branchName)
+	verbose("Creating issues branch '%s' (internal storage only)", branchName)
 	if err := gitClient.CreateBranch(branchName); err != nil {
 		return fmt.Errorf("failed to create branch: %w", err)
 	}
@@ -1013,7 +1013,7 @@ func setupIssuesBranch(repoPath, branchName string) error {
 		return fmt.Errorf("failed to checkout back to '%s': %w", currentBranch, err)
 	}
 
-	info("Created issues branch '%s'", branchName)
+	info("Created issues branch '%s' (internal storage; keep working on your current branch)", branchName)
 	return nil
 }
 
@@ -1071,7 +1071,9 @@ func getDingablesReadme() string {
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
 		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
-		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n"
+		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n" +
+		"- **Never check out or switch to any dingles-related branch (e.g. an \"issues\" branch).**\n" +
+		"  Issues are managed only through the `dingles` CLI from your normal working branch.\n"
 }
 
 func getDefaultHook(name string) (string, error) {
@@ -1121,7 +1123,8 @@ else
     fi
 fi
 
-exit 0`,
+exit 0
+`,
 		"pre-push": `#!/bin/bash
 # pre-push hook for dingles
 # Checks for uncommitted dingles changes before push
@@ -1155,20 +1158,20 @@ else
     fi
 fi
 
-	if [ -n "$UNCOMMITTED" ]; then
+if [ -n "$UNCOMMITTED" ]; then
     echo "error: dingles changes are uncommitted. Commit them before pushing."
-    if [ "$MODE" = "branch" ]; then
-        echo "Run: git add $ISSUES_DIR && git commit -m 'Update issues'"
-    else
-        echo "Run: git add $EVENTS_FILE && git commit -m 'Update issues'"
-    fi
+    echo "Run: git add $ISSUES_DIR && git commit -m 'Update issues'"
     exit 1
 fi
 
-exit 0`,
+exit 0
+`,
 		"post-merge": `#!/bin/bash
 # post-merge hook for dingles
 # Pulls latest issues when auto_sync is enabled
+# NOTE: this only syncs .dingles/issues/ from the internal storage branch.
+# It never switches the working branch, so agents should keep working on their
+# current branch and never check out the issues branch manually.
 
 set -e
 
@@ -1200,7 +1203,8 @@ if [ "$MODE" = "branch" ]; then
     fi
 fi
 
-exit 0`,
+exit 0
+`,
 	}
 	h, ok := hooks[name]
 	if !ok {
@@ -1265,7 +1269,7 @@ func cmdCreate() error {
 	flagCreate.StringVar(&flagTags, "tags", "", "Comma-separated tags")
 	flagCreate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagCreate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
-	flagCreate.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
+	flagCreate.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	flagCreate.Usage = func() {
 		fmt.Println("Usage: dingles create [options] <title>")
@@ -1278,7 +1282,7 @@ func cmdCreate() error {
 		fmt.Println("  --depends-on string    Comma-separated dependency IDs")
 		fmt.Println("  --tags string         Comma-separated tags")
 		fmt.Println("  --commit              Auto-commit changes")
-		fmt.Println("  --sync                Commit and push changes to issues branch")
+		fmt.Println("  --sync                Commit and push changes")
 		fmt.Println("  --edit                Open editor to edit full issue")
 	}
 
@@ -1354,7 +1358,7 @@ func cmdCreate() error {
 		if err := syncChanges(wd, branch); err != nil {
 			warn("Sync failed: %v", err)
 		} else {
-			info("Synced to issues branch")
+			info("Changes synced")
 		}
 	} else {
 		wd, _ := os.Getwd()
@@ -1438,7 +1442,7 @@ func cmdUpdate() error {
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 	flagUpdate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
-	flagUpdate.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
+	flagUpdate.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	flagUpdate.Usage = func() {
 		fmt.Println("Usage: dingles update [options] <issue-id>")
@@ -1455,7 +1459,7 @@ func cmdUpdate() error {
 		fmt.Println("  --comment-file string   Read comment from file")
 		fmt.Println("  --author string         Comment author (defaults to $USER)")
 		fmt.Println("  --commit                Auto-commit changes")
-		fmt.Println("  --sync                  Commit and push changes to issues branch")
+		fmt.Println("  --sync                  Commit and push changes")
 		fmt.Println("  --force                 Force operation (override conflicts)")
 		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
@@ -1554,7 +1558,7 @@ func cmdUpdate() error {
 			if err := syncChanges(wd, branch); err != nil {
 				warn("Sync failed: %v", err)
 			} else {
-				info("Synced to issues branch")
+				info("Changes synced")
 			}
 		}
 		return nil
@@ -1576,7 +1580,7 @@ func cmdUpdate() error {
 		if err := syncChanges(wd, branch); err != nil {
 			warn("Sync failed: %v", err)
 		} else {
-			info("Synced to issues branch")
+			info("Changes synced")
 		}
 	} else {
 		wd, _ := os.Getwd()
@@ -1593,14 +1597,14 @@ func cmdClose() error {
 	reason := flagClose.String("reason", "", "Reason for closing")
 	flagClose.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagClose.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
-	flagClose.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
+	flagClose.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	flagClose.Usage = func() {
 		fmt.Println("Usage: dingles close [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --reason string   Reason for closing")
 		fmt.Println("  --commit          Auto-commit changes")
-		fmt.Println("  --sync            Commit and push changes to issues branch")
+		fmt.Println("  --sync            Commit and push changes")
 		fmt.Println("  --force           Force operation (override conflicts)")
 	}
 	scanFlags(os.Args[2:])
@@ -1633,7 +1637,7 @@ func cmdClose() error {
 		if err := syncChanges(wd, branch); err != nil {
 			warn("Sync failed: %v", err)
 		} else {
-			info("Synced to issues branch")
+			info("Changes synced")
 		}
 	} else {
 		wd, _ := os.Getwd()
@@ -1650,14 +1654,14 @@ func cmdClaim() error {
 	flagClaim.StringVar(&flagAssignee, "assignee", "", "Assignee (default: current user)")
 	flagClaim.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagClaim.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
-	flagClaim.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
+	flagClaim.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	flagClaim.Usage = func() {
 		fmt.Println("Usage: dingles claim [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --assignee string   Assignee (default: current user)")
 		fmt.Println("  --commit            Auto-commit changes")
-		fmt.Println("  --sync              Commit and push changes to issues branch")
+		fmt.Println("  --sync              Commit and push changes")
 		fmt.Println("  --force             Force operation (override conflicts)")
 	}
 	scanFlags(os.Args[2:])
@@ -1698,7 +1702,7 @@ func cmdClaim() error {
 		if err := syncChanges(wd, branch); err != nil {
 			warn("Sync failed: %v", err)
 		} else {
-			info("Synced to issues branch")
+			info("Changes synced")
 		}
 	} else {
 		wd, _ := os.Getwd()
@@ -1773,7 +1777,7 @@ func cmdDep() error {
 func cmdDepAdd() error {
 	flagDepAdd := flag.NewFlagSet("dep add", flag.ExitOnError)
 	flagDepAdd.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagDepAdd.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
+	flagDepAdd.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	scanFlags(os.Args[3:])
 	flagDepAdd.Parse(os.Args[3:])
@@ -1805,7 +1809,7 @@ func cmdDepAdd() error {
 		if err := syncChanges(wd, branch); err != nil {
 			warn("Sync failed: %v", err)
 		} else {
-			info("Synced to issues branch")
+			info("Changes synced")
 		}
 	} else {
 		wd, _ := os.Getwd()
@@ -1820,7 +1824,7 @@ func cmdDepAdd() error {
 func cmdDepRemove() error {
 	flagDepRemove := flag.NewFlagSet("dep remove", flag.ExitOnError)
 	flagDepRemove.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagDepRemove.BoolVar(&flagSync, "sync", false, "Commit and push changes to issues branch")
+	flagDepRemove.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	scanFlags(os.Args[3:])
 	flagDepRemove.Parse(os.Args[3:])
@@ -1852,7 +1856,7 @@ func cmdDepRemove() error {
 		if err := syncChanges(wd, branch); err != nil {
 			warn("Sync failed: %v", err)
 		} else {
-			info("Synced to issues branch")
+			info("Changes synced")
 		}
 	} else {
 		wd, _ := os.Getwd()
