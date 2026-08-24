@@ -327,14 +327,18 @@ func TestCLI_AddComment_ClosedIssue(t *testing.T) {
 	created, _ := cli.Create("Closed for comments", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 	cli.Close(created.ID, "done", false, false)
 
-	_, err := cli.AddComment(created.ID, "alice", "Should fail", false, false)
-	if err == nil {
-		t.Error("expected error adding comment to closed issue without force")
-	}
-
-	_, err = cli.AddComment(created.ID, "alice", "Should succeed", false, true)
+	issue, err := cli.AddComment(created.ID, "alice", "Lessons learned after close", false, false)
 	if err != nil {
-		t.Errorf("expected force to succeed: %v", err)
+		t.Fatalf("expected comment on closed issue to succeed: %v", err)
+	}
+	if issue.Status != types.StatusClosed {
+		t.Errorf("status should remain closed, got %q", issue.Status)
+	}
+	if len(issue.Comments) != 1 {
+		t.Fatalf("expected 1 comment, got %d", len(issue.Comments))
+	}
+	if issue.Comments[0].Body != "Lessons learned after close" {
+		t.Errorf("body: got %q", issue.Comments[0].Body)
 	}
 }
 

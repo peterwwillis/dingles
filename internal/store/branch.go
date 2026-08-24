@@ -546,14 +546,8 @@ func (s *BranchStore) AddComment(id, author, body string, force bool) (*types.Is
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot add comment to closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
+	// Comments are append-only context and are allowed on closed issues so
+	// post-close lessons can be recorded without reopening the issue.
 
 	cmt := types.Comment{
 		ID:        types.GenerateCommentID(id, body),

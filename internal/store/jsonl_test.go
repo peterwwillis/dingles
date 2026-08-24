@@ -410,17 +410,17 @@ func TestStore(t *testing.T) {
 		issue, _ := s.CreateIssue("Closed Comment", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		s.CloseIssue(issue.ID, "Done", false)
 
-		_, err := s.AddComment(issue.ID, "alice", "Should fail", false)
-		if err == nil {
-			t.Fatal("expected error when adding comment to closed issue without force")
-		}
-
-		updated, err := s.AddComment(issue.ID, "alice", "Should succeed", true)
+		updated, err := s.AddComment(issue.ID, "alice", "Lessons learned after close", false)
 		if err != nil {
-			t.Fatalf("expected force add to succeed: %v", err)
+			t.Fatalf("expected comment on closed issue to succeed: %v", err)
+		}
+		if updated.Status != types.StatusClosed {
+			t.Errorf("status should remain closed, got %q", updated.Status)
 		}
 		if len(updated.Comments) != 1 {
 			t.Errorf("expected 1 comment, got %d", len(updated.Comments))
+		} else if updated.Comments[0].Body != "Lessons learned after close" {
+			t.Errorf("comment body: got %q", updated.Comments[0].Body)
 		}
 	})
 

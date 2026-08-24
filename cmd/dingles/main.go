@@ -1069,6 +1069,7 @@ func getDingablesReadme() string {
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
+		"- Closed issues still accept comments: use `dingles update --comment \"lesson\" <id>` to record post-close context without reopening.\n" +
 		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
 		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n" +
@@ -1455,7 +1456,7 @@ func cmdUpdate() error {
 		fmt.Println("  --type string           New issue type (task, bug, epic)")
 		fmt.Println("  --parent string         New parent issue ID")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
-		fmt.Println("  --comment string        Add a comment to the issue")
+		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
 		fmt.Println("  --comment-file string   Read comment from file")
 		fmt.Println("  --author string         Comment author (defaults to $USER)")
 		fmt.Println("  --commit                Auto-commit changes")
@@ -1464,6 +1465,13 @@ func cmdUpdate() error {
 		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
 	scanFlags(os.Args[2:])
+	// scanFlags defaults flagPriority to 1 and flagType to "task" (create's
+	// defaults). Update must treat both as unchanged unless passed explicitly,
+	// otherwise every update silently rewrites priority/type (and blocks
+	// comment-only updates on closed issues). flagUpdate.Parse below still
+	// picks up explicit --priority / --type.
+	flagPriority = -1
+	flagType = ""
 	flagUpdate.Parse(os.Args[2:])
 
 	if flagUpdate.NArg() < 1 {
