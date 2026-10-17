@@ -1,0 +1,16 @@
+{
+  "id": "ding-58e4aa68",
+  "title": "Remove --status from update command end-to-end",
+  "description": "Per design decision: reopen owns the closed-\u003eopen transition, claim owns open-\u003ein_progress, close owns -\u003eclosed. Drop --status flag from cmdUpdate, status param from CLI.Update and Store.UpdateIssue (both impls); remove store-level isReopen special case (superseded by ReopenIssue). Update help text. Migrate cli_test.go:169 reopen test to the new command. update --status must now be an unknown-flag fatal error pointing at close/claim/reopen.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "parent": "ding-d1ac9e27",
+  "depends_on": [
+    "ding-320c9f6c"
+  ],
+  "created_at": "2026-10-17T23:59:54.906379854Z",
+  "updated_at": "2026-10-17T23:59:54.906379854Z",
+  "version": 1,
+  "hash": "1c0ecdecb83058685d1dc4285d05b4af153e096e3202b85a93b63b11de6780bc"
+}

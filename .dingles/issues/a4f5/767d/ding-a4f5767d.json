@@ -1,0 +1,18 @@
+{
+  "id": "ding-a4f5767d",
+  "title": "Regression tests: flag order, fatality, atomicity",
+  "description": "E2E matrix: (a) ID-first vs flags-first give identical results for every flag; (b) unknown flag -\u003e exit!=0, no state change, error lists valid options; (c) extra positional args -\u003e fatal; (d) update with invalid flag + comment applies NOTHING (the original agent bug); (e) reopen e2e: close then reopen, closed_at cleared; (f) update --status is now a fatal unknown flag. Unit tests for ReopenIssue in both stores.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "parent": "ding-d1ac9e27",
+  "depends_on": [
+    "ding-30953da0",
+    "ding-58e4aa68",
+    "ding-cf032c8a"
+  ],
+  "created_at": "2026-10-17T23:59:54.926492642Z",
+  "updated_at": "2026-10-17T23:59:54.926492642Z",
+  "version": 1,
+  "hash": "7b0509547712a4d69d2cf8ecb0474b20a803daa28491f51238871e3c47d8296f"
+}

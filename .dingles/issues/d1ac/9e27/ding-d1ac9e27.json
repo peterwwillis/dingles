@@ -1,0 +1,12 @@
+{
+  "id": "ding-d1ac9e27",
+  "title": "CLI parsing safety and status lifecycle overhaul",
+  "description": "Agent-driven bug report: update --status silently dropped when issue ID precedes flags (dual parser: scanFlags backdoor vs flag.FlagSet stopping at positional). Decisions: kill dual parser; invalid args/options are fatal with helpful errors; no partial application ever; add 'dingles reopen'; remove update --status; accept nothing silently. Design grounded in history: update --status was the general field editor from v0 but is only load-bearing for reopen; close owns the closed transition (sets closed_at/closed_reason).",
+  "type": "epic",
+  "priority": 0,
+  "status": "open",
+  "created_at": "2026-10-17T23:59:54.87730735Z",
+  "updated_at": "2026-10-17T23:59:54.87730735Z",
+  "version": 1,
+  "hash": "8250728248c28df8d5e88f327e41e147ca0361bb5ff2c70d6d61899ac7ef18e5"
+}

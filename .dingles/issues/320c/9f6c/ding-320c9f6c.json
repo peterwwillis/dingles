@@ -1,0 +1,13 @@
+{
+  "id": "ding-320c9f6c",
+  "title": "Add 'dingles reopen \u003cid\u003e' command",
+  "description": "Add ReopenIssue to Store interface + branch.go and jsonl.go implementations, reusing UpdateIssue's existing reopen semantics (guarded: only closed-\u003eopen; clears ClosedAt/ClosedReason; bumps version/hash). Add cli.Reopen, cmdReopen with flags --commit/--sync/--force, dispatch entry, usage/help text, AGENTS.md template mention.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "parent": "ding-d1ac9e27",
+  "created_at": "2026-10-17T23:59:54.896915258Z",
+  "updated_at": "2026-10-17T23:59:54.896915258Z",
+  "version": 1,
+  "hash": "421c7d557bd4f161fc973fb78ce30cd74e856da6144c5c02d453f05ab2472961"
+}

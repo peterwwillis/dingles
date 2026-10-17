@@ -1,0 +1,16 @@
+{
+  "id": "ding-cf032c8a",
+  "title": "Atomic validate-then-mutate in CLI.Update (no partial application)",
+  "description": "Today CLI.Update applies store.UpdateIssue then AddComment; a failure in the second leaves the first applied. Refactor: fetch issue once, run ALL guards (existence, closed-issue rules for fields and comment, dependency checks) before any write, then perform mutations. Any command failure must result in zero changes to .dingles state.",
+  "type": "bug",
+  "priority": 0,
+  "status": "open",
+  "parent": "ding-d1ac9e27",
+  "depends_on": [
+    "ding-58e4aa68"
+  ],
+  "created_at": "2026-10-17T23:59:54.916875589Z",
+  "updated_at": "2026-10-17T23:59:54.916875589Z",
+  "version": 1,
+  "hash": "52f5da0a8a646311fed6a3fe5c5bddc11c418a80c56bc8bc518b56a061980fd5"
+}
