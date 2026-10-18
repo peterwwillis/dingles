@@ -94,24 +94,24 @@ else
 fi
 
 # ----------------------------------------------------------------- changelog
-log "Folding release notes into CHANGELOG.md"
-./scripts/generate-changelog.sh >/dev/null 2>&1 || die "changelog generation failed"
-[ -f dist/CHANGELOG.md ] || die "dist/CHANGELOG.md not generated"
-
-if [ ! -f CHANGELOG.md ]; then
-    printf '# Changelog\n\n' > CHANGELOG.md
-    log "Created CHANGELOG.md"
-fi
-
-if grep -q "^## $VERSION\$" CHANGELOG.md; then
-    die "$VERSION already has a section in CHANGELOG.md"
-fi
-
-# Insert the generated section after the '# Changelog' header, keeping any
-# hand-maintained '## Unreleased' bullets as the leading Highlights block.
 if [ "$DRY_RUN" = "1" ]; then
     log "[dry-run] would fold dist/CHANGELOG.md ($VERSION) into CHANGELOG.md"
 else
+    log "Folding release notes into CHANGELOG.md"
+    ./scripts/generate-changelog.sh >/dev/null 2>&1 || die "changelog generation failed"
+    [ -f dist/CHANGELOG.md ] || die "dist/CHANGELOG.md not generated"
+
+    if [ ! -f CHANGELOG.md ]; then
+        printf '# Changelog\n\n' > CHANGELOG.md
+        log "Created CHANGELOG.md"
+    fi
+
+    if grep -q "^## $VERSION\$" CHANGELOG.md; then
+        die "$VERSION already has a section in CHANGELOG.md"
+    fi
+
+    # Insert the generated section after the '# Changelog' header, keeping any
+    # hand-maintained '## Unreleased' bullets as the leading Highlights block.
     python3 - "$VERSION" <<'PYEOF'
 import re, sys
 
