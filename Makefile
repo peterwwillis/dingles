@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-integration test-e2e test-cover lint clean install fmt docker-build
+.PHONY: build test test-unit test-integration test-e2e test-cover lint clean install fmt docker-build release
 
 BINARY_NAME=dingles
 VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "dev")
@@ -26,6 +26,9 @@ test-cover:
 
 docker-build:
 	docker build --build-arg VERSION=$(VERSION) -t $(BINARY_NAME) .
+
+release:
+	scripts/release.sh
 
 lint:
 	go vet ./...
@@ -58,6 +61,7 @@ help:
 	@echo "  test-e2e         - Run E2E tests in Docker"
 	@echo "  test-cover       - Run all tests with coverage report in Docker"
 	@echo "  docker-build     - Build Docker image (also runs all tests)"
+	@echo "  release          - Local release runner (scripts/release.sh --help)"
 	@echo "  lint             - Run linters"
 	@echo "  fmt              - Format code"
 	@echo "  clean            - Clean build artifacts"

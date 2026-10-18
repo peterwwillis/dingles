@@ -1,0 +1,25 @@
+{
+  "id": "ding-60ef9159",
+  "title": "Add local release process, changelog discipline, and bump to v2.0.0",
+  "type": "task",
+  "priority": 1,
+  "status": "in_progress",
+  "assignee": "peterw",
+  "tags": [
+    "release",
+    "changelog",
+    "ci"
+  ],
+  "comments": [
+    {
+      "id": "cmt-fa535074",
+      "author": "peterw",
+      "body": "Implementing: scripts/release.sh local release runner, CHANGELOG.md + AGENTS.md changelog discipline, v2.0.0 build.",
+      "created_at": "2026-10-18T00:57:36.28788508Z"
+    }
+  ],
+  "created_at": "2026-10-18T00:57:35.290632073Z",
+  "updated_at": "2026-10-18T00:57:36.287891873Z",
+  "version": 2,
+  "hash": "e58f02cc26e2b56c74a8ae48ca4777e8c1cf5c77493b29b4d39da2d2cc3f4edf"
+}

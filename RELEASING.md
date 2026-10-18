@@ -2,6 +2,29 @@
 
 This document describes how to create a new release of dingles.
 
+## Local Release (laptop)
+
+The full release pipeline can run locally without touching WoodpeckerCI:
+
+```bash
+scripts/release.sh --version v2.0.0            # test, changelog, build, tag
+scripts/release.sh --version v2.0.0 --push     # ...and push main + tag
+scripts/release.sh --version v2.0.0 --push --release   # ...and publish the
+                                               # Codeberg release via API
+```
+
+What it does, in order:
+
+1. **Pre-checks**: clean tree, on `main`, in sync with `origin/main`, target tag does not exist
+2. **Tests**: runs `make build` (lint + unit + integration + e2e, via Docker) — skip with `--skip-tests` only for re-runs after a green suite
+3. **Version**: `--version` override, or derived from conventional commits since the last tag via `scripts/generate-changelog.sh` (feat → minor, fix → patch, `!`/BREAKING → major; a "none" bump is an error — pass `--version`)
+4. **Changelog**: folds the generated section into the root `CHANGELOG.md` (hand-kept `## Unreleased` bullets ride along as *Highlights*), and refreshes `dist/CHANGELOG.md` + `dist/VERSION`
+5. **Build**: cross-compiles the same six-platform matrix as CI into `dist/` with tar/zip archives, and refreshes the local `./dingles` binary
+6. **Tag**: commits the changelog and creates the annotated tag
+7. **Publish** (optional): `--push` pushes `main` + the tag; `--release` creates the Codeberg release and uploads artifacts through the API using `CODEBERG_TOKEN` (export it first); `--docker` builds and pushes the multi-arch image
+
+Preview everything without side effects using `--dry-run`. The Woodpecker pipeline remains available as a fallback — but note that pushing a tag alone triggers only its build steps; artifact publishing (`docker-build`, `release`) steps are gated on the `manual` event, so prefer the local `--push --release` path or trigger `release-create` manually after pushing.
+
 ## Prerequisites
 
 1. WoodpeckerCI must be enabled for this repository

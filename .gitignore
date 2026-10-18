@@ -6,3 +6,8 @@ coverage.html
 .vscode/
 .idea/
 .DS_Store
+
+# Release artifacts (the tracked dist/CHANGELOG.md and dist/VERSION stay)
+dist/*
+!dist/CHANGELOG.md
+!dist/VERSION

@@ -47,3 +47,15 @@ flag). Set priority with `dingles update --priority`, reassign with
 
 <!-- END DINGLES INTEGRATION -->
 
+## Changelog
+
+`CHANGELOG.md` is the version history and the single source of truth for what
+changed in each release. When a change lands that a CLI user can observe, add
+a bullet to its `## Unreleased` section in the same commit — phrase the bullet
+for a user of the `dingles` command, not for a reader of the diff.
+
+Write commit subjects as conventional commits (`feat:`, `fix:`, `docs:`,
+`chore:`, with `!` for breaking changes): `scripts/release.sh` derives the
+version bump and release notes from them. To cut a release locally, run
+`scripts/release.sh --help` (full docs in `RELEASING.md`).
+
