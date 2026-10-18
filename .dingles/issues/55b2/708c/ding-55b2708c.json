@@ -1,0 +1,12 @@
+{
+  "id": "ding-55b2708c",
+  "title": "Add 'dingles edit \u003cid\u003e' as a first-class command (or remove the --edit ambiguity)",
+  "description": "Bug B5 from the 2026-10-18 field report. 'dingles edit --help' returns [ERROR] unknown command: edit, yet 'dingles update --help' advertises --edit (Open editor to edit full issue). The capability exists only as an update flag; the asymmetry between help text and command surface cost a discovery round-trip. Options: (a) add 'dingles edit \u003cid\u003e' as an alias of 'update \u003cid\u003e --edit' (preferred; the parser overhaul makes this a thin wrapper), or (b) remove the ambiguity from help text. Note --edit is also the only way to re-prioritize after create if update --priority were ever unavailable, so keep it discoverable.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "created_at": "2026-10-18T00:14:56.468047345Z",
+  "updated_at": "2026-10-18T00:14:56.468047345Z",
+  "version": 1,
+  "hash": "f8649238fcdeba6535289b4055f3385b8df341c7d54b10fce13e74b28105cdc4"
+}

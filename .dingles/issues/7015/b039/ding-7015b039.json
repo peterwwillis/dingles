@@ -1,0 +1,12 @@
+{
+  "id": "ding-7015b039",
+  "title": "EDITOR with arguments fails: --edit exec's $EDITOR without shell splitting",
+  "description": "Bug B4 from the 2026-10-18 field report (docs/history/DINGLES-BUGS-2026-10-18.md in the VPS repo). update --edit treats the entire $EDITOR string as a single executable path, so any editor needing arguments fails: EDITOR=\"sed -i 's/^priority: 1$/priority: 3/'\" dingles update \u003cid\u003e --edit -\u003e [ERROR] editor exited with error: fork/exec sed -i 's/^priority: 1$/priority: 3/': no such file or directory. Only a bare executable path works; workaround is a wrapper script on disk. Expected: split $EDITOR per POSIX convention (first word = program, rest = argv), falling back to the whole string as a single path when no split executable exists; or at minimum error with a message explaining the single-path restriction next to the --edit help line. Regression test: EDITOR with arguments either works or fails with a hint.",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-10-18T00:14:56.457507637Z",
+  "updated_at": "2026-10-18T00:14:56.457507637Z",
+  "version": 1,
+  "hash": "0c0f3d146344c7305dd83d50fdff9d0261d3fdbcbcf30490fca9ce598b038d43"
+}
