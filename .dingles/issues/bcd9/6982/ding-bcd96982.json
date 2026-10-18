@@ -4,14 +4,16 @@
   "description": "Add AddComment method signature to Store interface in store.go. Write tests for AddComment in both JSONL and Branch stores.",
   "type": "task",
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "tags": [
     "comments",
     "store",
     "interface"
   ],
   "created_at": "2026-05-23T17:49:33.139404171Z",
-  "updated_at": "2026-05-23T17:49:33.139404171Z",
-  "version": 1,
-  "hash": "edf7367fa168334d7be863b15165bb3ce11135a92496375b8d031a23fe0624a5"
+  "updated_at": "2026-10-18T00:22:11.83930847Z",
+  "closed_at": "2026-10-18T00:22:11.83930847Z",
+  "closed_reason": "Already implemented: AddComment is on the Store interface (internal/store/store.go), with tests in both JSONL and Branch stores, CLI.AddComment (internal/commands/cli.go) with CLI tests, and Show renders comments. Verified end-to-end on 2026-10-18.",
+  "version": 2,
+  "hash": "83219cc559715243a45fdcce1237b9f6d1f66d5be5f2a235f8e346037852ee2e"
 }
