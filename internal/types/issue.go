@@ -44,6 +44,15 @@ const (
 	TypeEpic IssueType = "epic"
 )
 
+func (t IssueType) IsValid() bool {
+	switch t {
+	case TypeTask, TypeBug, TypeEpic:
+		return true
+	default:
+		return false
+	}
+}
+
 type Issue struct {
 	ID           string     `json:"id"`
 	Title        string     `json:"title"`

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -797,84 +798,73 @@ func (a *gitOpsAdapter) RepoPath() string {
 	return a.git.RepoPath()
 }
 
-func scanFlags(args []string) {
-	flagAutoCommit = false
-	flagSync = false
-	flagForce = false
-	flagEdit = false
-	flagTitle = ""
-	flagDescription = ""
-	flagType = "task"
-	flagPriority = 1
-	flagAssignee = ""
-	flagParent = ""
-	flagDependsOn = ""
-	flagTags = ""
-	flagComment = ""
-	flagCommentFile = ""
-	flagAuthor = ""
+// flagNeedsValue reports whether flag f must be followed by a value when not
+// given as --flag=value. Boolean flags never consume the next argument; all
+// other kinds do (mirroring the flag package's own parsing rule).
+func flagNeedsValue(f *flag.Flag) bool {
+	t := reflect.TypeOf(f.Value)
+	if t != nil && t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	return t == nil || t.Kind() != reflect.Bool
+}
 
-	for i, arg := range args {
-		if arg == "--commit" || arg == "-c" {
-			flagAutoCommit = true
-		} else if arg == "--sync" || arg == "-s" {
-			flagSync = true
-		} else if arg == "--force" || arg == "-f" {
-			flagForce = true
-		} else if arg == "--edit" || arg == "-e" {
-			flagEdit = true
-		} else if arg == "--all" || arg == "-a" {
-			// handled by individual commands
-		} else if arg == "--title" && i+1 < len(args) {
-			flagTitle = args[i+1]
-		} else if strings.HasPrefix(arg, "--title=") {
-			flagTitle = strings.TrimPrefix(arg, "--title=")
-		} else if arg == "--description" && i+1 < len(args) {
-			flagDescription = args[i+1]
-		} else if strings.HasPrefix(arg, "--description=") {
-			flagDescription = strings.TrimPrefix(arg, "--description=")
-		} else if arg == "--type" && i+1 < len(args) {
-			flagType = args[i+1]
-		} else if strings.HasPrefix(arg, "--type=") {
-			flagType = strings.TrimPrefix(arg, "--type=")
-		} else if arg == "--priority" && i+1 < len(args) {
-			if p, err := strconv.Atoi(args[i+1]); err == nil {
-				flagPriority = p
-			}
-		} else if strings.HasPrefix(arg, "--priority=") {
-			if p, err := strconv.Atoi(strings.TrimPrefix(arg, "--priority=")); err == nil {
-				flagPriority = p
-			}
-		} else if arg == "--assignee" && i+1 < len(args) {
-			flagAssignee = args[i+1]
-		} else if strings.HasPrefix(arg, "--assignee=") {
-			flagAssignee = strings.TrimPrefix(arg, "--assignee=")
-		} else if arg == "--parent" && i+1 < len(args) {
-			flagParent = args[i+1]
-		} else if strings.HasPrefix(arg, "--parent=") {
-			flagParent = strings.TrimPrefix(arg, "--parent=")
-		} else if arg == "--depends-on" && i+1 < len(args) {
-			flagDependsOn = args[i+1]
-		} else if strings.HasPrefix(arg, "--depends-on=") {
-			flagDependsOn = strings.TrimPrefix(arg, "--depends-on=")
-		} else if arg == "--tags" && i+1 < len(args) {
-			flagTags = args[i+1]
-		} else if strings.HasPrefix(arg, "--tags=") {
-			flagTags = strings.TrimPrefix(arg, "--tags=")
-		} else if arg == "--comment" && i+1 < len(args) {
-			flagComment = args[i+1]
-		} else if strings.HasPrefix(arg, "--comment=") {
-			flagComment = strings.TrimPrefix(arg, "--comment=")
-		} else if arg == "--comment-file" && i+1 < len(args) {
-			flagCommentFile = args[i+1]
-		} else if strings.HasPrefix(arg, "--comment-file=") {
-			flagCommentFile = strings.TrimPrefix(arg, "--comment-file=")
-		} else if arg == "--author" && i+1 < len(args) {
-			flagAuthor = args[i+1]
-		} else if strings.HasPrefix(arg, "--author=") {
-			flagAuthor = strings.TrimPrefix(arg, "--author=")
+// splitPositionals separates args into positional arguments and flag
+// arguments, preserving order within each group. It consults fs's registered
+// flags so that a flag's value is never mistaken for a positional argument
+// (mirroring the flag package's own rule: a non-bool flag consumes the next
+// argument when not given as --flag=value). Unknown flags are passed through
+// so fs.Parse reports them.
+func splitPositionals(fs *flag.FlagSet, args []string) (pos []string, rest []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			// Everything after "--" is positional per flag semantics; hand it
+			// to Parse untouched so it lands in fs.Args().
+			rest = append(rest, args[i:]...)
+			return pos, rest
+		}
+		if a == "-" || !strings.HasPrefix(a, "-") {
+			pos = append(pos, a)
+			continue
+		}
+		rest = append(rest, a)
+		if strings.Contains(a, "=") {
+			continue
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		if f := fs.Lookup(name); f != nil && flagNeedsValue(f) && i+1 < len(args) {
+			i++
+			rest = append(rest, args[i])
 		}
 	}
+	return pos, rest
+}
+
+// parseCommandArgs parses subcommand arguments so that flag order does not
+// matter: positional arguments are extracted first (wherever they appear),
+// flags are parsed with fs, and the positionals are re-appended so fs.Args()
+// returns them in their original relative order. Parse failures are fatal
+// (ExitOnError) and print the command's usage, which lists the valid options.
+func parseCommandArgs(fs *flag.FlagSet, args []string) {
+	pos, rest := splitPositionals(fs, args)
+	fs.Parse(append(rest, pos...))
+}
+
+// requirePositionals enforces an exact positional-argument count after flag
+// parsing, failing with an error that explains what the command expects and
+// how to see its valid options.
+func requirePositionals(fs *flag.FlagSet, want int, expected string) error {
+	got := fs.NArg()
+	if got == want {
+		return nil
+	}
+	if got < want {
+		fs.Usage()
+		return fmt.Errorf("missing required argument: expected %s", expected)
+	}
+	return fmt.Errorf("unexpected argument(s): %s\nRun 'dingles %s --help' for valid options",
+		strings.Join(fs.Args()[want:], " "), fs.Name())
 }
 
 func cmdInit() error {
@@ -887,7 +877,11 @@ func cmdInit() error {
 		fmt.Println("  --agents   Create or update AGENTS.md with dingles instructions")
 		fmt.Println("  --mode     Storage mode: jsonl or branch (default: branch)")
 	}
-	flagInit.Parse(os.Args[2:])
+	parseCommandArgs(flagInit, os.Args[2:])
+
+	if err := requirePositionals(flagInit, 0, "no arguments"); err != nil {
+		return err
+	}
 
 	wd, err := os.Getwd()
 	if err != nil {
@@ -1287,9 +1281,11 @@ func cmdCreate() error {
 		fmt.Println("  --edit                Open editor to edit full issue")
 	}
 
-	scanFlags(os.Args[2:])
-	flagCreate.Parse(os.Args[2:])
+	parseCommandArgs(flagCreate, os.Args[2:])
 
+	if flagCreate.NArg() > 1 {
+		return requirePositionals(flagCreate, 1, "exactly one title")
+	}
 	title := flagCreate.Arg(0)
 	if title == "" && !flagEdit {
 		flagCreate.Usage()
@@ -1387,7 +1383,18 @@ func cmdList() error {
 		fmt.Println("  --all             Include closed items")
 		fmt.Println("  --format string   Output format (table, json)")
 	}
-	flagList.Parse(os.Args[2:])
+	parseCommandArgs(flagList, os.Args[2:])
+
+	if err := requirePositionals(flagList, 0, "no arguments"); err != nil {
+		return err
+	}
+
+	if *status != "" && !types.Status(*status).IsValid() {
+		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", *status)
+	}
+	if *issueType != "" && !types.IssueType(*issueType).IsValid() {
+		return fmt.Errorf("invalid --type value %q (valid values: task, bug, epic)", *issueType)
+	}
 
 	cli, err := getCLI()
 	if err != nil {
@@ -1408,11 +1415,10 @@ func cmdShow() error {
 		fmt.Println("\nOptions:")
 		fmt.Println("  --format string   Output format (table, json)")
 	}
-	flagShow.Parse(os.Args[2:])
+	parseCommandArgs(flagShow, os.Args[2:])
 
-	if flagShow.NArg() < 1 {
-		flagShow.Usage()
-		return fmt.Errorf("issue ID is required")
+	if err := requirePositionals(flagShow, 1, "exactly one issue ID"); err != nil {
+		return err
 	}
 
 	cli, err := getCLI()
@@ -1464,19 +1470,17 @@ func cmdUpdate() error {
 		fmt.Println("  --force                 Force operation (override conflicts)")
 		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
-	scanFlags(os.Args[2:])
-	// scanFlags defaults flagPriority to 1 and flagType to "task" (create's
-	// defaults). Update must treat both as unchanged unless passed explicitly,
-	// otherwise every update silently rewrites priority/type (and blocks
-	// comment-only updates on closed issues). flagUpdate.Parse below still
-	// picks up explicit --priority / --type.
+	// The globals start at zero values; the FlagSet registrations below seed
+	// the sentinel defaults (-1 priority/status, "" type) so only explicitly
+	// passed flags register as changes. parseCommandArgs extracts the
+	// positional issue ID first so flag order never matters.
 	flagPriority = -1
 	flagType = ""
-	flagUpdate.Parse(os.Args[2:])
+	flagStatus = -1
+	parseCommandArgs(flagUpdate, os.Args[2:])
 
-	if flagUpdate.NArg() < 1 {
-		flagUpdate.Usage()
-		return fmt.Errorf("issue ID is required")
+	if err := requirePositionals(flagUpdate, 1, "exactly one issue ID"); err != nil {
+		return err
 	}
 
 	id := flagUpdate.Arg(0)
@@ -1615,12 +1619,10 @@ func cmdClose() error {
 		fmt.Println("  --sync            Commit and push changes")
 		fmt.Println("  --force           Force operation (override conflicts)")
 	}
-	scanFlags(os.Args[2:])
-	flagClose.Parse(os.Args[2:])
+	parseCommandArgs(flagClose, os.Args[2:])
 
-	if flagClose.NArg() < 1 {
-		flagClose.Usage()
-		return fmt.Errorf("issue ID is required")
+	if err := requirePositionals(flagClose, 1, "exactly one issue ID"); err != nil {
+		return err
 	}
 
 	issueID := flagClose.Arg(0)
@@ -1672,12 +1674,10 @@ func cmdClaim() error {
 		fmt.Println("  --sync              Commit and push changes")
 		fmt.Println("  --force             Force operation (override conflicts)")
 	}
-	scanFlags(os.Args[2:])
-	flagClaim.Parse(os.Args[2:])
+	parseCommandArgs(flagClaim, os.Args[2:])
 
-	if flagClaim.NArg() < 1 {
-		flagClaim.Usage()
-		return fmt.Errorf("issue ID is required")
+	if err := requirePositionals(flagClaim, 1, "exactly one issue ID"); err != nil {
+		return err
 	}
 
 	cli, err := getCLI()
@@ -1734,7 +1734,11 @@ func cmdReady() error {
 		fmt.Println("  --format string   Output format (table, json)")
 		fmt.Println("  --quiet           Don't print anything if no issues")
 	}
-	flagReady.Parse(os.Args[2:])
+	parseCommandArgs(flagReady, os.Args[2:])
+
+	if err := requirePositionals(flagReady, 0, "no arguments"); err != nil {
+		return err
+	}
 
 	cli, err := getCLI()
 	if err != nil {
@@ -1752,7 +1756,11 @@ func cmdStats() error {
 	flagStats.Usage = func() {
 		fmt.Println("Usage: dingles stats")
 	}
-	flagStats.Parse(os.Args[2:])
+	parseCommandArgs(flagStats, os.Args[2:])
+
+	if err := requirePositionals(flagStats, 0, "no arguments"); err != nil {
+		return err
+	}
 
 	cli, err := getCLI()
 	if err != nil {
@@ -1787,12 +1795,10 @@ func cmdDepAdd() error {
 	flagDepAdd.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepAdd.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
-	scanFlags(os.Args[3:])
-	flagDepAdd.Parse(os.Args[3:])
+	parseCommandArgs(flagDepAdd, os.Args[3:])
 
-	if flagDepAdd.NArg() < 2 {
-		flagDepAdd.Usage()
-		return fmt.Errorf("child and parent issue IDs are required")
+	if err := requirePositionals(flagDepAdd, 2, "exactly two issue IDs (child and parent)"); err != nil {
+		return err
 	}
 
 	cli, err := getCLI()
@@ -1834,12 +1840,10 @@ func cmdDepRemove() error {
 	flagDepRemove.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepRemove.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
-	scanFlags(os.Args[3:])
-	flagDepRemove.Parse(os.Args[3:])
+	parseCommandArgs(flagDepRemove, os.Args[3:])
 
-	if flagDepRemove.NArg() < 2 {
-		flagDepRemove.Usage()
-		return fmt.Errorf("child and parent issue IDs are required")
+	if err := requirePositionals(flagDepRemove, 2, "exactly two issue IDs (child and parent)"); err != nil {
+		return err
 	}
 
 	cli, err := getCLI()
@@ -1878,27 +1882,25 @@ func cmdDepRemove() error {
 
 func cmdTree() error {
 	flagTree := flag.NewFlagSet("tree", flag.ExitOnError)
-	_ = flagTree.Bool("all", false, "Include closed items")
+	allFlag := flagTree.Bool("all", false, "Include closed items in tree")
 
 	flagTree.Usage = func() {
 		fmt.Println("Usage: dingles tree [options] [issue-id]")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --all   Include closed items in tree")
 	}
-	flagTree.Parse(os.Args[2:])
+	parseCommandArgs(flagTree, os.Args[2:])
+
+	if flagTree.NArg() > 1 {
+		return requirePositionals(flagTree, 1, "at most one issue ID")
+	}
 
 	id := ""
 	if flagTree.NArg() > 0 {
 		id = flagTree.Arg(0)
 	}
 
-	all := false
-	for _, arg := range os.Args[2:] {
-		if arg == "--all" {
-			all = true
-			break
-		}
-	}
+	all := *allFlag
 
 	cli, err := getCLI()
 	if err != nil {
@@ -1927,12 +1929,10 @@ func cmdDelete() error {
 		fmt.Println("  --commit   Auto-commit changes")
 		fmt.Println("  --force    Force operation (override conflicts)")
 	}
-	scanFlags(os.Args[2:])
-	flagDelete.Parse(os.Args[2:])
+	parseCommandArgs(flagDelete, os.Args[2:])
 
-	if flagDelete.NArg() < 1 {
-		flagDelete.Usage()
-		return fmt.Errorf("issue ID is required")
+	if err := requirePositionals(flagDelete, 1, "exactly one issue ID"); err != nil {
+		return err
 	}
 
 	cli, err := getCLI()
@@ -1959,7 +1959,11 @@ func cmdCompact() error {
 	flagCompact.Usage = func() {
 		fmt.Println("Usage: dingles compact [options]")
 	}
-	flagCompact.Parse(os.Args[2:])
+	parseCommandArgs(flagCompact, os.Args[2:])
+
+	if err := requirePositionals(flagCompact, 0, "no arguments"); err != nil {
+		return err
+	}
 
 	cli, err := getCLI()
 	if err != nil {
@@ -1990,11 +1994,10 @@ func cmdMerge() error {
 		fmt.Println("\nOptions:")
 		fmt.Println("  --dry-run       Show what would be merged without making changes")
 	}
-	flagMerge.Parse(os.Args[2:])
+	parseCommandArgs(flagMerge, os.Args[2:])
 
-	if flagMerge.NArg() < 1 {
-		flagMerge.Usage()
-		return fmt.Errorf("source branch is required")
+	if err := requirePositionals(flagMerge, 1, "exactly one source branch"); err != nil {
+		return err
 	}
 
 	sourceBranch := flagMerge.Arg(0)
@@ -2028,7 +2031,11 @@ func cmdHooks() error {
 		fmt.Println("\nOptions:")
 		fmt.Println("  --shared   Install hooks in .dingles-hooks/ and configure git hooksPath")
 	}
-	flagHooks.Parse(os.Args[2:])
+	parseCommandArgs(flagHooks, os.Args[2:])
+
+	if err := requirePositionals(flagHooks, 0, "no arguments"); err != nil {
+		return err
+	}
 
 	wd, err := os.Getwd()
 	if err != nil {

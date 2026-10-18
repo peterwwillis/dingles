@@ -4,10 +4,11 @@
   "description": "Remove scanFlags() (raw arg rescanner that handles --title/--comment/--priority/etc but NOT --status, creating position-dependent semantics). Each command extracts positional args first, then parses remaining args once with its FlagSet (ContinueOnError + custom Usage). Unknown flag -\u003e fatal listing valid options. Unconsumed extra args -\u003e fatal. Flag order must not matter: 'update \u003cid\u003e --status x' and 'update --status x \u003cid\u003e' identical. No store mutation before successful parse.",
   "type": "bug",
   "priority": 0,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "parent": "ding-d1ac9e27",
   "created_at": "2026-10-17T23:59:54.887220469Z",
-  "updated_at": "2026-10-17T23:59:54.887220469Z",
-  "version": 1,
-  "hash": "23de5ad4277f87c91e349b0cd4dd0911d59726d329c177c26c6c406be043b6f0"
+  "updated_at": "2026-10-18T00:00:37.241787762Z",
+  "version": 2,
+  "hash": "154c0e2663dbb88dc2d47ec5e1ededb77b41aad884c6077a5eb741e3b1650cf2"
 }

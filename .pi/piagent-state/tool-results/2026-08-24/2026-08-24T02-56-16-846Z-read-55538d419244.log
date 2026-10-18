@@ -1,0 +1,235 @@
+# Piagent compacted tool result capture
+{"schemaVersion":1,"recordedAt":"2026-08-24T02:56:16.846Z","cwd":"/home/peterw/git/CODEBERG.ORG/MUTABLECC/dingles/main","sessionId":"01a031b1-8ec8-7010-b7d1-aebb097a8d2a","sessionName":"pi:main","sessionFile":"/home/peterw/.pi/agent/sessions/--home-peterw-git-CODEBERG.ORG-MUTABLECC-dingles-main--/2026-08-24T02-55-15-144Z_01a031b1-8ec8-7010-b7d1-aebb097a8d2a.jsonl","toolName":"read","source":"content[0].text","isError":false,"input":{"limit":230,"offset":1429,"path":"cmd/dingles/main.go"},"path":".pi/piagent-state/tool-results/2026-08-24/2026-08-24T02-56-16-846Z-read-55538d419244.log","originalChars":7465,"originalLines":232,"storedChars":7465,"storedTruncated":false,"sha256":"55538d4192441fedddab72c6572c54103f19506124218412db778daf0cddf7dd"}
+---
+func cmdUpdate() error {
+	flagUpdate := flag.NewFlagSet("update", flag.ExitOnError)
+	flagUpdate.StringVar(&flagTitle, "title", "", "New title")
+	flagUpdate.StringVar(&flagDescription, "description", "", "New description")
+	flagUpdate.StringVar(&flagAssignee, "assignee", "", "New assignee")
+	flagUpdate.IntVar(&flagPriority, "priority", -1, "New priority (0-4)")
+	flagUpdate.IntVar(&flagStatus, "status", -1, "New status (0=open, 1=in_progress, 2=closed)")
+	flagUpdate.StringVar(&flagType, "type", "", "New issue type (task, bug, epic)")
+	flagUpdate.StringVar(&flagParent, "parent", "", "New parent issue ID")
+	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
+	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
+	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file")
+	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
+	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagUpdate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
+	flagUpdate.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+
+	flagUpdate.Usage = func() {
+		fmt.Println("Usage: dingles update [options] <issue-id>")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --title string          New title")
+		fmt.Println("  --description string    New description")
+		fmt.Println("  --assignee string       New assignee")
+		fmt.Println("  --priority int          New priority (0-4)")
+		fmt.Println("  --status int            New status (0=open, 1=in_progress, 2=closed)")
+		fmt.Println("  --type string           New issue type (task, bug, epic)")
+		fmt.Println("  --parent string         New parent issue ID")
+		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
+		fmt.Println("  --comment string        Add a comment to the issue")
+		fmt.Println("  --comment-file string   Read comment from file")
+		fmt.Println("  --author string         Comment author (defaults to $USER)")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --sync                  Commit and push changes")
+		fmt.Println("  --force                 Force operation (override conflicts)")
+		fmt.Println("  --edit                  Open editor to edit full issue")
+	}
+	scanFlags(os.Args[2:])
+	flagUpdate.Parse(os.Args[2:])
+
+	if flagUpdate.NArg() < 1 {
+		flagUpdate.Usage()
+		return fmt.Errorf("issue ID is required")
+	}
+
+	id := flagUpdate.Arg(0)
+
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	var statusPtr *int
+	if flagStatus >= 0 {
+		statusPtr = &flagStatus
+		debug("Updating status to: %d", flagStatus)
+	}
+
+	var priorityPtr *int
+	if flagPriority >= 0 {
+		priorityPtr = &flagPriority
+		debug("Updating priority to: %d", flagPriority)
+	}
+
+	var dependsOn []string
+	if flagDependsOn != "" {
+		for _, d := range strings.Split(flagDependsOn, ",") {
+			dep := strings.TrimSpace(d)
+			if dep != "" {
+				dependsOn = append(dependsOn, dep)
+			}
+		}
+		debug("Updating dependencies to: %v", dependsOn)
+	}
+
+	commentBody := strings.TrimSpace(flagComment)
+	if flagCommentFile != "" {
+		if commentBody != "" {
+			return fmt.Errorf("--comment and --comment-file are mutually exclusive")
+		}
+		data, err := os.ReadFile(flagCommentFile)
+		if err != nil {
+			return fmt.Errorf("failed to read comment file: %w", err)
+		}
+		commentBody = strings.TrimSpace(string(data))
+	}
+
+	author := flagAuthor
+	if author == "" {
+		author = os.Getenv("USER")
+		if author == "" {
+			author = "unknown"
+		}
+	}
+
+	if flagEdit {
+		existing, err := cli.GetIssue(id)
+		if err != nil {
+			return err
+		}
+
+		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, _, editComment, err := parseIssueFromEditor(
+			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, int(existing.Priority), existing.DependsOn, existing.Tags,
+		)
+		if err != nil {
+			return err
+		}
+
+		flagType = newType
+		flagAssignee = newAssignee
+		flagParent = newParent
+		flagDescription = newDescription
+		flagPriority = newPriority
+		if flagPriority >= 0 {
+			priorityPtr = &flagPriority
+		}
+		if flagDependsOn == "" && newDependsOn != nil {
+			dependsOn = newDependsOn
+		}
+		if editComment != "" {
+			commentBody = editComment
+		}
+		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce); err != nil {
+			return err
+		}
+		info("Updated issue %s", id)
+		if flagSync {
+			wd, _ := os.Getwd()
+			branch := getIssuesBranch(wd)
+			if err := syncChanges(wd, branch); err != nil {
+				warn("Sync failed: %v", err)
+			} else {
+				info("Changes synced")
+			}
+		}
+		return nil
+	}
+
+	debug("Updating issue: %s", id)
+	verbose("Updating issue: %s", id)
+
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce)
+	if err != nil {
+		return err
+	}
+
+	info("Updated issue %s", issue.ID)
+
+	if flagSync {
+		wd, _ := os.Getwd()
+		branch := getIssuesBranch(wd)
+		if err := syncChanges(wd, branch); err != nil {
+			warn("Sync failed: %v", err)
+		} else {
+			info("Changes synced")
+		}
+	} else {
+		wd, _ := os.Getwd()
+		if hasUncommittedChanges(wd) {
+			showSyncWarning(wd)
+		}
+	}
+
+	return nil
+}
+
+func cmdClose() error {
+	flagClose := flag.NewFlagSet("close", flag.ExitOnError)
+	reason := flagClose.String("reason", "", "Reason for closing")
+	flagClose.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagClose.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagClose.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+
+	flagClose.Usage = func() {
+		fmt.Println("Usage: dingles close [options] <issue-id>")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --reason string   Reason for closing")
+		fmt.Println("  --commit          Auto-commit changes")
+		fmt.Println("  --sync            Commit and push changes")
+		fmt.Println("  --force           Force operation (override conflicts)")
+	}
+	scanFlags(os.Args[2:])
+	flagClose.Parse(os.Args[2:])
+
+	if flagClose.NArg() < 1 {
+		flagClose.Usage()
+		return fmt.Errorf("issue ID is required")
+	}
+
+	issueID := flagClose.Arg(0)
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	debug("Closing issue: %s, reason: %q", issueID, *reason)
+	verbose("Closing issue: %s", issueID)
+
+	issue, err := cli.Close(issueID, *reason, flagAutoCommit, flagForce)
+	if err != nil {
+		return err
+	}
+
+	info("Closed issue %s", issue.ID)
+
+	if flagSync {
+		wd, _ := os.Getwd()
+		branch := getIssuesBranch(wd)
+		if err := syncChanges(wd, branch); err != nil {
+			warn("Sync failed: %v", err)
+		} else {
+			info("Changes synced")
+		}
+	} else {
+		wd, _ := os.Getwd()
+		if hasUncommittedChanges(wd) {
+			showSyncWarning(wd)
+		}
+	}
+
+	return nil
+}
+
+func cmdClaim() error {
+	flagClaim := flag.NewFlagSet("claim", flag.ExitOnError)
+	flagClaim.StringVar(&flagAssignee, "assignee", "", "Assignee (default: current user)")
+	flagClaim.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagClaim.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagClaim.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+
+
+[493 more lines in file. Use offset=1659 to continue.]
