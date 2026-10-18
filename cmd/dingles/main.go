@@ -343,8 +343,19 @@ func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
 				}
 			case "help":
 				showHelp = true
-				if len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
-					helpCmd = os.Args[2]
+				// Find the help topic relative to the help word's actual
+				// position, not os.Args[2]: a global flag may precede the
+				// command word ('dingles --no-git help reopen').
+				for j := i + 1; j < len(os.Args); j++ {
+					tok := os.Args[j]
+					if tok == "--mode" {
+						j++ // skip --mode's value
+						continue
+					}
+					if !strings.HasPrefix(tok, "-") {
+						helpCmd = tok
+					}
+					break
 				}
 				continue
 			}
