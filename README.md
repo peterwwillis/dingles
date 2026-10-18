@@ -42,6 +42,9 @@ dingles ready
 
 # Close an issue
 dingles close ding-abc123 --reason "Implemented"
+
+# Reopen a closed issue
+dingles reopen ding-abc123
 ```
 
 ## Commands
@@ -54,6 +57,7 @@ dingles close ding-abc123 --reason "Implemented"
 | `dingles show <id>` | Show issue details |
 | `dingles update <id>` | Update an issue |
 | `dingles close <id>` | Close an issue |
+| `dingles reopen <id>` | Reopen a closed issue |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
 | `dingles ready` | List issues with no blockers |
 | `dingles stats` | Show statistics |
@@ -119,7 +123,6 @@ Options:
   --description string  New description
   --assignee string     New assignee
   --priority int        New priority (0-4)
-  --status int          New status (0=open, 1=in_progress, 2=closed)
   --type string         New issue type (task, bug, epic)
   --parent string       New parent issue ID
   --depends-on string   Comma-separated dependency IDs
@@ -138,7 +141,23 @@ dingles close [options] <issue-id>
 
 Options:
   --reason string       Reason for closing
-  --commit             Auto-commit changes
+  --commit              Auto-commit changes
+  --sync                Commit and push changes
+  --force               Force operation (override conflicts)
+```
+
+### Reopen Options
+
+```bash
+dingles reopen [options] <issue-id>
+
+Moves a closed issue back to open and clears its close metadata
+(closed_at, closed_reason).
+
+Options:
+  --commit              Auto-commit changes
+  --sync                Commit and push changes
+  --force               Force operation (override conflicts)
 ```
 
 ## Examples
@@ -269,8 +288,9 @@ dingles update --comment "Root cause is a race condition in worker.go" ding-abc1
 # Add a comment from a file (for longer notes)
 dingles update --comment-file findings.txt ding-abc123
 
-# Update status AND add a comment atomically
-dingles update --status 1 --comment "Starting implementation" ding-abc123
+# Claim an issue (marks it in_progress and assigns you), then record that work started
+dingles claim ding-abc123
+dingles update --comment "Starting implementation" ding-abc123
 
 # AI agents should identify themselves
 dingles update --author ai --comment "Analyzed the call stack, issue is in parser.go:42" ding-abc123

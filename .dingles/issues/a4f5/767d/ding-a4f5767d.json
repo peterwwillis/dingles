@@ -4,15 +4,24 @@
   "description": "E2E matrix: (a) ID-first vs flags-first give identical results for every flag; (b) unknown flag -\u003e exit!=0, no state change, error lists valid options; (c) extra positional args -\u003e fatal; (d) update with invalid flag + comment applies NOTHING (the original agent bug); (e) reopen e2e: close then reopen, closed_at cleared; (f) update --status is now a fatal unknown flag. Unit tests for ReopenIssue in both stores.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "parent": "ding-d1ac9e27",
   "depends_on": [
     "ding-30953da0",
     "ding-58e4aa68",
     "ding-cf032c8a"
   ],
+  "comments": [
+    {
+      "id": "cmt-d48782f4",
+      "author": "peterw",
+      "body": "Done: e2e/parsing_test.go with 7 subtests covering the full failure matrix. All pass; full make build green.",
+      "created_at": "2026-10-18T00:10:48.679885241Z"
+    }
+  ],
   "created_at": "2026-10-17T23:59:54.926492642Z",
-  "updated_at": "2026-10-17T23:59:54.926492642Z",
-  "version": 1,
-  "hash": "7b0509547712a4d69d2cf8ecb0474b20a803daa28491f51238871e3c47d8296f"
+  "updated_at": "2026-10-18T00:10:48.688287742Z",
+  "closed_at": "2026-10-18T00:10:48.688287742Z",
+  "version": 3,
+  "hash": "645c96c1f16b09cb2f5f4b1cf4b7031159773137875741f642cead192b75b3d2"
 }

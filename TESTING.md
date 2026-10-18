@@ -36,7 +36,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `description` | `--description`, `--edit` | Displayed in `show` | `--description`, `--edit` | Correct after update |
 | `type` | `--type` (`task`/`bug`/`epic`) | Displayed in list/show | Must be updatable | Correct after update |
 | `priority` | `--priority` (0-4) | Displayed | Must be updatable | Correct after update |
-| `status` | Defaults to `open` | Displayed | `--status`, `claim`, `close` | Correct after state change |
+| `status` | Defaults to `open` | Displayed | `claim`, `close`, `reopen` | Correct after state change |
 | `assignee` | `--assignee` | Displayed | `--assignee` | Correct after update |
 | `parent` | `--parent` | Displayed in `show` | Must be updatable | Correct after update |
 | `depends_on` | `--depends-on` | Displayed in `show`/`tree` | `dep add/remove`, `--depends-on` | Correct after update |
@@ -57,8 +57,9 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `create` | `--description`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--discovered-from`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
-| `update` | `--title`, `--description`, `--assignee`, `--priority`, `--status`, `--type`, `--parent`, `--depends-on`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `update` | `--title`, `--description`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | `--reason`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `reopen` | `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `claim` | `--assignee`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `ready` | `--format`, `--quiet` | `table`, `json` | N/A |
 | `stats` | None | Text | N/A |

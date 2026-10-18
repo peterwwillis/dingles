@@ -1044,7 +1044,8 @@ func getDingablesReadme() string {
 		"- `dingles create --commit --description \"Details\" --priority 0 \"Title\"` - Create issue and commit to Git\n" +
 		"- `dingles claim <id>` - Claim an issue\n" +
 		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
-		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n\n" +
+		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n" +
+		"- `dingles reopen <id>` - Reopen a closed issue\n\n" +
 		"## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
 		"- `bug` - Bug report\n" +
@@ -1059,7 +1060,7 @@ func getDingablesReadme() string {
 		"1. `dingles ready` - Find unblocked issues\n" +
 		"2. `dingles claim <id>` - Claim your task\n" +
 		"3. Work on it, adding progress comments: `dingles update --comment \"Found root cause\" <id>`\n" +
-		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n" +
+		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n\n" +
 		"## Useful Commands\n\n" +
 		"- `dingles list` - List all issues\n" +
 		"- `dingles show <id>` - Show details (includes comments)\n" +
@@ -1067,6 +1068,7 @@ func getDingablesReadme() string {
 		"- `dingles update --comment-file path <id>` - Add comment from file\n" +
 		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
 		"- `dingles stats` - Statistics\n" +
+		"- `dingles reopen <id>` - Reopen a closed issue\n" +
 		"- `dingles tree` - Dependency tree\n" +
 		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
 		"## Rules\n\n" +

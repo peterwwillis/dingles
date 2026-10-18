@@ -204,9 +204,6 @@ dingles update --comment-file findings.txt ding-abc123
 
 # With author identification (useful for AI agents)
 dingles update --author ai --comment "Analysis complete: parser.go line 42" ding-abc123
-
-# Combined with status updates
-dingles update --status 1 --comment "Starting implementation" ding-abc123
 ```
 
 Each comment has:
