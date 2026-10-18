@@ -237,8 +237,8 @@ func (c *CLI) Reopen(id string, autoCommit, force bool) (*types.Issue, error) {
 	return issue, nil
 }
 
-func (c *CLI) Claim(id, assignee string, autoCommit, force bool) (*types.Issue, error) {
-	issue, err := c.store.ClaimIssue(id, assignee, force)
+func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+	issue, err := c.store.ClaimIssueWithComment(id, assignee, comment, author, force)
 	if err != nil {
 		return nil, err
 	}

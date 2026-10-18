@@ -288,7 +288,11 @@ dingles update --comment "Root cause is a race condition in worker.go" ding-abc1
 # Add a comment from a file (for longer notes)
 dingles update --comment-file findings.txt ding-abc123
 
-# Claim an issue (marks it in_progress and assigns you), then record that work started
+# Claim an issue and record that work started in the same call
+
+dingles claim --comment "Starting implementation" ding-abc123
+
+# Or claim first, then comment separately
 dingles claim ding-abc123
 dingles update --comment "Starting implementation" ding-abc123
 

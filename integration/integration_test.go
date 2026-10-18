@@ -83,7 +83,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 7. Claim issue3
-	claimed, err := cli.Claim(issue3.ID, "dave", false, false)
+	claimed, err := cli.Claim(issue3.ID, "dave", "", "", false, false)
 	if err != nil {
 		t.Fatalf("claim failed: %v", err)
 	}

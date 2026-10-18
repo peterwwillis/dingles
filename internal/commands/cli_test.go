@@ -174,7 +174,7 @@ func TestCLI_Claim(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Claim Me", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	claimed, err := cli.Claim(created.ID, "charlie", false, false)
+	claimed, err := cli.Claim(created.ID, "charlie", "", "", false, false)
 	if err != nil {
 		t.Fatalf("claim failed: %v", err)
 	}
@@ -183,6 +183,53 @@ func TestCLI_Claim(t *testing.T) {
 	}
 	if claimed.Status != types.StatusInProgress {
 		t.Errorf("status: got %s, want in_progress", claimed.Status)
+	}
+}
+
+func TestCLI_Claim_WithComment(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Claim With Comment", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	claimed, err := cli.Claim(created.ID, "charlie", "Starting implementation", "alice", false, false)
+	if err != nil {
+		t.Fatalf("claim with comment failed: %v", err)
+	}
+	if claimed.Assignee != "charlie" || claimed.Status != types.StatusInProgress {
+		t.Fatalf("claim state wrong: assignee=%q status=%s", claimed.Assignee, claimed.Status)
+	}
+	if len(claimed.Comments) != 1 {
+		t.Fatalf("expected 1 comment, got %d", len(claimed.Comments))
+	}
+	if claimed.Comments[0].Body != "Starting implementation" || claimed.Comments[0].Author != "alice" {
+		t.Errorf("comment wrong: %+v", claimed.Comments[0])
+	}
+
+	fresh, err := cli.GetIssue(created.ID)
+	if err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	if len(fresh.Comments) != 1 {
+		t.Errorf("comment not persisted, got %d", len(fresh.Comments))
+	}
+}
+
+func TestCLI_Claim_WithComment_ClosedIssue(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Claim Closed Comment", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	cli.Close(created.ID, "done", false, false)
+
+	_, err := cli.Claim(created.ID, "charlie", "should not land", "alice", false, false)
+	if err == nil {
+		t.Fatal("expected error claiming closed issue with comment")
+	}
+
+	// All-or-nothing: claim failed, so the comment must not have landed.
+	fresh, err := cli.GetIssue(created.ID)
+	if err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	if len(fresh.Comments) != 0 {
+		t.Errorf("comment must not be applied when claim fails, got %d", len(fresh.Comments))
 	}
 }
 

@@ -412,6 +412,12 @@ func (s *JSONLStore) DeleteIssue(id string, force bool) error {
 }
 
 func (s *JSONLStore) ClaimIssue(id, assignee string, force bool) (*types.Issue, error) {
+	return s.ClaimIssueWithComment(id, assignee, "", "", force)
+}
+
+// ClaimIssueWithComment claims the issue and appends a comment as a single
+// atomic write: either both land or neither does.
+func (s *JSONLStore) ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
@@ -428,6 +434,14 @@ func (s *JSONLStore) ClaimIssue(id, assignee string, force bool) (*types.Issue, 
 
 	issue.Assignee = assignee
 	issue.Status = types.StatusInProgress
+	if comment != "" {
+		issue.Comments = append(issue.Comments, types.Comment{
+			ID:        types.GenerateCommentID(id, comment),
+			Author:    author,
+			Body:      comment,
+			CreatedAt: time.Now().UTC(),
+		})
+	}
 	issue.UpdatedAt = time.Now().UTC()
 	issue.Version++
 	issue.Hash = issue.CalculateHash()

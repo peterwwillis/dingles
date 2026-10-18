@@ -488,13 +488,18 @@ Example:
 Claim an issue (marks it as in_progress and assigns it).
 
 Options:
-  --assignee string   Assignee (default: current user)
-  --commit            Auto-commit changes
-  --force             Force operation (override conflicts)
+  --assignee string      Assignee (default: current user)
+  --comment string       Add a comment with the claim
+  --comment-file string  Read comment from file
+  --author string        Comment author (defaults to $USER)
+  --commit               Auto-commit changes
+  --sync                 Commit and push changes
+  --force                Force operation (override conflicts)
 
 Example:
   dingles claim ding-abc123
   dingles claim --assignee john ding-abc123
+  dingles claim --comment "Starting implementation" ding-abc123
 `)
 	case "ready":
 		fmt.Print(`Usage: dingles ready [options]
@@ -1734,6 +1739,9 @@ func cmdReopen() error {
 func cmdClaim() error {
 	flagClaim := flag.NewFlagSet("claim", flag.ExitOnError)
 	flagClaim.StringVar(&flagAssignee, "assignee", "", "Assignee (default: current user)")
+	flagClaim.StringVar(&flagComment, "comment", "", "Add a comment with the claim")
+	flagClaim.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file")
+	flagClaim.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagClaim.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagClaim.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 	flagClaim.BoolVar(&flagSync, "sync", false, "Commit and push changes")
@@ -1741,10 +1749,13 @@ func cmdClaim() error {
 	flagClaim.Usage = func() {
 		fmt.Println("Usage: dingles claim [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --assignee string   Assignee (default: current user)")
-		fmt.Println("  --commit            Auto-commit changes")
-		fmt.Println("  --sync              Commit and push changes")
-		fmt.Println("  --force             Force operation (override conflicts)")
+		fmt.Println("  --assignee string      Assignee (default: current user)")
+		fmt.Println("  --comment string       Add a comment with the claim")
+		fmt.Println("  --comment-file string  Read comment from file")
+		fmt.Println("  --author string        Comment author (defaults to $USER)")
+		fmt.Println("  --commit               Auto-commit changes")
+		fmt.Println("  --sync                 Commit and push changes")
+		fmt.Println("  --force                Force operation (override conflicts)")
 	}
 	parseCommandArgs(flagClaim, os.Args[2:])
 
@@ -1769,7 +1780,27 @@ func cmdClaim() error {
 	debug("Claiming issue: %s for assignee: %s", issueID, assignee)
 	verbose("Claiming issue: %s", issueID)
 
-	issue, err := cli.Claim(issueID, assignee, flagAutoCommit, flagForce)
+	commentBody := strings.TrimSpace(flagComment)
+	if flagCommentFile != "" {
+		if commentBody != "" {
+			return fmt.Errorf("--comment and --comment-file are mutually exclusive")
+		}
+		data, err := os.ReadFile(flagCommentFile)
+		if err != nil {
+			return fmt.Errorf("failed to read comment file: %w", err)
+		}
+		commentBody = strings.TrimSpace(string(data))
+	}
+
+	author := flagAuthor
+	if author == "" {
+		author = os.Getenv("USER")
+		if author == "" {
+			author = "unknown"
+		}
+	}
+
+	issue, err := cli.Claim(issueID, assignee, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}

@@ -19,6 +19,7 @@ type Store interface {
 	ReopenIssue(id string, force bool) (*types.Issue, error)
 	DeleteIssue(id string, force bool) error
 	ClaimIssue(id, assignee string, force bool) (*types.Issue, error)
+	ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error)
 
 	GetReadyIssues() ([]*types.Issue, error)
 	GetStats() (total, open, closed int, err error)

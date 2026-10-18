@@ -140,6 +140,73 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("ClaimIssueWithComment", func(t *testing.T) {
+		created, _ := s.CreateIssue("Claim Comment Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+
+		claimed, err := s.ClaimIssueWithComment(created.ID, "claimer", "Starting implementation", "alice", false)
+		if err != nil {
+			t.Fatalf("failed to claim issue with comment: %v", err)
+		}
+		if claimed.Status != types.StatusInProgress {
+			t.Errorf("expected status 'in_progress', got '%s'", claimed.Status)
+		}
+		if claimed.Assignee != "claimer" {
+			t.Errorf("expected assignee 'claimer', got '%s'", claimed.Assignee)
+		}
+		if len(claimed.Comments) != 1 {
+			t.Fatalf("expected 1 comment, got %d", len(claimed.Comments))
+		}
+		if claimed.Comments[0].Body != "Starting implementation" {
+			t.Errorf("comment body: got %q", claimed.Comments[0].Body)
+		}
+		if claimed.Comments[0].Author != "alice" {
+			t.Errorf("comment author: got %q, want alice", claimed.Comments[0].Author)
+		}
+
+		// The comment must be visible from a fresh read (persisted).
+		fresh, err := s.GetIssue(created.ID)
+		if err != nil {
+			t.Fatalf("failed to reload issue: %v", err)
+		}
+		if len(fresh.Comments) != 1 || fresh.Comments[0].Body != "Starting implementation" {
+			t.Errorf("comment not persisted: %+v", fresh.Comments)
+		}
+	})
+
+	t.Run("ClaimIssueWithComment_EmptyComment", func(t *testing.T) {
+		created, _ := s.CreateIssue("Claim Empty Comment Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+
+		claimed, err := s.ClaimIssueWithComment(created.ID, "claimer", "", "", false)
+		if err != nil {
+			t.Fatalf("failed to claim issue: %v", err)
+		}
+		if len(claimed.Comments) != 0 {
+			t.Errorf("expected no comments for empty comment, got %d", len(claimed.Comments))
+		}
+	})
+
+	t.Run("ClaimIssueWithComment_ClosedIssue", func(t *testing.T) {
+		created, _ := s.CreateIssue("Claim Comment Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		s.CloseIssue(created.ID, "Close it", false)
+
+		_, err := s.ClaimIssueWithComment(created.ID, "claimer", "should not land", "alice", false)
+		if err == nil {
+			t.Fatal("expected error when claiming closed issue with comment")
+		}
+
+		// All-or-nothing: the comment must not have been applied either.
+		fresh, err := s.GetIssue(created.ID)
+		if err != nil {
+			t.Fatalf("failed to reload issue: %v", err)
+		}
+		if len(fresh.Comments) != 0 {
+			t.Errorf("comment must not be applied when claim fails, got %d comments", len(fresh.Comments))
+		}
+		if fresh.Status != types.StatusClosed {
+			t.Errorf("status must remain closed, got %s", fresh.Status)
+		}
+	})
+
 	t.Run("GetReadyIssues", func(t *testing.T) {
 		s.CreateIssue("Ready 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
 		ready2, _ := s.CreateIssue("Ready 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
