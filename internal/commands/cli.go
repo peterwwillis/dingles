@@ -233,6 +233,21 @@ func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, er
 	return issue, nil
 }
 
+func (c *CLI) Reopen(id string, autoCommit, force bool) (*types.Issue, error) {
+	issue, err := c.store.ReopenIssue(id, force)
+	if err != nil {
+		return nil, err
+	}
+
+	if autoCommit && c.git != nil {
+		if err := c.autoCommit(id, "reopen"); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+		}
+	}
+
+	return issue, nil
+}
+
 func (c *CLI) Claim(id, assignee string, autoCommit, force bool) (*types.Issue, error) {
 	issue, err := c.store.ClaimIssue(id, assignee, force)
 	if err != nil {

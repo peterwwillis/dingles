@@ -347,6 +347,39 @@ func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, er
 	return issue, nil
 }
 
+// ReopenIssue transitions a closed issue back to open, clearing the close
+// metadata. It is the lifecycle counterpart of CloseIssue: close is the only
+// door into the closed state, reopen is the only door back out.
+func (s *JSONLStore) ReopenIssue(id string, force bool) (*types.Issue, error) {
+	issue, err := s.GetIssue(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if !force && issue.Status != types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "issue is not closed",
+			Current:  issue,
+			Expected: issue.Version,
+		}
+	}
+
+	now := time.Now().UTC()
+	issue.Status = types.StatusOpen
+	issue.ClosedReason = ""
+	issue.ClosedAt = nil
+	issue.UpdatedAt = now
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
+
+	if err := s.appendEvent("update", issue, nil); err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
 func (s *JSONLStore) DeleteIssue(id string, force bool) error {
 	_, err := s.GetIssue(id)
 	if err != nil {

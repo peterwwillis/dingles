@@ -493,3 +493,43 @@ func TestBranchStore_Config(t *testing.T) {
 		t.Error("expected auto_sync to be false by default")
 	}
 }
+
+func TestBranchStore_ReopenIssue(t *testing.T) {
+	tmpDir := t.TempDir()
+	s, err := New(tmpDir, types.ModeBranch, nil)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	created, err := s.CreateIssue("Reopen Test", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, false)
+	if err != nil {
+		t.Fatalf("failed to create issue: %v", err)
+	}
+
+	closed, err := s.CloseIssue(created.ID, "done", false)
+	if err != nil {
+		t.Fatalf("failed to close issue: %v", err)
+	}
+	if closed.ClosedAt == nil || closed.ClosedReason != "done" {
+		t.Fatalf("expected close metadata to be set")
+	}
+
+	reopened, err := s.ReopenIssue(created.ID, false)
+	if err != nil {
+		t.Fatalf("failed to reopen issue: %v", err)
+	}
+	if reopened.Status != types.StatusOpen {
+		t.Errorf("status after reopen: got %s, want open", reopened.Status)
+	}
+	if reopened.ClosedAt != nil || reopened.ClosedReason != "" {
+		t.Errorf("expected close metadata to be cleared, got closed_at=%v closed_reason=%q", reopened.ClosedAt, reopened.ClosedReason)
+	}
+	if reopened.Version != closed.Version+1 {
+		t.Errorf("expected version bump after reopen: got %d, want %d", reopened.Version, closed.Version+1)
+	}
+
+	// Reopening an issue that is not closed is an error.
+	if _, err := s.ReopenIssue(created.ID, false); err == nil {
+		t.Error("expected error reopening an open issue, got nil")
+	}
+}

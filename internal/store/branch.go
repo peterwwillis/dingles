@@ -373,6 +373,44 @@ func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, e
 	return issue, nil
 }
 
+// ReopenIssue transitions a closed issue back to open, clearing the close
+// metadata. It is the lifecycle counterpart of CloseIssue: close is the only
+// door into the closed state, reopen is the only door back out.
+func (s *BranchStore) ReopenIssue(id string, force bool) (*types.Issue, error) {
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
+	}
+
+	issue, err := s.GetIssue(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if !force && issue.Status != types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "issue is not closed",
+			Current:  issue,
+			Expected: issue.Version,
+		}
+	}
+
+	issue.Status = types.StatusOpen
+	issue.ClosedReason = ""
+	issue.ClosedAt = nil
+	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
+
+	if err := s.writeIssue(issue); err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
 func (s *BranchStore) DeleteIssue(id string, force bool) error {
 	if s.git != nil {
 		if err := s.Sync(); err != nil {

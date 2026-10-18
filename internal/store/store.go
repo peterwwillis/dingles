@@ -15,6 +15,7 @@ type Store interface {
 	ListIssues() ([]*types.Issue, error)
 	UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, status *types.Status, dependsOn []string, force bool) (*types.Issue, error)
 	CloseIssue(id, reason string, force bool) (*types.Issue, error)
+	ReopenIssue(id string, force bool) (*types.Issue, error)
 	DeleteIssue(id string, force bool) error
 	ClaimIssue(id, assignee string, force bool) (*types.Issue, error)
 

@@ -459,6 +459,19 @@ Options:
 Example:
   dingles close --reason "Fixed" ding-abc123
 `)
+	case "reopen":
+		fmt.Print(`Usage: dingles reopen [options] <issue-id>
+
+Reopen a closed issue (moves it back to open and clears close metadata).
+
+Options:
+  --commit          Auto-commit changes
+  --sync            Commit and push changes
+  --force           Force operation (override conflicts)
+
+Example:
+  dingles reopen ding-abc123
+`)
 	case "claim":
 		fmt.Print(`Usage: dingles claim [options] <issue-id>
 
@@ -631,6 +644,8 @@ func run() error {
 		return cmdUpdate()
 	case "close":
 		return cmdClose()
+	case "reopen":
+		return cmdReopen()
 	case "claim":
 		return cmdClaim()
 	case "ready":
@@ -1064,6 +1079,7 @@ func getDingablesReadme() string {
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
 		"- Closed issues still accept comments: use `dingles update --comment \"lesson\" <id>` to record post-close context without reopening.\n" +
+		"- Reopen a closed issue when work must resume: `dingles reopen <id>`.\n" +
 		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
 		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n" +
@@ -1659,6 +1675,59 @@ func cmdClose() error {
 	return nil
 }
 
+func cmdReopen() error {
+	flagReopen := flag.NewFlagSet("reopen", flag.ExitOnError)
+	flagReopen.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagReopen.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagReopen.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+
+	flagReopen.Usage = func() {
+		fmt.Println("Usage: dingles reopen [options] <issue-id>")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --commit   Auto-commit changes")
+		fmt.Println("  --sync     Commit and push changes")
+		fmt.Println("  --force    Force operation (override conflicts)")
+	}
+	parseCommandArgs(flagReopen, os.Args[2:])
+
+	if err := requirePositionals(flagReopen, 1, "exactly one issue ID"); err != nil {
+		return err
+	}
+
+	issueID := flagReopen.Arg(0)
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	debug("Reopening issue: %s", issueID)
+	verbose("Reopening issue: %s", issueID)
+
+	issue, err := cli.Reopen(issueID, flagAutoCommit, flagForce)
+	if err != nil {
+		return err
+	}
+
+	info("Reopened issue %s", issue.ID)
+
+	if flagSync {
+		wd, _ := os.Getwd()
+		branch := getIssuesBranch(wd)
+		if err := syncChanges(wd, branch); err != nil {
+			warn("Sync failed: %v", err)
+		} else {
+			info("Changes synced")
+		}
+	} else {
+		wd, _ := os.Getwd()
+		if hasUncommittedChanges(wd) {
+			showSyncWarning(wd)
+		}
+	}
+
+	return nil
+}
+
 func cmdClaim() error {
 	flagClaim := flag.NewFlagSet("claim", flag.ExitOnError)
 	flagClaim.StringVar(&flagAssignee, "assignee", "", "Assignee (default: current user)")
@@ -2136,6 +2205,7 @@ Commands:
   show              Show issue details
   update            Update an issue
   close             Close an issue
+  reopen            Reopen a closed issue
   claim             Claim an issue (mark as in_progress)
   ready             List issues with no open dependencies
   stats             Show issue statistics
