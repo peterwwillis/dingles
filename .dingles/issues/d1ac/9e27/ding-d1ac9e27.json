@@ -4,9 +4,18 @@
   "description": "Agent-driven bug report: update --status silently dropped when issue ID precedes flags (dual parser: scanFlags backdoor vs flag.FlagSet stopping at positional). Decisions: kill dual parser; invalid args/options are fatal with helpful errors; no partial application ever; add 'dingles reopen'; remove update --status; accept nothing silently. Design grounded in history: update --status was the general field editor from v0 but is only load-bearing for reopen; close owns the closed transition (sets closed_at/closed_reason).",
   "type": "epic",
   "priority": 0,
-  "status": "open",
+  "status": "closed",
+  "comments": [
+    {
+      "id": "cmt-ca1875f3",
+      "author": "peterw",
+      "body": "All sub-tickets closed: ding-30953da0 (b3f1ced), ding-320c9f6c (99bb354), ding-58e4aa68 (c3171cf), ding-cf032c8a (3dd7254), ding-a4f5767d (422ede9), ding-8c352c98 (8fdfc3e).",
+      "created_at": "2026-10-18T00:12:25.776553215Z"
+    }
+  ],
   "created_at": "2026-10-17T23:59:54.87730735Z",
-  "updated_at": "2026-10-17T23:59:54.87730735Z",
-  "version": 1,
-  "hash": "8250728248c28df8d5e88f327e41e147ca0361bb5ff2c70d6d61899ac7ef18e5"
+  "updated_at": "2026-10-18T00:12:25.788720596Z",
+  "closed_at": "2026-10-18T00:12:25.788720596Z",
+  "version": 3,
+  "hash": "779c00ffa2790fd3756d6475c6b87d59e3fa9a62639468b516d487c0a8fcc51b"
 }

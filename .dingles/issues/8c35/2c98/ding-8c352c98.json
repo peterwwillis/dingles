@@ -4,14 +4,23 @@
   "description": "README: remove update --status examples (incl. the false 'Update status AND add a comment atomically' example at line 272), document dingles reopen, ensure all examples show flags-then-ID or note order no longer matters. Update generated AGENTS.md text in cmd/dingles/main.go (workflow mentions) accordingly. Regenerate AGENTS.md in this repo via dingles init --agents.",
   "type": "task",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "parent": "ding-d1ac9e27",
   "depends_on": [
     "ding-320c9f6c",
     "ding-58e4aa68"
   ],
+  "comments": [
+    {
+      "id": "cmt-7b1e9011",
+      "author": "peterw",
+      "body": "Done: README/DESIGN/TESTING updated (reopen documented, --status removed, false atomic example replaced), .dingles/README.md regenerated with reopen guidance. make build green.",
+      "created_at": "2026-10-18T00:12:23.352354455Z"
+    }
+  ],
   "created_at": "2026-10-17T23:59:54.937928626Z",
-  "updated_at": "2026-10-17T23:59:54.937928626Z",
-  "version": 1,
-  "hash": "36e611f194c6f2a375b79084c9b2c44f8f4af6e048c01be5976014418b3e5148"
+  "updated_at": "2026-10-18T00:12:23.36234648Z",
+  "closed_at": "2026-10-18T00:12:23.36234648Z",
+  "version": 3,
+  "hash": "6f0366b14e7fa3a29d00976bada8fc3c24ef55192ee95e5d358c45dead11ac92"
 }
