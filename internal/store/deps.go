@@ -36,3 +36,27 @@ func checkCircularDeps(listIssues func() ([]*types.Issue, error), id string, dep
 	}
 	return nil
 }
+
+// applyIssueFields applies the settable fields of an update to issue in
+// place; empty strings and nil pointers mean "unchanged". Shared by the
+// update write paths of both store implementations.
+func applyIssueFields(issue *types.Issue, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority) {
+	if title != "" {
+		issue.Title = title
+	}
+	if description != "" {
+		issue.Description = description
+	}
+	if assignee != "" {
+		issue.Assignee = assignee
+	}
+	if parent != "" {
+		issue.Parent = parent
+	}
+	if issueType != "" {
+		issue.Type = issueType
+	}
+	if priority != nil {
+		issue.Priority = *priority
+	}
+}

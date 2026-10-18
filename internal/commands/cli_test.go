@@ -414,3 +414,40 @@ func TestCLI_Compact(t *testing.T) {
 		t.Error("open issue should remain after compact")
 	}
 }
+
+func TestCLI_Update_AllOrNothing(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Atomic", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	cli.Close(created.ID, "done", false, false)
+
+	// Field change + comment on a closed issue must fail entirely: no
+	// comment may be applied either.
+	_, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "should not land", "bob", false, false)
+	if err == nil {
+		t.Fatal("expected error for field change on closed issue")
+	}
+	issue, err := cli.GetIssue(created.ID)
+	if err != nil {
+		t.Fatalf("get failed: %v", err)
+	}
+	if issue.Title != "Atomic" {
+		t.Errorf("title changed despite failed update: %q", issue.Title)
+	}
+	if len(issue.Comments) != 0 {
+		t.Errorf("comment applied despite failed update: %d comments", len(issue.Comments))
+	}
+
+	// Invalid priority + comment must also apply nothing.
+	if _, err := cli.Update(created.ID, "", "", "", "", "", ptrInt(99), nil, "should not land", "bob", false, true); err == nil {
+		t.Fatal("expected error for invalid priority")
+	}
+	issue, _ = cli.GetIssue(created.ID)
+	if len(issue.Comments) != 0 {
+		t.Errorf("comment applied despite invalid priority: %d comments", len(issue.Comments))
+	}
+	if issue.Title != "Atomic" {
+		t.Errorf("title changed despite invalid priority: %q", issue.Title)
+	}
+}
+
+func ptrInt(i int) *int { return &i }

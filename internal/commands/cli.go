@@ -158,6 +158,17 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 }
 
 func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn []string, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil
+	if !hasChanges && comment == "" {
+		return nil, fmt.Errorf("no changes provided")
+	}
+
+	// Validate everything before any store call so a failing command can
+	// never leave a partially applied update behind.
+	if priority != nil && (*priority < 0 || *priority > 4) {
+		return nil, fmt.Errorf("invalid priority: %d (valid range: 0-4)", *priority)
+	}
+
 	var p *types.Priority
 	if priority != nil {
 		pr := types.Priority(*priority)
@@ -166,27 +177,21 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 
 	it := types.IssueType(issueType)
 
-	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil
-
 	var issue *types.Issue
 	var err error
 
 	if hasChanges {
-		issue, err = c.store.UpdateIssue(id, title, description, assignee, parent, it, p, dependsOn, force)
+		// Fields and comment (if any) land in a single store write so the
+		// update is all-or-nothing.
+		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, comment, author, force)
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	if comment != "" {
+	} else {
 		issue, err = c.store.AddComment(id, author, comment, force)
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	if issue == nil {
-		return nil, fmt.Errorf("no changes provided")
 	}
 
 	if autoCommit && c.git != nil {

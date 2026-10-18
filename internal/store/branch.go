@@ -291,24 +291,7 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 		}
 	}
 
-	if title != "" {
-		issue.Title = title
-	}
-	if description != "" {
-		issue.Description = description
-	}
-	if assignee != "" {
-		issue.Assignee = assignee
-	}
-	if parent != "" {
-		issue.Parent = parent
-	}
-	if issueType != "" {
-		issue.Type = issueType
-	}
-	if priority != nil {
-		issue.Priority = *priority
-	}
+	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
 	if dependsOn != nil {
 		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
 			return nil, err
@@ -389,6 +372,58 @@ func (s *BranchStore) ReopenIssue(id string, force bool) (*types.Issue, error) {
 	issue.Status = types.StatusOpen
 	issue.ClosedReason = ""
 	issue.ClosedAt = nil
+	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
+
+	if err := s.writeIssue(issue); err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
+// UpdateIssueWithComment applies field changes and appends a comment as a
+// single atomic write: either both land or neither does.
+func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, comment, author string, force bool) (*types.Issue, error) {
+	if s.git != nil {
+		if err := s.Sync(); err != nil {
+			return nil, err
+		}
+	}
+
+	issue, err := s.GetIssue(id)
+	if err != nil {
+		return nil, err
+	}
+
+	if !force && issue.Status == types.StatusClosed {
+		return nil, &types.ConflictError{
+			IssueID:  id,
+			Reason:   "cannot modify closed issue",
+			Current:  issue,
+			Expected: issue.Version,
+		}
+	}
+
+	if dependsOn != nil {
+		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
+			return nil, err
+		}
+	}
+
+	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
+	if dependsOn != nil {
+		issue.DependsOn = dependsOn
+	}
+	if comment != "" {
+		issue.Comments = append(issue.Comments, types.Comment{
+			ID:        types.GenerateCommentID(id, comment),
+			Author:    author,
+			Body:      comment,
+			CreatedAt: time.Now().UTC(),
+		})
+	}
 	issue.UpdatedAt = time.Now().UTC()
 	issue.Version++
 	issue.Hash = issue.CalculateHash()

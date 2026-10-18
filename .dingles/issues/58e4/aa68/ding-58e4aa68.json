@@ -4,13 +4,22 @@
   "description": "Per design decision: reopen owns the closed-\u003eopen transition, claim owns open-\u003ein_progress, close owns -\u003eclosed. Drop --status flag from cmdUpdate, status param from CLI.Update and Store.UpdateIssue (both impls); remove store-level isReopen special case (superseded by ReopenIssue). Update help text. Migrate cli_test.go:169 reopen test to the new command. update --status must now be an unknown-flag fatal error pointing at close/claim/reopen.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "parent": "ding-d1ac9e27",
   "depends_on": [
     "ding-320c9f6c"
   ],
+  "comments": [
+    {
+      "id": "cmt-1ce4ed7f",
+      "author": "peterw",
+      "body": "Done: --status removed from cmdUpdate, CLI.Update, Store.UpdateIssue (both impls); isReopen special case removed; reopen tests migrated; make build green.",
+      "created_at": "2026-10-18T00:07:20.016750383Z"
+    }
+  ],
   "created_at": "2026-10-17T23:59:54.906379854Z",
-  "updated_at": "2026-10-17T23:59:54.906379854Z",
-  "version": 1,
-  "hash": "1c0ecdecb83058685d1dc4285d05b4af153e096e3202b85a93b63b11de6780bc"
+  "updated_at": "2026-10-18T00:07:20.025514222Z",
+  "closed_at": "2026-10-18T00:07:20.025514222Z",
+  "version": 3,
+  "hash": "5a1940fcc665ae402f5b2a6a43f06a3843f24123d786d5591535579f85a8d843"
 }
