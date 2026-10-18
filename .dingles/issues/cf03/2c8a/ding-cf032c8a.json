@@ -4,13 +4,22 @@
   "description": "Today CLI.Update applies store.UpdateIssue then AddComment; a failure in the second leaves the first applied. Refactor: fetch issue once, run ALL guards (existence, closed-issue rules for fields and comment, dependency checks) before any write, then perform mutations. Any command failure must result in zero changes to .dingles state.",
   "type": "bug",
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "parent": "ding-d1ac9e27",
   "depends_on": [
     "ding-58e4aa68"
   ],
+  "comments": [
+    {
+      "id": "cmt-0f1d1da1",
+      "author": "peterw",
+      "body": "Done: Store.UpdateIssueWithComment (single atomic write, both modes), applyIssueFields helper, CLI.Update pre-validation (priority range, no-op guard). Atomicity test added. make build green.",
+      "created_at": "2026-10-18T00:09:21.257781776Z"
+    }
+  ],
   "created_at": "2026-10-17T23:59:54.916875589Z",
-  "updated_at": "2026-10-17T23:59:54.916875589Z",
-  "version": 1,
-  "hash": "52f5da0a8a646311fed6a3fe5c5bddc11c418a80c56bc8bc518b56a061980fd5"
+  "updated_at": "2026-10-18T00:09:21.26931999Z",
+  "closed_at": "2026-10-18T00:09:21.26931999Z",
+  "version": 3,
+  "hash": "b7e41d2503a656a5c3cfd1636dcd54f436e060c4d10b90de752857bdeff2f57a"
 }
