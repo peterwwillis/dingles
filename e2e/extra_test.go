@@ -122,8 +122,8 @@ func TestDinglesE2EReopen(t *testing.T) {
 	}
 
 	run("close", "--reason", "done", id)
-	updateOut := run("update", "--status", "0", "--force", id)
-	if !strings.Contains(updateOut, "Updated issue") {
+	updateOut := run("reopen", "--force", id)
+	if !strings.Contains(updateOut, "Reopened issue") {
 		t.Fatalf("Reopen failed: %s", updateOut)
 	}
 
@@ -178,8 +178,8 @@ func TestDinglesE2EReopenWithoutForce(t *testing.T) {
 
 	run("close", "--reason", "done", id)
 
-	updateOut := run("update", "--status", "0", id)
-	if !strings.Contains(updateOut, "Updated issue") {
+	updateOut := run("reopen", id)
+	if !strings.Contains(updateOut, "Reopened issue") {
 		t.Fatalf("Reopen without --force should work: %s", updateOut)
 	}
 

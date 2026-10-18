@@ -69,34 +69,22 @@ func TestBranchStore(t *testing.T) {
 	t.Run("UpdateIssue", func(t *testing.T) {
 		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		status := types.StatusInProgress
-		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", "", "", nil, &status, nil, false)
+		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", "", "", nil, nil, false)
 		if err != nil {
 			t.Fatalf("failed to update issue: %v", err)
 		}
 		if updated.Title != "Updated Title" {
 			t.Errorf("expected title 'Updated Title', got '%s'", updated.Title)
 		}
-		if updated.Status != types.StatusInProgress {
-			t.Errorf("expected status 'in_progress', got '%s'", updated.Status)
-		}
-	})
-
-	t.Run("UpdateIssue_InvalidStatus", func(t *testing.T) {
-		created, _ := s.CreateIssue("Invalid Status Update", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-
-		invalid := types.Status("completed")
-		_, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, &invalid, nil, false)
-		if err == nil {
-			t.Fatal("expected error for invalid status, got nil")
+		if updated.Status != types.StatusOpen {
+			t.Errorf("expected status to stay 'open', got '%s'", updated.Status)
 		}
 	})
 
 	t.Run("UpdateIssue_AllFields", func(t *testing.T) {
 		created, _ := s.CreateIssue("All Fields", "desc", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
-		status := types.StatusInProgress
 		priority := types.PriorityP2
-		updated, err := s.UpdateIssue(created.ID, "New Title", "New Desc", "bob", "parent-1", types.TypeBug, &priority, &status, nil, false)
+		updated, err := s.UpdateIssue(created.ID, "New Title", "New Desc", "bob", "parent-1", types.TypeBug, &priority, nil, false)
 		if err != nil {
 			t.Fatalf("failed to update: %v", err)
 		}
@@ -118,8 +106,8 @@ func TestBranchStore(t *testing.T) {
 		if updated.Priority != types.PriorityP2 {
 			t.Errorf("priority: got %d, want %d", updated.Priority, types.PriorityP2)
 		}
-		if updated.Status != types.StatusInProgress {
-			t.Errorf("status: got %s, want %s", updated.Status, types.StatusInProgress)
+		if updated.Status != types.StatusOpen {
+			t.Errorf("status: got %s, want %s", updated.Status, types.StatusOpen)
 		}
 	})
 

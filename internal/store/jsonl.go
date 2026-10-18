@@ -256,14 +256,13 @@ type eventLine struct {
 	Data    json.RawMessage
 }
 
-func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, status *types.Status, dependsOn []string, force bool) (*types.Issue, error) {
+func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
 	}
 
-	isReopen := status != nil && *status == types.StatusOpen && issue.Status == types.StatusClosed
-	if !force && issue.Status == types.StatusClosed && !isReopen {
+	if !force && issue.Status == types.StatusClosed {
 		return nil, &types.ConflictError{
 			IssueID:  id,
 			Reason:   "cannot modify closed issue",
@@ -289,16 +288,6 @@ func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string
 	}
 	if priority != nil {
 		issue.Priority = *priority
-	}
-	if status != nil {
-		if !status.IsValid() {
-			return nil, fmt.Errorf("invalid status: %q (valid values: open, in_progress, closed)", *status)
-		}
-		issue.Status = *status
-		if issue.Status == types.StatusOpen {
-			issue.ClosedReason = ""
-			issue.ClosedAt = nil
-		}
 	}
 	if dependsOn != nil {
 		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {

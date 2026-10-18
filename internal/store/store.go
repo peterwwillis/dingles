@@ -13,7 +13,7 @@ type Store interface {
 	CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error)
 	GetIssue(id string) (*types.Issue, error)
 	ListIssues() ([]*types.Issue, error)
-	UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, status *types.Status, dependsOn []string, force bool) (*types.Issue, error)
+	UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, force bool) (*types.Issue, error)
 	CloseIssue(id, reason string, force bool) (*types.Issue, error)
 	ReopenIssue(id string, force bool) (*types.Issue, error)
 	DeleteIssue(id string, force bool) error

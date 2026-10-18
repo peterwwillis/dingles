@@ -34,7 +34,6 @@ var (
 	flagDryRun      bool
 	flagMode        string
 	flagPriority    int
-	flagStatus      int
 	flagType        string
 	flagAssignee    string
 	flagParent      string
@@ -435,7 +434,6 @@ Options:
   --description string   New description
   --assignee string      New assignee
   --priority int         New priority (0-4)
-  --status int           New status (0=open, 1=in_progress, 2=closed)
   --depends-on string    Comma-separated dependency IDs
   --commit               Auto-commit changes
   --force                Force operation (override conflicts)
@@ -443,7 +441,6 @@ Options:
 
 Example:
   dingles update --priority 0 ding-abc123
-  dingles update --status 1 ding-abc123
   dingles update --edit ding-abc123
 `)
 	case "close":
@@ -1455,7 +1452,6 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagDescription, "description", "", "New description")
 	flagUpdate.StringVar(&flagAssignee, "assignee", "", "New assignee")
 	flagUpdate.IntVar(&flagPriority, "priority", -1, "New priority (0-4)")
-	flagUpdate.IntVar(&flagStatus, "status", -1, "New status (0=open, 1=in_progress, 2=closed)")
 	flagUpdate.StringVar(&flagType, "type", "", "New issue type (task, bug, epic)")
 	flagUpdate.StringVar(&flagParent, "parent", "", "New parent issue ID")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
@@ -1474,7 +1470,6 @@ func cmdUpdate() error {
 		fmt.Println("  --description string    New description")
 		fmt.Println("  --assignee string       New assignee")
 		fmt.Println("  --priority int          New priority (0-4)")
-		fmt.Println("  --status int            New status (0=open, 1=in_progress, 2=closed)")
 		fmt.Println("  --type string           New issue type (task, bug, epic)")
 		fmt.Println("  --parent string         New parent issue ID")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
@@ -1487,12 +1482,11 @@ func cmdUpdate() error {
 		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
 	// The globals start at zero values; the FlagSet registrations below seed
-	// the sentinel defaults (-1 priority/status, "" type) so only explicitly
+	// the sentinel defaults (-1 priority, "" type) so only explicitly
 	// passed flags register as changes. parseCommandArgs extracts the
 	// positional issue ID first so flag order never matters.
 	flagPriority = -1
 	flagType = ""
-	flagStatus = -1
 	parseCommandArgs(flagUpdate, os.Args[2:])
 
 	if err := requirePositionals(flagUpdate, 1, "exactly one issue ID"); err != nil {
@@ -1504,12 +1498,6 @@ func cmdUpdate() error {
 	cli, err := getCLI()
 	if err != nil {
 		return err
-	}
-
-	var statusPtr *int
-	if flagStatus >= 0 {
-		statusPtr = &flagStatus
-		debug("Updating status to: %d", flagStatus)
 	}
 
 	var priorityPtr *int
@@ -1576,7 +1564,7 @@ func cmdUpdate() error {
 		if editComment != "" {
 			commentBody = editComment
 		}
-		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce); err != nil {
+		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce); err != nil {
 			return err
 		}
 		info("Updated issue %s", id)
@@ -1595,7 +1583,7 @@ func cmdUpdate() error {
 	debug("Updating issue: %s", id)
 	verbose("Updating issue: %s", id)
 
-	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, statusPtr, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce)
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}

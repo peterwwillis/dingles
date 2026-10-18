@@ -45,9 +45,8 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 4. Update
-	status := 1
 	priority := 2
-	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &status, &priority, nil, "", "", false, false)
+	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &priority, nil, "", "", false, false)
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -211,8 +210,7 @@ func TestReopenClosedIssue(t *testing.T) {
 	issue, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	cli.Close(issue.ID, "done", false, false)
 
-	status := 0
-	reopened, err := cli.Update(issue.ID, "", "", "", "", "", &status, nil, nil, "", "", false, true)
+	reopened, err := cli.Reopen(issue.ID, false, false)
 	if err != nil {
 		t.Fatalf("reopen failed: %v", err)
 	}

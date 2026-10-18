@@ -157,23 +157,7 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 	return issue, nil
 }
 
-func (c *CLI) Update(id, title, description, assignee, parent, issueType string, status, priority *int, dependsOn []string, comment, author string, autoCommit, force bool) (*types.Issue, error) {
-	var st *types.Status
-	if status != nil {
-		s := types.Status("")
-		switch *status {
-		case 0:
-			s = types.StatusOpen
-		case 1:
-			s = types.StatusInProgress
-		case 2:
-			s = types.StatusClosed
-		default:
-			return nil, fmt.Errorf("invalid status: %d (0=open, 1=in_progress, 2=closed)", *status)
-		}
-		st = &s
-	}
-
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn []string, comment, author string, autoCommit, force bool) (*types.Issue, error) {
 	var p *types.Priority
 	if priority != nil {
 		pr := types.Priority(*priority)
@@ -182,13 +166,13 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 
 	it := types.IssueType(issueType)
 
-	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || status != nil || priority != nil || dependsOn != nil
+	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil
 
 	var issue *types.Issue
 	var err error
 
 	if hasChanges {
-		issue, err = c.store.UpdateIssue(id, title, description, assignee, parent, it, p, st, dependsOn, force)
+		issue, err = c.store.UpdateIssue(id, title, description, assignee, parent, it, p, dependsOn, force)
 		if err != nil {
 			return nil, err
 		}
