@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"peterw.io/dingles/internal/commands"
+	"peterw.io/dingles/internal/editor"
 	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/store"
 	"peterw.io/dingles/internal/types"
@@ -136,9 +137,9 @@ func getIssuesBranch(repoPath string) string {
 }
 
 func editInEditor(content string) (string, error) {
-	editor := os.Getenv("EDITOR")
-	if editor == "" {
-		editor = "vi"
+	editorValue := os.Getenv("EDITOR")
+	if editorValue == "" {
+		editorValue = "vi"
 	}
 
 	tmpfile, err := os.CreateTemp("", "dingles-edit-*")
@@ -154,7 +155,8 @@ func editInEditor(content string) (string, error) {
 	}
 	tmpfile.Close()
 
-	cmd := exec.Command(editor, tmpPath)
+	program, editorArgs := editor.Split(editorValue)
+	cmd := exec.Command(program, append(editorArgs, tmpPath)...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
