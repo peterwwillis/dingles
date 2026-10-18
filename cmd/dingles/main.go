@@ -1066,8 +1066,14 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 
 **IMPORTANT**: Do NOT use markdown TODOs, task lists, or external issue trackers.
 
-<!-- END DINGLES INTEGRATION -->
-`
+` +
+		"**NEVER read, grep, or parse the `.dingles/` store directly** — enumerate and\n" +
+		"search only via the CLI (`dingles list` / `ready` / `show`). The store's file\n" +
+		"layout is an implementation detail; hand-handling it corrupts state.\n\n" +
+		"**Change issue state only with `claim` / `close`** (`update` has no `--status`\n" +
+		"flag). Set priority with `dingles update --priority`, reassign with\n" +
+		"`dingles claim --assignee`.\n\n" +
+		"<!-- END DINGLES INTEGRATION -->\n"
 }
 
 func getDingablesReadme() string {
@@ -1108,6 +1114,7 @@ func getDingablesReadme() string {
 		"## Rules\n\n" +
 		"- Use dingles for ALL task tracking\n" +
 		"- Create issues when discovering new work.\n" +
+		"- Change issue state only with `claim` / `close` — `update` has no `--status` flag; set priority with `dingles update --priority`.\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +

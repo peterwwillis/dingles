@@ -48,6 +48,7 @@
 
 - Use dingles for ALL task tracking
 - Create issues when discovering new work.
+- Change issue state only with `claim` / `close` — `update` has no `--status` flag; set priority with `dingles update --priority`.
 - Use `dingles ready` before asking "what should I work on?"
 - Use `--depends-on` to link discovered work and prevent duplicating effort.
 - Add progress comments as work proceeds with `dingles update --comment`.
