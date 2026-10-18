@@ -438,6 +438,16 @@ Options:
 Example:
   dingles show ding-abc123
 `)
+	case "edit":
+		fmt.Print(`Usage: dingles edit [options] <issue-id>
+
+Edit an issue in your $EDITOR. This is a shorthand for
+'dingles update <issue-id> --edit'; all update options also apply.
+
+Example:
+  dingles edit ding-abc123
+  dingles edit --comment "re-prioritized" ding-abc123
+`)
 	case "update":
 		fmt.Print(`Usage: dingles update [options] <issue-id>
 
@@ -656,6 +666,12 @@ func run() error {
 	case "show":
 		return cmdShow()
 	case "update":
+		return cmdUpdate()
+	case "edit":
+		// 'dingles edit <id>' is an alias of 'dingles update <id> --edit':
+		// the capability only existed as a flag, which made it hard to
+		// discover (ding-55b2708c).
+		os.Args = append([]string{os.Args[0], "update", "--edit"}, os.Args[2:]...)
 		return cmdUpdate()
 	case "close":
 		return cmdClose()
@@ -2238,6 +2254,7 @@ Commands:
   list              List all issues
   show              Show issue details
   update            Update an issue
+  edit              Edit an issue in $EDITOR (alias of 'update --edit')
   close             Close an issue
   reopen            Reopen a closed issue
   claim             Claim an issue (mark as in_progress)

@@ -56,6 +56,7 @@ dingles reopen ding-abc123
 | `dingles list` | List all issues |
 | `dingles show <id>` | Show issue details |
 | `dingles update <id>` | Update an issue |
+| `dingles edit <id>` | Edit an issue in $EDITOR (alias of `update --edit`) |
 | `dingles close <id>` | Close an issue |
 | `dingles reopen <id>` | Reopen a closed issue |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
