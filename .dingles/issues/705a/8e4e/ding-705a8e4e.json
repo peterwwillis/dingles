@@ -1,0 +1,12 @@
+{
+  "id": "ding-705a8e4e",
+  "title": "Fix 'dingles [global-flag] help \u003ccmd\u003e' mis-resolving help topic",
+  "description": "parseGlobalFlagsAndFilter() sets helpCmd from os.Args[2] assuming 'dingles help \u003ccmd\u003e' with help at index 1. When a global flag precedes the command word (e.g. 'dingles --no-git help reopen'), os.Args[2] is 'help' itself, so showCommandHelp('help') runs and prints 'Unknown command: help'. Discovered during the parsing-safety overhaul while probing with --no-git. Fix: find the help topic relative to the help word's actual position in the remaining args (or ignore topics that equal 'help'), and ideally treat 'help \u003ccmd\u003e' as equivalent to '\u003ccmd\u003e --help' everywhere.",
+  "type": "bug",
+  "priority": 3,
+  "status": "open",
+  "created_at": "2026-10-18T00:13:35.582816132Z",
+  "updated_at": "2026-10-18T00:13:35.582816132Z",
+  "version": 1,
+  "hash": "4e07fa13435d951c6b74489293e1f4a97088ea68b571b4d4febef30c51906745"
+}

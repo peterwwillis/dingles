@@ -1,0 +1,12 @@
+{
+  "id": "ding-a4aade63",
+  "title": "Add --comment to dingles claim",
+  "description": "claim currently accepts only --assignee/--commit/--sync/--force. Agents claiming a ticket commonly want to record that work started in the same call ('dingles claim \u003cid\u003e --comment \"Starting implementation\"'); today that requires a separate 'dingles update --comment' call. Implementation: register a --comment string flag in cmdClaim, pass the author through (respect --author and $USER like update), and apply the comment atomically after (or within) the claim transition — consider a combined ClaimIssue+comment store write to preserve the all-or-nothing guarantee established for CLI.Update (see 3dd7254). Add CLI-level and e2e tests including the closed-issue and flag-order cases.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "created_at": "2026-10-18T00:13:35.59310705Z",
+  "updated_at": "2026-10-18T00:13:35.59310705Z",
+  "version": 1,
+  "hash": "38299959dcc7d5838e723bd00207a56c6e8bb8911e3e0bcb4308c38b5fe44645"
+}
