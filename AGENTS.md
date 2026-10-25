@@ -1,5 +1,25 @@
 # Agent Instructions
 
+
+<!-- BEGIN DINGLES INTEGRATION -->
+
+## Issue Tracking
+
+This project uses **dingles** for issue tracking. Read [.dingles/README.md](.dingles/README.md) for full instructions.
+
+**IMPORTANT**: Do NOT use markdown TODOs, task lists, or external issue trackers.
+
+**NEVER read, grep, or parse the `.dingles/` store directly** — enumerate and
+search only via the CLI (`dingles list` / `ready` / `show`). The store's file
+layout is an implementation detail; hand-handling it corrupts state.
+
+**Change issue state only with `claim` / `close`** (`update` has no `--status`
+flag). Set priority with `dingles update --priority`, reassign with
+`dingles claim --assignee`.
+
+<!-- END DINGLES INTEGRATION -->
+
+
 ## Development Practices
 
 ### Running Tests
@@ -29,23 +49,6 @@ rm -rf "$TMPDIR"
 mkdir /tmp/test-myapp
 ```
 
-<!-- BEGIN DINGLES INTEGRATION -->
-
-## Issue Tracking
-
-This project uses **dingles** for issue tracking. Read [.dingles/README.md](.dingles/README.md) for full instructions.
-
-**IMPORTANT**: Do NOT use markdown TODOs, task lists, or external issue trackers.
-
-**NEVER read, grep, or parse the `.dingles/` store directly** — enumerate and
-search only via the CLI (`dingles list` / `ready` / `show`). The store's file
-layout is an implementation detail; hand-handling it corrupts state.
-
-**Change issue state only with `claim` / `close`** (`update` has no `--status`
-flag). Set priority with `dingles update --priority`, reassign with
-`dingles claim --assignee`.
-
-<!-- END DINGLES INTEGRATION -->
 
 ## Changelog
 
