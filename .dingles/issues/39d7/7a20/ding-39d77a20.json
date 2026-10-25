@@ -5,8 +5,16 @@
   "type": "feature",
   "priority": 2,
   "status": "open",
+  "comments": [
+    {
+      "id": "cmt-271f21dd",
+      "author": "peterw",
+      "body": "Configuration Options for Storage Mode (User-Editable Config File):\n\n**storage_mode** (current|branch = 'current' by default):\n- \"current\": Store issue JSON files in the current working branch (default)\n- \"branch\": Store issue JSON files in a dedicated git branch\n\n**issues_branch** (branch name when storage_mode=branch, default='issues'):\n- The name of the branch to use for storing issues when storage_mode='branch'\n- Can be customized to any name like 'tickets', 'bugs', etc.\n\n**auto_commit** (true|false = 'false' by default):\n- Automatically commit changes after operations\n- When true, each dingles operation that modifies issues will trigger a commit\n\n**auto_fetch** (true|false = 'false' by default):\n- Fetch and pull from remote before operations\n- When true, dingles will sync with remote repository before working\n\n**auto_push** (true|false = 'false' by default):\n- Push committed changes after operations\n- When true, after auto_commit, changes are pushed to remote\n\n**Configuration File Purpose**:\n- Created by 'dingles init' command\n- Serves as BOTH documentation AND live configuration\n- Shows current values with example alternate values and explanations\n- User can edit it manually to customize behavior\n- JSON format for machine readability, but human-readable with inline comments/explanations",
+      "created_at": "2026-10-25T22:32:15.179875846Z"
+    }
+  ],
   "created_at": "2026-10-25T22:31:46.305207323Z",
-  "updated_at": "2026-10-25T22:31:46.305207323Z",
-  "version": 1,
-  "hash": "2bb1f59db00b2c65668d8adbd3e9529d2f9f6ec2529fc58754d21cf03bce28f0"
+  "updated_at": "2026-10-25T22:32:15.179882769Z",
+  "version": 2,
+  "hash": "e9d7bfcca00b4c7e3f6c46f66aaf6244ae69803cb282dfb67160a5b6b96a245a"
 }
