@@ -32,6 +32,15 @@ make build
 
 This runs unit, integration, and E2E tests. Use `make test-unit`, `make test-integration`, or `make test-e2e` for individual test layers.
 
+### File Committing
+
+**Always commit your changes when work is complete.** Before completing a task:
+
+1. Run tests: `make build`
+2. Review changes
+3. Commit with a clear message: `git add . && git commit -m "feat: your description"\`
+4. Never leave intermediate states uncommitted in your working directory
+
 ### Temporary Directories
 
 When creating temporary directories for testing or development:
