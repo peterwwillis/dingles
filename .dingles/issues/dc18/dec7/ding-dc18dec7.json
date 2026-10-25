@@ -1,0 +1,12 @@
+{
+  "id": "ding-dc18dec7",
+  "title": "Add status option to update command, remove reopen command",
+  "description": "There is no way to move a ticket from \"in progress\" status back to \"open\". The reopen command only works for changing closed tickets back to open, but does not allow changing in progress tickets to open.\n\n**Current Behavior:**\n- `dingles reopen \u003cid\u003e` only works for tickets with status \"closed\"\n- No command exists to change \"in progress\" tickets to \"open\"\n- Users must manually edit status if they want to move a ticket back to open\n\n**Desired Behavior:**\n- Remove the standalone `reopen` command entirely\n- Add a `--status` option to the `dingles update` command\n- The `--status` flag should allow changing status to any valid value (open, in_progress, closed, etc.)\n- Change from \"closed\" to \"open\" is one of many valid status transitions\n- Preserve existing reopen functionality through `dingles update --status open` instead",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-10-25T23:03:35.897155065Z",
+  "updated_at": "2026-10-25T23:03:35.897155065Z",
+  "version": 1,
+  "hash": "3696c1630705774b751c6cb282a7f84461df8fbe34e26df7d99f79889a842bfd"
+}
