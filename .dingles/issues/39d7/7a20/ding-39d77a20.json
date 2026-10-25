@@ -1,0 +1,12 @@
+{
+  "id": "ding-39d77a20",
+  "title": "Add optional isolated storage branch for dingles issues",
+  "description": "Add optional isolated storage branch for dingles issues.\n\n**Current Behavior:**\n- When dingles is initialized, issue JSON files are stored in the current branch\n- No configuration file exists that defines storage options\n- No way to optionally store issues in a dedicated branch\n\n**Required Features:**\n\n1. **Config File Initialization:**\n   - Create  by default during Initialized dingles in /home/peterw/git/CODEBERG.ORG/MUTABLECC/dingles/main/.dingles\nMode: branch, Auto-sync: false\n   - Populate with current defaults AND example alternate values/explanations for each option\n   - Make it user-editable so they can switch between storage modes\n\n2. **Storage Options:**\n   -  - Current branch vs dedicated branch (default: 'current')\n   -  - Name of dedicated branch for issues (default: 'issues')\n   -  - Whether operations should auto-commit (default: false)\n   -  - Whether to fetch/pull before operations (default: false, local-work only)\n   -  - Whether to push after operations (default: false, explicit-only)\n\n3. **Dedicated Branch Workflow:**\n   - When  is 'branch', use the configured \n   - Support automatic retrieval of current tickets from that branch\n   - Support local branch work without affecting remote\n   - Respect , , and  flags\n\n4. **Configuration File Content Example:**\n   The config file should be a human-readable documentation that also serves as the live config, showing current/default values and explaining alternative options.",
+  "type": "feature",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-10-25T22:31:46.305207323Z",
+  "updated_at": "2026-10-25T22:31:46.305207323Z",
+  "version": 1,
+  "hash": "2bb1f59db00b2c65668d8adbd3e9529d2f9f6ec2529fc58754d21cf03bce28f0"
+}
