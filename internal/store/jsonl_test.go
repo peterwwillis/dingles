@@ -72,7 +72,7 @@ func TestStore(t *testing.T) {
 	t.Run("UpdateIssue", func(t *testing.T) {
 		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", "", "", nil, nil, false)
+		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", "", "", nil, nil, nil, false)
 		if err != nil {
 			t.Fatalf("failed to update issue: %v", err)
 		}
@@ -560,29 +560,55 @@ func TestNew(t *testing.T) {
 	})
 }
 
-func TestJSONLStore_ReopenIssue(t *testing.T) {
+func TestJSONLStore_UpdateStatus(t *testing.T) {
 	tmpDir := t.TempDir()
 	s, err := New(tmpDir, types.ModeJSONL, nil)
 	if err != nil {
 		t.Fatalf("failed to create store: %v", err)
 	}
 
-	created, err := s.CreateIssue("Reopen Test", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, false)
+	created, err := s.CreateIssue("Status Test", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, false)
 	if err != nil {
 		t.Fatalf("failed to create issue: %v", err)
 	}
 
-	closed, err := s.CloseIssue(created.ID, "done", false)
+	// open -> in_progress -> open: no close metadata is involved, and the
+	// transition back to open must work without --force (ding-dc18dec7).
+	inProgress := types.StatusInProgress
+	moved, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &inProgress, false)
 	if err != nil {
-		t.Fatalf("failed to close issue: %v", err)
+		t.Fatalf("failed to move issue to in_progress: %v", err)
 	}
-	if closed.ClosedAt == nil || closed.ClosedReason != "done" {
-		t.Fatalf("expected close metadata to be set")
+	if moved.Status != types.StatusInProgress {
+		t.Errorf("status: got %s, want in_progress", moved.Status)
 	}
 
-	reopened, err := s.ReopenIssue(created.ID, false)
+	open := types.StatusOpen
+	backToOpen, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &open, false)
 	if err != nil {
-		t.Fatalf("failed to reopen issue: %v", err)
+		t.Fatalf("failed to move in_progress issue back to open: %v", err)
+	}
+	if backToOpen.Status != types.StatusOpen {
+		t.Errorf("status: got %s, want open", backToOpen.Status)
+	}
+
+	// open -> closed via update stamps the close metadata...
+	closedStatus := types.StatusClosed
+	closed, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &closedStatus, false)
+	if err != nil {
+		t.Fatalf("failed to close via update: %v", err)
+	}
+	if closed.Status != types.StatusClosed {
+		t.Errorf("status: got %s, want closed", closed.Status)
+	}
+	if closed.ClosedAt == nil {
+		t.Error("expected closed_at to be stamped when entering closed")
+	}
+
+	// ...and closed -> open clears it, again without --force.
+	reopened, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &open, false)
+	if err != nil {
+		t.Fatalf("failed to reopen closed issue: %v", err)
 	}
 	if reopened.Status != types.StatusOpen {
 		t.Errorf("status after reopen: got %s, want open", reopened.Status)
@@ -590,9 +616,7 @@ func TestJSONLStore_ReopenIssue(t *testing.T) {
 	if reopened.ClosedAt != nil || reopened.ClosedReason != "" {
 		t.Errorf("expected close metadata to be cleared, got closed_at=%v closed_reason=%q", reopened.ClosedAt, reopened.ClosedReason)
 	}
-
-	// Reopening an issue that is not closed is an error.
-	if _, err := s.ReopenIssue(created.ID, false); err == nil {
-		t.Error("expected error reopening an open issue, got nil")
+	if reopened.Version != closed.Version+1 {
+		t.Errorf("expected version bump after reopen: got %d, want %d", reopened.Version, closed.Version+1)
 	}
 }

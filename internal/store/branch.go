@@ -270,7 +270,7 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 	return issues, nil
 }
 
-func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, force bool) (*types.Issue, error) {
+func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, force bool) (*types.Issue, error) {
 	if s.git != nil {
 		if err := s.Sync(); err != nil {
 			return nil, err
@@ -282,7 +282,9 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
+	// An explicit status is the sanctioned way out of the closed state, so
+	// it bypasses the "cannot modify closed issue" guard.
+	if status == nil && !force && issue.Status == types.StatusClosed {
 		return nil, &types.ConflictError{
 			IssueID:  id,
 			Reason:   "cannot modify closed issue",
@@ -292,6 +294,7 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 	}
 
 	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
+	applyStatusFields(issue, status, "")
 	if dependsOn != nil {
 		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
 			return nil, err
@@ -345,47 +348,9 @@ func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, e
 	return issue, nil
 }
 
-// ReopenIssue transitions a closed issue back to open, clearing the close
-// metadata. It is the lifecycle counterpart of CloseIssue: close is the only
-// door into the closed state, reopen is the only door back out.
-func (s *BranchStore) ReopenIssue(id string, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
-	}
-
-	issue, err := s.GetIssue(id)
-	if err != nil {
-		return nil, err
-	}
-
-	if !force && issue.Status != types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "issue is not closed",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
-	issue.Status = types.StatusOpen
-	issue.ClosedReason = ""
-	issue.ClosedAt = nil
-	issue.UpdatedAt = time.Now().UTC()
-	issue.Version++
-	issue.Hash = issue.CalculateHash()
-
-	if err := s.writeIssue(issue); err != nil {
-		return nil, err
-	}
-
-	return issue, nil
-}
-
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
-func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, comment, author string, force bool) (*types.Issue, error) {
+func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
 	if s.git != nil {
 		if err := s.Sync(); err != nil {
 			return nil, err
@@ -397,7 +362,9 @@ func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, p
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
+	// An explicit status is the sanctioned way out of the closed state, so
+	// it bypasses the "cannot modify closed issue" guard.
+	if status == nil && !force && issue.Status == types.StatusClosed {
 		return nil, &types.ConflictError{
 			IssueID:  id,
 			Reason:   "cannot modify closed issue",
@@ -413,6 +380,7 @@ func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, p
 	}
 
 	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
+	applyStatusFields(issue, status, "")
 	if dependsOn != nil {
 		issue.DependsOn = dependsOn
 	}

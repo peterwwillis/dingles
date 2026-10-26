@@ -42,6 +42,7 @@ var (
 	flagTags        string
 	flagDescription string
 	flagTitle       string
+	flagStatus      string
 	flagAgents      bool
 	flagShared      bool
 	flagEdit        bool
@@ -457,6 +458,7 @@ Options:
   --description string   New description
   --assignee string      New assignee
   --priority int         New priority (0-4)
+  --status string        New status (open, in_progress, closed)
   --depends-on string    Comma-separated dependency IDs
   --commit               Auto-commit changes
   --force                Force operation (override conflicts)
@@ -464,6 +466,8 @@ Options:
 
 Example:
   dingles update --priority 0 ding-abc123
+  dingles update --status in_progress ding-abc123
+  dingles update --status open ding-abc123
   dingles update --edit ding-abc123
 `)
 	case "close":
@@ -480,17 +484,14 @@ Example:
   dingles close --reason "Fixed" ding-abc123
 `)
 	case "reopen":
-		fmt.Print(`Usage: dingles reopen [options] <issue-id>
+		fmt.Print(`Usage: dingles update --status open <issue-id>
 
-Reopen a closed issue (moves it back to open and clears close metadata).
-
-Options:
-  --commit          Auto-commit changes
-  --sync            Commit and push changes
-  --force           Force operation (override conflicts)
+The 'reopen' command has been removed. Issue state now goes through
+'dingles update --status <status>', so any lifecycle transition is one
+command: closed -> open, in_progress -> open, open -> in_progress, etc.
 
 Example:
-  dingles reopen ding-abc123
+  dingles update --status open ding-abc123
 `)
 	case "claim":
 		fmt.Print(`Usage: dingles claim [options] <issue-id>
@@ -676,7 +677,8 @@ func run() error {
 	case "close":
 		return cmdClose()
 	case "reopen":
-		return cmdReopen()
+		// Removed in favour of a general status transition (ding-dc18dec7).
+		return fmt.Errorf("'reopen' was removed: use 'dingles update --status open <issue-id>' instead")
 	case "claim":
 		return cmdClaim()
 	case "ready":
@@ -1070,9 +1072,10 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 		"**NEVER read, grep, or parse the `.dingles/` store directly** — enumerate and\n" +
 		"search only via the CLI (`dingles list` / `ready` / `show`). The store's file\n" +
 		"layout is an implementation detail; hand-handling it corrupts state.\n\n" +
-		"**Change issue state only with `claim` / `close`** (`update` has no `--status`\n" +
-		"flag). Set priority with `dingles update --priority`, reassign with\n" +
-		"`dingles claim --assignee`.\n\n" +
+		"**State changes:** `claim` moves an issue to in_progress, `close` closes it,\n" +
+		"and every other transition — including reopening — is\n" +
+		"`dingles update --status <open|in_progress|closed>`. Set priority with\n" +
+		"`dingles update --priority`, reassign with `dingles claim --assignee`.\n\n" +
 		"<!-- END DINGLES INTEGRATION -->\n"
 }
 
@@ -1085,7 +1088,7 @@ func getDingablesReadme() string {
 		"- `dingles claim <id>` - Claim an issue\n" +
 		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
 		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n" +
-		"- `dingles reopen <id>` - Reopen a closed issue\n\n" +
+		"- `dingles update --status open <id>` - Change status (also in_progress, closed)\n\n" +
 		"## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
 		"- `bug` - Bug report\n" +
@@ -1108,18 +1111,18 @@ func getDingablesReadme() string {
 		"- `dingles update --comment-file path <id>` - Add comment from file\n" +
 		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
 		"- `dingles stats` - Statistics\n" +
-		"- `dingles reopen <id>` - Reopen a closed issue\n" +
+		"- `dingles update --status open <id>` - Set any status (open, in_progress, closed)\n" +
 		"- `dingles tree` - Dependency tree\n" +
 		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
 		"## Rules\n\n" +
 		"- Use dingles for ALL task tracking\n" +
 		"- Create issues when discovering new work.\n" +
-		"- Change issue state only with `claim` / `close` — `update` has no `--status` flag; set priority with `dingles update --priority`.\n" +
+		"- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set priority with `dingles update --priority`.\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
 		"- Closed issues still accept comments: use `dingles update --comment \"lesson\" <id>` to record post-close context without reopening.\n" +
-		"- Reopen a closed issue when work must resume: `dingles reopen <id>`.\n" +
+		"- Reopen a closed issue when work must resume: `dingles update --status open <id>`.\n" +
 		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
 		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n" +
@@ -1497,6 +1500,7 @@ func cmdUpdate() error {
 	flagUpdate.IntVar(&flagPriority, "priority", -1, "New priority (0-4)")
 	flagUpdate.StringVar(&flagType, "type", "", "New issue type (task, bug, epic)")
 	flagUpdate.StringVar(&flagParent, "parent", "", "New parent issue ID")
+	flagUpdate.StringVar(&flagStatus, "status", "", "New status (open, in_progress, closed)")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
 	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file")
@@ -1515,6 +1519,7 @@ func cmdUpdate() error {
 		fmt.Println("  --priority int          New priority (0-4)")
 		fmt.Println("  --type string           New issue type (task, bug, epic)")
 		fmt.Println("  --parent string         New parent issue ID")
+		fmt.Println("  --status string         New status (open, in_progress, closed)")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
 		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
 		fmt.Println("  --comment-file string   Read comment from file")
@@ -1530,10 +1535,15 @@ func cmdUpdate() error {
 	// positional issue ID first so flag order never matters.
 	flagPriority = -1
 	flagType = ""
+	flagStatus = ""
 	parseCommandArgs(flagUpdate, os.Args[2:])
 
 	if err := requirePositionals(flagUpdate, 1, "exactly one issue ID"); err != nil {
 		return err
+	}
+
+	if flagStatus != "" && !types.Status(flagStatus).IsValid() {
+		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", flagStatus)
 	}
 
 	id := flagUpdate.Arg(0)
@@ -1607,7 +1617,7 @@ func cmdUpdate() error {
 		if editComment != "" {
 			commentBody = editComment
 		}
-		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce); err != nil {
+		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, flagStatus, commentBody, author, flagAutoCommit, flagForce); err != nil {
 			return err
 		}
 		info("Updated issue %s", id)
@@ -1626,7 +1636,7 @@ func cmdUpdate() error {
 	debug("Updating issue: %s", id)
 	verbose("Updating issue: %s", id)
 
-	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, commentBody, author, flagAutoCommit, flagForce)
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, flagStatus, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -1687,59 +1697,6 @@ func cmdClose() error {
 	}
 
 	info("Closed issue %s", issue.ID)
-
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
-
-	return nil
-}
-
-func cmdReopen() error {
-	flagReopen := flag.NewFlagSet("reopen", flag.ExitOnError)
-	flagReopen.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagReopen.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
-	flagReopen.BoolVar(&flagSync, "sync", false, "Commit and push changes")
-
-	flagReopen.Usage = func() {
-		fmt.Println("Usage: dingles reopen [options] <issue-id>")
-		fmt.Println("\nOptions:")
-		fmt.Println("  --commit   Auto-commit changes")
-		fmt.Println("  --sync     Commit and push changes")
-		fmt.Println("  --force    Force operation (override conflicts)")
-	}
-	parseCommandArgs(flagReopen, os.Args[2:])
-
-	if err := requirePositionals(flagReopen, 1, "exactly one issue ID"); err != nil {
-		return err
-	}
-
-	issueID := flagReopen.Arg(0)
-	cli, err := getCLI()
-	if err != nil {
-		return err
-	}
-
-	debug("Reopening issue: %s", issueID)
-	verbose("Reopening issue: %s", issueID)
-
-	issue, err := cli.Reopen(issueID, flagAutoCommit, flagForce)
-	if err != nil {
-		return err
-	}
-
-	info("Reopened issue %s", issue.ID)
 
 	if flagSync {
 		wd, _ := os.Getwd()
@@ -2263,7 +2220,6 @@ Commands:
   update            Update an issue
   edit              Edit an issue in $EDITOR (alias of 'update --edit')
   close             Close an issue
-  reopen            Reopen a closed issue
   claim             Claim an issue (mark as in_progress)
   ready             List issues with no open dependencies
   stats             Show issue statistics

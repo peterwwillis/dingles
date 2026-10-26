@@ -10,7 +10,7 @@ import (
 // TestDinglesE2E_ArgParsingSafety verifies that argument parsing is
 // position-independent and that invalid arguments are fatal with no partial
 // application. Regression tests for the parsing-safety overhaul
-// (ding-d1ac9e27): an agent's 'update <id> --status 2 --comment x' once
+// (ding-d1ac9e27): an agent's 'update <id> --bogus-flag x --comment y' once
 // applied only the comment and reported success.
 func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 	projectRoot := findProjectRoot(t)
@@ -106,13 +106,42 @@ func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 		}
 	})
 
-	t.Run("UpdateStatusIsUnknownFlag", func(t *testing.T) {
-		r := run("update", id, "--status", "2")
-		if r.code == 0 {
-			t.Fatalf("update --status must be fatal, got success: %s", r.out)
+	t.Run("UpdateStatusChangesState", func(t *testing.T) {
+		// in_progress -> open is the transition the removed reopen command
+		// could not do (ding-dc18dec7).
+		if r := run("claim", id); r.code != 0 {
+			t.Fatalf("claim failed: %s", r.out)
 		}
-		if !strings.Contains(r.out, "flag provided but not defined: -status") {
-			t.Errorf("expected unknown-flag error for --status: %s", r.out)
+		if r := run("update", "--status", "open", id); r.code != 0 {
+			t.Fatalf("update --status open failed: %s", r.out)
+		}
+		showOut := run("show", "--format", "json", id).out
+		if !strings.Contains(showOut, `"status": "open"`) {
+			t.Errorf("in_progress issue not moved back to open: %s", showOut)
+		}
+	})
+
+	t.Run("InvalidStatusIsFatalAndAppliesNothing", func(t *testing.T) {
+		r := run("update", "--status", "bogus", "--comment", "must not land", id)
+		if r.code == 0 {
+			t.Fatalf("invalid --status must be fatal, got success: %s", r.out)
+		}
+		if !strings.Contains(r.out, "valid values: open, in_progress, closed") {
+			t.Errorf("error should list valid statuses: %s", r.out)
+		}
+		showOut := run("show", id).out
+		if strings.Contains(showOut, "must not land") {
+			t.Errorf("comment applied despite invalid status: %s", showOut)
+		}
+	})
+
+	t.Run("ReopenCommandIsRemoved", func(t *testing.T) {
+		r := run("reopen", id)
+		if r.code == 0 {
+			t.Fatalf("reopen must be gone, got success: %s", r.out)
+		}
+		if !strings.Contains(r.out, "dingles update --status open") {
+			t.Errorf("removal error should name the replacement command: %s", r.out)
 		}
 	})
 
@@ -152,8 +181,8 @@ func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 		if r := run("close", lid, "--reason", "premature"); r.code != 0 {
 			t.Fatalf("close failed: %s", r.out)
 		}
-		if r := run("reopen", lid); r.code != 0 {
-			t.Fatalf("reopen failed: %s", r.out)
+		if r := run("update", "--status", "open", lid); r.code != 0 {
+			t.Fatalf("reopen via --status failed: %s", r.out)
 		}
 		showOut := run("show", "--format", "json", lid).out
 		if !strings.Contains(showOut, `"status": "open"`) {

@@ -46,7 +46,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 
 	// 4. Update
 	priority := 2
-	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &priority, nil, "", "", false, false)
+	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &priority, nil, "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -210,9 +210,9 @@ func TestReopenClosedIssue(t *testing.T) {
 	issue, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	cli.Close(issue.ID, "done", false, false)
 
-	reopened, err := cli.Reopen(issue.ID, false, false)
+	reopened, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, string(types.StatusOpen), "", "", false, false)
 	if err != nil {
-		t.Fatalf("reopen failed: %v", err)
+		t.Fatalf("reopen via update --status failed: %v", err)
 	}
 	if reopened.Status != types.StatusOpen {
 		t.Errorf("status: got %s, want open", reopened.Status)
@@ -222,5 +222,45 @@ func TestReopenClosedIssue(t *testing.T) {
 	}
 	if reopened.ClosedAt != nil {
 		t.Error("closed_at should be nil after reopen")
+	}
+}
+
+// TestStatusTransitionRoundTrip exercises every status transition through the
+// single update path, including the in_progress -> open move that the removed
+// reopen command could not perform (ding-dc18dec7).
+func TestStatusTransitionRoundTrip(t *testing.T) {
+	tmpDir := t.TempDir()
+	s, _ := store.New(tmpDir, types.ModeBranch, nil)
+	cli := commands.New(s, nil)
+
+	issue, err := cli.Create("Transitions", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	transitions := []struct {
+		from types.Status
+		to   types.Status
+	}{
+		{types.StatusOpen, types.StatusInProgress},
+		{types.StatusInProgress, types.StatusOpen},
+		{types.StatusOpen, types.StatusClosed},
+		{types.StatusClosed, types.StatusOpen},
+	}
+
+	for _, tr := range transitions {
+		updated, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, string(tr.to), "", "", false, false)
+		if err != nil {
+			t.Fatalf("%s -> %s failed: %v", tr.from, tr.to, err)
+		}
+		if updated.Status != tr.to {
+			t.Fatalf("%s -> %s: got status %s", tr.from, tr.to, updated.Status)
+		}
+		if tr.to == types.StatusClosed && updated.ClosedAt == nil {
+			t.Fatalf("%s -> %s: closed_at should be stamped", tr.from, tr.to)
+		}
+		if tr.to != types.StatusClosed && (updated.ClosedAt != nil || updated.ClosedReason != "") {
+			t.Fatalf("%s -> %s: close metadata should be cleared", tr.from, tr.to)
+		}
 	}
 }

@@ -2,7 +2,18 @@
 
 ## Unreleased
 
-_(nothing yet)_
+### Breaking changes
+
+- `update --status` is back (`ding-dc18dec7`): status is now a first-class
+  field, so `dingles update --status open <id>` moves an issue to open from any
+  state — including the `in_progress -> open` move that previously had no
+  command at all.
+- `reopen` is gone (`ding-dc18dec7`). Use `dingles update --status open <id>`
+  instead; the removed command prints that replacement as an error. `claim` and
+  `close` are unchanged shorthands for the two common transitions.
+  Entering `closed` stamps `closed_at`, leaving `closed` clears
+  `closed_at`/`closed_reason`, and an explicit `--status` works on a closed
+  issue without `--force`.
 
 ## v2.0.0 (2026-10-18)
 

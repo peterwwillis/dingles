@@ -103,7 +103,7 @@ func TestCLI_Update_AllFields(t *testing.T) {
 	created, _ := cli.Create("Original", "desc", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
 	priority := 2
-	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", "parent-123", string(types.TypeBug), &priority, nil, "", "", false, false)
+	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", "parent-123", string(types.TypeBug), &priority, nil, "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -135,10 +135,10 @@ func TestCLI_Update_ClosedIssue(t *testing.T) {
 	created, _ := cli.Create("Close Me", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 	cli.Close(created.ID, "done", false, false)
 
-	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "", "", false, false); err == nil {
+	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "", "", "", false, false); err == nil {
 		t.Error("expected error updating closed issue without force")
 	}
-	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "", "", false, true); err != nil {
+	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "", "", "", false, true); err != nil {
 		t.Errorf("expected force update to succeed: %v", err)
 	}
 }
@@ -161,12 +161,80 @@ func TestCLI_CloseAndReopen(t *testing.T) {
 		t.Error("closed_at should be set")
 	}
 
-	reopened, err := cli.Reopen(created.ID, false, false)
+	reopened, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, string(types.StatusOpen), "", "", false, false)
 	if err != nil {
-		t.Fatalf("reopen failed: %v", err)
+		t.Fatalf("reopen via update --status failed: %v", err)
 	}
 	if reopened.Status != types.StatusOpen {
 		t.Errorf("status after reopen: got %s, want open", reopened.Status)
+	}
+	if reopened.ClosedAt != nil || reopened.ClosedReason != "" {
+		t.Errorf("close metadata should be cleared, got closed_at=%v reason=%q", reopened.ClosedAt, reopened.ClosedReason)
+	}
+}
+
+func TestCLI_UpdateStatusTransitions(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Transitions", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	// in_progress -> open was impossible before --status existed: reopen
+	// only accepted closed issues (ding-dc18dec7).
+	if _, err := cli.Claim(created.ID, "alice", "", "", false, false); err != nil {
+		t.Fatalf("claim failed: %v", err)
+	}
+	backToOpen, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, string(types.StatusOpen), "", "", false, false)
+	if err != nil {
+		t.Fatalf("in_progress -> open failed: %v", err)
+	}
+	if backToOpen.Status != types.StatusOpen {
+		t.Errorf("status: got %s, want open", backToOpen.Status)
+	}
+
+	closed, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, string(types.StatusClosed), "", "", false, false)
+	if err != nil {
+		t.Fatalf("open -> closed failed: %v", err)
+	}
+	if closed.Status != types.StatusClosed {
+		t.Errorf("status: got %s, want closed", closed.Status)
+	}
+	if closed.ClosedAt == nil {
+		t.Error("closed_at should be stamped when entering closed")
+	}
+
+	// A status change and a comment land in one write.
+	inProgress, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, string(types.StatusInProgress), "restarting", "bob", false, false)
+	if err != nil {
+		t.Fatalf("closed -> in_progress failed: %v", err)
+	}
+	if inProgress.Status != types.StatusInProgress {
+		t.Errorf("status: got %s, want in_progress", inProgress.Status)
+	}
+	if inProgress.ClosedAt != nil || inProgress.ClosedReason != "" {
+		t.Errorf("close metadata should be cleared when leaving closed")
+	}
+	if len(inProgress.Comments) != 1 || inProgress.Comments[0].Body != "restarting" {
+		t.Errorf("comment should land with the status change, got %+v", inProgress.Comments)
+	}
+}
+
+func TestCLI_UpdateInvalidStatus(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Invalid status", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	_, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, "bogus", "", "", false, false)
+	if err == nil {
+		t.Fatal("expected invalid status to be rejected")
+	}
+	if !strings.Contains(err.Error(), "valid values: open, in_progress, closed") {
+		t.Errorf("error should list valid values, got %v", err)
+	}
+
+	unchanged, err := cli.GetIssue(created.ID)
+	if err != nil {
+		t.Fatalf("failed to read issue: %v", err)
+	}
+	if unchanged.Status != types.StatusOpen {
+		t.Errorf("rejected update must not touch the issue, status=%s", unchanged.Status)
 	}
 }
 
@@ -388,7 +456,7 @@ func TestCLI_UpdateWithComment(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Update + Comment", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	issue, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "Started work", "alice", false, false)
+	issue, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "", "Started work", "alice", false, false)
 	if err != nil {
 		t.Fatalf("Update with comment failed: %v", err)
 	}
@@ -410,7 +478,7 @@ func TestCLI_AddComment_Only(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Comment Only", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	issue, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, "Just a comment", "bob", false, false)
+	issue, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, "", "Just a comment", "bob", false, false)
 	if err != nil {
 		t.Fatalf("Update with only comment failed: %v", err)
 	}
@@ -469,7 +537,7 @@ func TestCLI_Update_AllOrNothing(t *testing.T) {
 
 	// Field change + comment on a closed issue must fail entirely: no
 	// comment may be applied either.
-	_, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "should not land", "bob", false, false)
+	_, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, "", "should not land", "bob", false, false)
 	if err == nil {
 		t.Fatal("expected error for field change on closed issue")
 	}
@@ -485,7 +553,7 @@ func TestCLI_Update_AllOrNothing(t *testing.T) {
 	}
 
 	// Invalid priority + comment must also apply nothing.
-	if _, err := cli.Update(created.ID, "", "", "", "", "", ptrInt(99), nil, "should not land", "bob", false, true); err == nil {
+	if _, err := cli.Update(created.ID, "", "", "", "", "", ptrInt(99), nil, "", "should not land", "bob", false, true); err == nil {
 		t.Fatal("expected error for invalid priority")
 	}
 	issue, _ = cli.GetIssue(created.ID)

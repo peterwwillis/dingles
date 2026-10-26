@@ -43,8 +43,8 @@ dingles ready
 # Close an issue
 dingles close ding-abc123 --reason "Implemented"
 
-# Reopen a closed issue
-dingles reopen ding-abc123
+# Change status (reopen a closed issue, or any other transition)
+dingles update --status open ding-abc123
 ```
 
 ## Commands
@@ -55,10 +55,9 @@ dingles reopen ding-abc123
 | `dingles create <title>` | Create a new issue |
 | `dingles list` | List all issues |
 | `dingles show <id>` | Show issue details |
-| `dingles update <id>` | Update an issue |
+| `dingles update <id>` | Update an issue (fields, comments, `--status`) |
 | `dingles edit <id>` | Edit an issue in $EDITOR (alias of `update --edit`) |
 | `dingles close <id>` | Close an issue |
-| `dingles reopen <id>` | Reopen a closed issue |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
 | `dingles ready` | List issues with no blockers |
 | `dingles stats` | Show statistics |
@@ -147,19 +146,19 @@ Options:
   --force               Force operation (override conflicts)
 ```
 
-### Reopen Options
+### Status Transitions
+
+Any status change is a single `update` invocation:
 
 ```bash
-dingles reopen [options] <issue-id>
-
-Moves a closed issue back to open and clears its close metadata
-(closed_at, closed_reason).
-
-Options:
-  --commit              Auto-commit changes
-  --sync                Commit and push changes
-  --force               Force operation (override conflicts)
+dingles update --status <open|in_progress|closed> [options] <issue-id>
 ```
+
+`claim` and `close` remain the shorthands for "start work" and "finish work"
+(they also set the assignee / close reason). Entering `closed` stamps
+`closed_at`, leaving `closed` clears `closed_at` and `closed_reason`. An
+explicit `--status` is allowed on a closed issue without `--force`; editing
+other fields of a closed issue still requires `--force`.
 
 ## Examples
 

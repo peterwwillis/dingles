@@ -36,7 +36,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `description` | `--description`, `--edit` | Displayed in `show` | `--description`, `--edit` | Correct after update |
 | `type` | `--type` (`task`/`bug`/`epic`) | Displayed in list/show | Must be updatable | Correct after update |
 | `priority` | `--priority` (0-4) | Displayed | Must be updatable | Correct after update |
-| `status` | Defaults to `open` | Displayed | `claim`, `close`, `reopen` | Correct after state change |
+| `status` | Defaults to `open` | Displayed | `claim`, `close`, `update --status` | Correct after state change |
 | `assignee` | `--assignee` | Displayed | `--assignee` | Correct after update |
 | `parent` | `--parent` | Displayed in `show` | Must be updatable | Correct after update |
 | `depends_on` | `--depends-on` | Displayed in `show`/`tree` | `dep add/remove`, `--depends-on` | Correct after update |
@@ -44,7 +44,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `comments` | `--comment`, `--comment-file` | Displayed in `show` | `--comment`, `--comment-file` | Correct after comment add |
 | `created_at` | Auto-set to UTC | Displayed | Immutable | Correct in file/events |
 | `updated_at` | Auto-set to UTC | Displayed | Updated on every mutation | Correct after update |
-| `closed_at` | Set by `close` | Displayed | Set/unset via `close`/`reopen` | Correct after close |
+| `closed_at` | Set by `close` | Displayed | Set via `close`/`update --status closed`, cleared on any transition out of `closed` | Correct after close |
 | `closed_reason` | `--reason` on `close` | Displayed | Set via `close` | Correct after close |
 | `version` | Starts at `1` | Internal | Incremented on every mutation | Correct after update |
 | `hash` | SHA-256 of deterministic fields | Internal | Recalculated on every mutation | Correct after update |
@@ -57,9 +57,8 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `create` | `--description`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--discovered-from`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
-| `update` | `--title`, `--description`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `update` | `--title`, `--description`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--status`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | `--reason`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
-| `reopen` | `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `claim` | `--assignee`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `ready` | `--format`, `--quiet` | `table`, `json` | N/A |
 | `stats` | None | Text | N/A |

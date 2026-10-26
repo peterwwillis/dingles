@@ -34,9 +34,10 @@ func TestDinglesE2E_HelpTopicResolution(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"plain help topic", []string{"help", "reopen"}, "Usage: dingles reopen"},
-		{"global flag before help", []string{"--no-git", "help", "reopen"}, "Usage: dingles reopen"},
+		{"plain help topic", []string{"help", "claim"}, "Usage: dingles claim"},
+		{"global flag before help", []string{"--no-git", "help", "claim"}, "Usage: dingles claim"},
 		{"mode flag before help", []string{"--mode", "jsonl", "help", "show"}, "Usage: dingles show"},
+		{"removed command help", []string{"help", "reopen"}, "The 'reopen' command has been removed"},
 		{"global flag, bare help", []string{"--no-git", "help"}, "dingles - Simple issue tracker"},
 	}
 	for _, tc := range cases {

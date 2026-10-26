@@ -1,6 +1,8 @@
 package store
 
 import (
+	"time"
+
 	"peterw.io/dingles/internal/types"
 )
 
@@ -59,4 +61,24 @@ func applyIssueFields(issue *types.Issue, title, description, assignee, parent s
 	if priority != nil {
 		issue.Priority = *priority
 	}
+}
+
+// applyStatusFields moves issue to status while keeping the close metadata
+// consistent with the lifecycle: entering "closed" stamps closed_at and
+// records reason, leaving "closed" clears both. A nil status (or the status
+// the issue already has) means "unchanged".
+func applyStatusFields(issue *types.Issue, status *types.Status, reason string) {
+	if status == nil || *status == issue.Status {
+		return
+	}
+
+	if *status == types.StatusClosed {
+		now := time.Now().UTC()
+		issue.ClosedAt = &now
+		issue.ClosedReason = reason
+	} else {
+		issue.ClosedAt = nil
+		issue.ClosedReason = ""
+	}
+	issue.Status = *status
 }

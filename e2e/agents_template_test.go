@@ -10,7 +10,7 @@ import (
 
 // TestDinglesE2E_AgentsTemplateRules verifies that 'init --agents' embeds the
 // agent guardrails learned from field reports (dingles store must only be
-// touched via the CLI; state changes go through claim/close).
+// touched via the CLI; state changes go through claim/close/update --status).
 func TestDinglesE2E_AgentsTemplateRules(t *testing.T) {
 	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()
@@ -50,7 +50,7 @@ func TestDinglesE2E_AgentsTemplateRules(t *testing.T) {
 
 	for _, want := range []string{
 		"NEVER read, grep, or parse the `.dingles/` store directly",
-		"Change issue state only with `claim` / `close`",
+		"`dingles update --status <open|in_progress|closed>`",
 	} {
 		if !strings.Contains(agentsText, want) {
 			t.Errorf("AGENTS.md missing rule: %q\n---\n%s", want, agentsText)
@@ -61,7 +61,12 @@ func TestDinglesE2E_AgentsTemplateRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf(".dingles/README.md not created: %v", err)
 	}
-	if !strings.Contains(string(readme), "Change issue state only with `claim` / `close`") {
-		t.Errorf(".dingles/README.md missing claim/close rule:\n%s", readme)
+	for _, want := range []string{
+		"`dingles update --status <status>`",
+		"`dingles update --status open <id>`",
+	} {
+		if !strings.Contains(string(readme), want) {
+			t.Errorf(".dingles/README.md missing status rule %q:\n%s", want, readme)
+		}
 	}
 }

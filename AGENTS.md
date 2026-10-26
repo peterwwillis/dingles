@@ -13,9 +13,10 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 search only via the CLI (`dingles list` / `ready` / `show`). The store's file
 layout is an implementation detail; hand-handling it corrupts state.
 
-**Change issue state only with `claim` / `close`** (`update` has no `--status`
-flag). Set priority with `dingles update --priority`, reassign with
-`dingles claim --assignee`.
+**State changes:** `claim` moves an issue to in_progress, `close` closes it,
+and every other transition — including reopening — is
+`dingles update --status <open|in_progress|closed>`. Set priority with
+`dingles update --priority`, reassign with `dingles claim --assignee`.
 
 <!-- END DINGLES INTEGRATION -->
 

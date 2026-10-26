@@ -185,6 +185,21 @@ In JSONL mode, each change is also appended to `.dingles/events.jsonl` as an eve
 - **in_progress**: Issue is being worked on
 - **closed**: Issue is complete
 
+State is a plain field with no one-way doors: every transition is allowed and
+goes through a single write path.
+
+- `claim` sets `in_progress` (and the assignee)
+- `close` sets `closed` with a reason
+- `dingles update --status <open|in_progress|closed>` sets any status, which
+  covers `closed -> open` (reopen) and `in_progress -> open` (back to the
+  backlog) as well as everything in between
+
+The write path keeps close metadata consistent with the lifecycle: entering
+`closed` stamps `closed_at` and records `closed_reason`, and every transition
+out of `closed` clears both. A non-status edit of a closed issue still demands
+`--force`; an explicit `--status` does not, because it is the sanctioned way
+out of the closed state.
+
 ### Dependencies
 
 Issues can depend on other issues. An issue with open dependencies will not appear in the `ready` list until all dependencies are closed.
@@ -269,7 +284,7 @@ Hooks can be installed locally (`.git/hooks/`) or shared (`.dingles-hooks/` with
 2. **Create Issues**: `dingles create "Task name"`
 3. **Work**: Use `dingles ready` to find issues with no blockers
 4. **Claim**: `dingles claim <id>` to assign and mark in-progress
-5. **Complete**: `dingles close <id> --reason "Fixed"`
+5. **Complete**: `dingles close <id> --reason "Fixed"` (reopen later with `dingles update --status open <id>`)
 6. **Sync**: `git push` to sync changes (or use `--sync` flag)
 
 ### Dependency Workflow

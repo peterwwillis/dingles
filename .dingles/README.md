@@ -9,7 +9,7 @@
 - `dingles claim <id>` - Claim an issue
 - `dingles update --comment "progress update" <id>` - Add a progress comment
 - `dingles close --reason "Done" <id>` - Close issue when done
-- `dingles reopen <id>` - Reopen a closed issue
+- `dingles update --status open <id>` - Change status (also in_progress, closed)
 
 ## Issue Types
 
@@ -40,7 +40,7 @@
 - `dingles update --comment-file path <id>` - Add comment from file
 - `dingles update --author ai --comment "text" <id>` - Add comment as AI agent
 - `dingles stats` - Statistics
-- `dingles reopen <id>` - Reopen a closed issue
+- `dingles update --status open <id>` - Set any status (open, in_progress, closed)
 - `dingles tree` - Dependency tree
 - `dingles dep add <child> <parent>` - Add dependency
 
@@ -48,12 +48,12 @@
 
 - Use dingles for ALL task tracking
 - Create issues when discovering new work.
-- Change issue state only with `claim` / `close` — `update` has no `--status` flag; set priority with `dingles update --priority`.
+- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set priority with `dingles update --priority`.
 - Use `dingles ready` before asking "what should I work on?"
 - Use `--depends-on` to link discovered work and prevent duplicating effort.
 - Add progress comments as work proceeds with `dingles update --comment`.
 - Closed issues still accept comments: use `dingles update --comment "lesson" <id>` to record post-close context without reopening.
-- Reopen a closed issue when work must resume: `dingles reopen <id>`.
+- Reopen a closed issue when work must resume: `dingles update --status open <id>`.
 - Always close issues when finished.
 - Do NOT create markdown TODO lists
 - **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**

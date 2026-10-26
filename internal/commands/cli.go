@@ -157,8 +157,8 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 	return issue, nil
 }
 
-func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn []string, comment, author string, autoCommit, force bool) (*types.Issue, error) {
-	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn []string, status, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil || status != ""
 	if !hasChanges && comment == "" {
 		return nil, fmt.Errorf("no changes provided")
 	}
@@ -175,6 +175,15 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 		p = &pr
 	}
 
+	var st *types.Status
+	if status != "" {
+		s := types.Status(status)
+		if !s.IsValid() {
+			return nil, fmt.Errorf("invalid status: %q (valid values: %s)", status, strings.Join(validStatuses(), ", "))
+		}
+		st = &s
+	}
+
 	it := types.IssueType(issueType)
 
 	var issue *types.Issue
@@ -183,7 +192,7 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	if hasChanges {
 		// Fields and comment (if any) land in a single store write so the
 		// update is all-or-nothing.
-		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, comment, author, force)
+		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, st, comment, author, force)
 		if err != nil {
 			return nil, err
 		}
@@ -215,21 +224,6 @@ func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, er
 
 	if autoCommit && c.git != nil {
 		if err := c.autoCommit(id, "close"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
-
-	return issue, nil
-}
-
-func (c *CLI) Reopen(id string, autoCommit, force bool) (*types.Issue, error) {
-	issue, err := c.store.ReopenIssue(id, force)
-	if err != nil {
-		return nil, err
-	}
-
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(id, "reopen"); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
 		}
 	}
@@ -482,6 +476,16 @@ func (c *CLI) printTable(issues []*types.Issue) error {
 		)
 	}
 	return w.Flush()
+}
+
+// validStatuses lists the accepted issue statuses in lifecycle order, so
+// error messages and help text cannot drift from types.Status.IsValid.
+func validStatuses() []string {
+	return []string{
+		string(types.StatusOpen),
+		string(types.StatusInProgress),
+		string(types.StatusClosed),
+	}
 }
 
 func truncate(s string, max int) string {

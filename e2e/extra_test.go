@@ -81,7 +81,7 @@ func TestDinglesE2EUpdateFields(t *testing.T) {
 	}
 }
 
-func TestDinglesE2EReopen(t *testing.T) {
+func TestDinglesE2EReopenViaStatus(t *testing.T) {
 	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()
 
@@ -122,9 +122,9 @@ func TestDinglesE2EReopen(t *testing.T) {
 	}
 
 	run("close", "--reason", "done", id)
-	updateOut := run("reopen", "--force", id)
-	if !strings.Contains(updateOut, "Reopened issue") {
-		t.Fatalf("Reopen failed: %s", updateOut)
+	updateOut := run("update", "--status", "open", id)
+	if !strings.Contains(updateOut, "Updated issue") {
+		t.Fatalf("Reopen via --status failed: %s", updateOut)
 	}
 
 	showOut := run("show", "--format", "json", id)
@@ -136,7 +136,7 @@ func TestDinglesE2EReopen(t *testing.T) {
 	}
 }
 
-func TestDinglesE2EReopenWithoutForce(t *testing.T) {
+func TestDinglesE2EReopenViaStatusWithoutForce(t *testing.T) {
 	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()
 
@@ -178,9 +178,9 @@ func TestDinglesE2EReopenWithoutForce(t *testing.T) {
 
 	run("close", "--reason", "done", id)
 
-	updateOut := run("reopen", id)
-	if !strings.Contains(updateOut, "Reopened issue") {
-		t.Fatalf("Reopen without --force should work: %s", updateOut)
+	updateOut := run("update", "--status", "open", id)
+	if !strings.Contains(updateOut, "Updated issue") {
+		t.Fatalf("Reopen via --status without --force should work: %s", updateOut)
 	}
 
 	showOut := run("show", "--format", "json", id)
