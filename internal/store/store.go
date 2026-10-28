@@ -3,9 +3,15 @@ package store
 import (
 	"path/filepath"
 
+	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/types"
 )
 
+// Store persists issues and keeps their git home up to date.
+//
+// Two implementations exist, selected by the configured storage mode:
+//   - BranchStore: one JSON file per issue, stored on a dedicated branch.
+//   - JSONLStore: an append-only event log on the working branch.
 type Store interface {
 	BasePath() string
 	EventsPath() string
@@ -29,21 +35,28 @@ type Store interface {
 	AddComment(id, author, body string, force bool) (*types.Issue, error)
 
 	Compact() error
-	Sync() error
 
 	MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error)
+
+	// Commit records pending issue changes in their git home: the storage
+	// branch in branch mode, the working branch in current mode.
+	Commit(message string) error
+	// Push sends committed issue changes to the remote. It is a no-op when
+	// the repository has no remote or nothing has been committed yet.
+	Push() error
+	// HasPendingChanges reports issue changes that are not committed to
+	// their git home yet.
+	HasPendingChanges() (bool, error)
 
 	Config() (*types.Config, error)
 	SetConfig(*types.Config) error
 }
 
-type MergeResult struct {
-	Merged    int
-	Skipped   int
-	Conflicts int
-}
-
-func New(basePath string, mode types.Mode, git GitOps) (Store, error) {
+// New opens the store for a repository's .dingles directory.
+//
+// The git client may be nil (as in unit tests), in which case the store works
+// purely on the local filesystem and every git-backed operation is a no-op.
+func New(basePath string, mode types.Mode, gitClient *git.Git) (Store, error) {
 	absPath, err := filepath.Abs(basePath)
 	if err != nil {
 		return nil, err
@@ -51,79 +64,8 @@ func New(basePath string, mode types.Mode, git GitOps) (Store, error) {
 
 	switch mode {
 	case types.ModeBranch:
-		return newBranchStore(absPath, git)
-	case types.ModeJSONL:
-		return newJSONLStore(absPath, git)
+		return newBranchStore(absPath, gitClient)
 	default:
-		return newJSONLStore(absPath, git)
+		return newJSONLStore(absPath, gitClient)
 	}
-}
-
-type GitOps interface {
-	Pull(branch string) error
-	Push(branch string) error
-	HasLocalChanges(branch string) (bool, error)
-	Branch() (string, error)
-	Fetch(branch string) error
-	MergeFrom(branch string) error
-	RepoPath() string
-}
-
-type GitOpsFunc struct {
-	PullFunc            func(branch string) error
-	PushFunc            func(branch string) error
-	HasLocalChangesFunc func(branch string) (bool, error)
-	BranchFunc          func() (string, error)
-	FetchFunc           func(branch string) error
-	MergeFromFunc       func(branch string) error
-	RepoPathFunc        func() string
-}
-
-func (g *GitOpsFunc) Pull(branch string) error {
-	if g.PullFunc != nil {
-		return g.PullFunc(branch)
-	}
-	return nil
-}
-
-func (g *GitOpsFunc) Push(branch string) error {
-	if g.PushFunc != nil {
-		return g.PushFunc(branch)
-	}
-	return nil
-}
-
-func (g *GitOpsFunc) HasLocalChanges(branch string) (bool, error) {
-	if g.HasLocalChangesFunc != nil {
-		return g.HasLocalChangesFunc(branch)
-	}
-	return false, nil
-}
-
-func (g *GitOpsFunc) Branch() (string, error) {
-	if g.BranchFunc != nil {
-		return g.BranchFunc()
-	}
-	return "", nil
-}
-
-func (g *GitOpsFunc) Fetch(branch string) error {
-	if g.FetchFunc != nil {
-		return g.FetchFunc(branch)
-	}
-	return nil
-}
-
-func (g *GitOpsFunc) MergeFrom(branch string) error {
-	if g.MergeFromFunc != nil {
-		return g.MergeFromFunc(branch)
-	}
-	return nil
-}
-
-func (g *GitOpsFunc) RepoPath() string {
-	if g.RepoPathFunc != nil {
-		return g.RepoPathFunc()
-	}
-	return ""
 }

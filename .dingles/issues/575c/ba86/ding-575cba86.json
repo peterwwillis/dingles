@@ -4,7 +4,7 @@
   "description": "Add file input option for long text fields",
   "type": "feature",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "comments": [
     {
@@ -21,7 +21,9 @@
     }
   ],
   "created_at": "2026-10-28T19:46:17.951487295Z",
-  "updated_at": "2026-10-28T20:00:53.339298598Z",
-  "version": 3,
-  "hash": "a09cf102eb506159c66ccbee45b5ad71829c434ac7dc15c12a9bdf0082aba56c"
+  "updated_at": "2026-10-28T20:05:39.806390115Z",
+  "closed_at": "2026-10-28T20:05:39.806390115Z",
+  "closed_reason": "Added --from-file to create/update/close/claim with stdin ('-') support, mutual-exclusion errors, and e2e coverage.",
+  "version": 4,
+  "hash": "0d044450d323e1e6bd6406655a3e9eaa42d6b1e42ef8688806c876a96cc69a9e"
 }

@@ -541,11 +541,11 @@ func TestBranchStore_Config(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to get config: %v", err)
 	}
-	if cfg.Mode != types.ModeBranch {
-		t.Errorf("expected mode %s, got %s", types.ModeBranch, cfg.Mode)
+	if cfg.StorageMode != types.ModeBranch {
+		t.Errorf("expected storage mode %s, got %s", types.ModeBranch, cfg.StorageMode)
 	}
-	if cfg.AutoSync {
-		t.Error("expected auto_sync to be false by default")
+	if cfg.AutoCommit || cfg.AutoFetch || cfg.AutoPush {
+		t.Errorf("expected all auto flags to default to false: %+v", cfg)
 	}
 }
 

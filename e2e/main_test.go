@@ -423,10 +423,13 @@ func TestDinglesE2EConfigAndModes(t *testing.T) {
 	runGit("remote", "add", "origin", originDir)
 	runGit("push", "-u", "origin", "main")
 
-	t.Log("=== Running dingles init (branch mode default) ===")
+	t.Log("=== Running dingles init (current mode is the default) ===")
 	initOut := run("init")
 	if !strings.Contains(initOut, "Initialized dingles") {
 		t.Fatalf("Init failed: %s", initOut)
+	}
+	if !strings.Contains(initOut, "Storage: current") {
+		t.Fatalf("init should default to current storage: %s", initOut)
 	}
 
 	t.Log("=== Checking config.json was created ===")
@@ -435,11 +438,14 @@ func TestDinglesE2EConfigAndModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.json not created: %v", err)
 	}
-	if !strings.Contains(string(configData), `"mode": "branch"`) {
-		t.Fatalf("config.json missing branch mode: %s", configData)
+	if !strings.Contains(string(configData), `"storage_mode": "current"`) {
+		t.Fatalf("config.json missing current storage_mode: %s", configData)
 	}
-	if !strings.Contains(string(configData), `"auto_sync": false`) {
-		t.Fatalf("config.json missing auto_sync: %s", configData)
+	if !strings.Contains(string(configData), `"auto_commit": false`) {
+		t.Fatalf("config.json missing auto_commit: %s", configData)
+	}
+	if !strings.Contains(string(configData), `"_documentation"`) {
+		t.Fatalf("config.json should document its options: %s", configData)
 	}
 
 	t.Log("=== Checking issues directory was created ===")
@@ -448,15 +454,22 @@ func TestDinglesE2EConfigAndModes(t *testing.T) {
 		t.Fatalf("issues directory not created")
 	}
 
-	t.Log("=== Checking issues branch was created ===")
+	t.Log("=== Switching to branch mode ===")
+	branchOut := run("init", "--mode", "branch")
+	if !strings.Contains(branchOut, "Storage: branch") {
+		t.Fatalf("branch mode init failed: %s", branchOut)
+	}
 	if !strings.Contains(runGit("branch"), "issues") {
 		t.Fatalf("issues branch not created")
 	}
+	if gitignore, err := os.ReadFile(filepath.Join(tmpDir, ".gitignore")); err != nil || !strings.Contains(string(gitignore), ".dingles/issues") {
+		t.Fatalf("branch mode should keep issue files out of the working branch: %v %s", err, gitignore)
+	}
 
-	t.Log("=== Testing JSONL mode init ===")
+	t.Log("=== Testing JSONL mode init (legacy alias for current) ===")
 	runGit("checkout", "-b", "jsonl-test")
 	jsonlOut := run("init", "--mode", "jsonl")
-	if !strings.Contains(jsonlOut, "Mode: jsonl") {
+	if !strings.Contains(jsonlOut, "Storage: current") {
 		t.Fatalf("JSONL mode init failed: %s", jsonlOut)
 	}
 

@@ -6,8 +6,8 @@ Dingles stores issues as JSON files in your git repository, making it easy for A
 
 ## Features
 
-- **Git-native**: Issues stored in `.dingles/issues/`, synced via git
-- **Two modes**: Branch mode (separate issues branch) or JSONL mode (same branch as code)
+- **Git-native**: Issues stored in git, synced like code
+- **Two storage modes**: `current` (issues ride along your working branch) or `branch` (issues live on a dedicated branch, so your working branch stays clean)
 - **Simple**: Pure Go, no external dependencies (no database server required)
 - **Dependency tracking**: Issues can depend on other issues
 - **AI-friendly**: Machine-readable JSON output, easy to script
@@ -65,6 +65,7 @@ dingles update --status open ding-abc123
 | `dingles tree [id]` | Show dependency tree |
 | `dingles delete <id>` | Delete an issue |
 | `dingles compact` | Remove closed issues from history |
+| `dingles init --mode branch` | Store issues on a dedicated branch |
 | `dingles merge <branch>` | Merge issues from another branch |
 | `dingles hooks [--shared]` | Install git hooks for dingles |
 
@@ -83,8 +84,15 @@ dingles update --status open ding-abc123
 dingles init [options]
 
 Options:
-  --agents   Create or update AGENTS.md with dingles instructions for AI agents
+  --agents        Create or update AGENTS.md with dingles instructions for AI agents
+  --mode string   Storage mode: current (default) or branch
+                    current  issue files live on the branch you work on
+                    branch   issue files live on a dedicated branch, keeping
+                             your working branch clean
 ```
+
+An existing `.dingles/config.json` is never reset: pass `--mode` explicitly to
+switch storage mode.
 
 ### Create Options
 
@@ -244,44 +252,44 @@ dingles --verbose list
 ```
 .
 ├── .dingles/
-│   ├── config.json      # Configuration (mode, issues_branch, auto_sync)
-│   ├── issues/          # Issue JSON files (used by both modes)
-│   ├── events.jsonl     # Event log (JSONL mode only)
+│   ├── config.json      # Documented, editable configuration
+│   ├── issues/          # Issue storage working copy (branch mode)
+│   ├── state.json       # Storage-branch sync state (branch mode, gitignored)
+│   ├── events.jsonl     # Issue event log (current mode)
 │   └── hooks/           # Git hook scripts
 ├── .dingles-hooks/      # Shared hooks (if using --shared)
 └── .git/               # Git repository
 ```
 
-In **branch mode** (default), issues are synced to the `issues` branch.
-In **JSONL mode**, issues are committed to the same branch as code.
+**Current mode** (default) keeps issues on the branch you are working on.
+**Branch mode** keeps them on a dedicated branch (`issues` by default) and leaves
+your working branch free of issue files — `.dingles/issues/` is a gitignored
+working copy of that branch.
 
-> **For AI agents**: the `issues` branch is internal dingles storage. You never need to
+> **For AI agents**: the storage branch is internal dingles storage. You never need to
 > `git checkout issues` or switch branches to read or update issues — always use the
 > `dingles` CLI from your normal working branch.
 
 ## Git Integration
 
-Dingles automatically detects the git repository root and stores issues based on the configured mode.
+Dingles finds the git repository root and stores issues according to the
+configured storage mode. Nothing happens on the network unless you ask for it.
 
-For **branch mode**, issues are synced to the `issues` branch (internal storage; you do not need to check it out):
+For **current mode**, issue changes are committed with the code on your working
+branch:
 
 ```bash
-# Sync changes to dingles storage branch (internal; no manual checkout needed)
-dingles create --sync "New issue"
-dingles close ding-abc123 --reason "Done" --sync
-
-# Or manually
-git add .dingles/issues/
-git commit -m "Update issues"
-git push origin issues
+dingles create --commit "New issue"     # commit .dingles/ with the code
+dingles create --sync "New issue"       # commit and push the working branch
 ```
 
-For **JSONL mode**, issues are committed to the same branch:
+For **branch mode**, issue changes are committed to the storage branch only. The
+branch is written through git plumbing, so it is never checked out and your
+working tree, index and HEAD are untouched:
 
 ```bash
-git add .dingles/events.jsonl
-git commit -m "dingles: update issues"
-git push
+dingles create --commit "New issue"     # commit to the issues branch
+dingles create --sync "New issue"       # commit and push the issues branch
 ```
 
 ## AI Agent Setup
@@ -365,11 +373,12 @@ The `--shared` option is useful for teams because the hooks are stored in `.ding
 
 ### Hook Behavior
 
-Hooks are mode-aware and check `config.json` to determine behavior:
+The hooks are deliberately small, because dingles writes issue changes as
+commands run and commits them itself when configured to:
 
-- **pre-commit**: When `auto_sync: true`, auto-commits changes to issues
-- **pre-push**: Checks for uncommitted changes in `.dingles/issues/` (branch mode) or `.dingles/events.jsonl` (JSONL mode)
-- **post-merge**: When `auto_sync: true`, pulls latest from issues branch (internal storage; no manual checkout needed)
+- **pre-commit**: nothing to flush — issue storage commits happen through the CLI
+- **pre-push**: in current mode, blocks the push while `.dingles/events.jsonl` has uncommitted changes
+- **post-merge**: nothing to do, because the next command refreshes the issue working copy
 
 ## Environment Variables
 
@@ -378,13 +387,26 @@ Hooks are mode-aware and check `config.json` to determine behavior:
 
 ## Configuration
 
-Dingles stores configuration in `.dingles/config.json`:
+`dingles init` writes `.dingles/config.json`. The file is the live
+configuration *and* its own documentation: it carries a `_documentation` block
+that explains every option and the alternatives, and it stays valid JSON so
+tools like `jq` keep working. Edit the values and the next command picks them
+up.
 
 ```json
 {
-  "mode": "branch",
+  "_documentation": {
+    "storage_mode": "\"current\" (default) keeps issue files on the branch you work on. …",
+    "issues_branch": "Branch that stores issue files when storage_mode is \"branch\" (default \"issues\"). …",
+    "auto_commit": "true commits issue changes to their git home after every command …",
+    "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files …",
+    "auto_push": "true pushes issue commits to the remote …"
+  },
+  "storage_mode": "current",
   "issues_branch": "issues",
-  "auto_sync": false
+  "auto_commit": false,
+  "auto_fetch": false,
+  "auto_push": false
 }
 ```
 
@@ -392,28 +414,49 @@ Dingles stores configuration in `.dingles/config.json`:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `mode` | `branch` | Storage mode: `branch` or `jsonl` |
-| `issues_branch` | `issues` | Branch name for issues (branch mode) |
-| `auto_sync` | `false` | Auto-sync changes on every operation |
+| `storage_mode` | `current` | `current`: issue files live on the branch you work on. `branch`: they live on a dedicated branch |
+| `issues_branch` | `issues` | Branch that stores issue files when `storage_mode` is `branch` |
+| `auto_commit` | `false` | Commit issue changes after every command that changes an issue |
+| `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
+| `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
+
+`dingles init` never resets an existing config; pass `--mode current` or
+`--mode branch` to switch modes. `--mode jsonl` is accepted as an alias for
+`current`, and config files from before 2.1 (`mode` / `auto_sync`) are still
+read correctly — `auto_sync: true` maps onto `auto_commit`.
 
 ### Storage Modes
 
-**Branch Mode (default)**: Issues stored in `.dingles/issues/*.json`, synced to a dedicated `issues` branch. Clean separation between code and issues.
+**Current mode (default)**: Issues stored in `.dingles/events.jsonl` as an
+append-only event log, committed to the same branch as code. Full audit trail,
+one branch to push.
 
-**JSONL Mode**: Issues stored in `.dingles/events.jsonl` as an append-only event log, committed to the same branch as code. Full audit trail of changes.
+**Branch mode**: One JSON file per issue, stored on a dedicated `issues` branch
+(created as an issues-only branch). Your working branch never contains issue
+files; `.dingles/issues/` is a gitignored working copy that dingles refreshes
+from the storage branch and commits back to it. Clones hydrate automatically —
+no `git checkout issues` needed, ever.
 
-See [DESIGN.md](DESIGN.md) for detailed comparison.
+See [DESIGN.md](DESIGN.md) for the details.
 
 ### Sync Behavior
 
-By default (`auto_sync: false`), changes are local. Use `--sync` flag to commit and push:
+By default nothing is committed or pushed automatically: the issues become part
+of your next commit (current mode) or wait for `--commit`/`--sync` (branch
+mode). A warning is printed whenever issue changes are still local.
 
 ```bash
-dingles create "New issue" --sync
+# One-off commit / commit+push
+dingles create "New issue" --commit
 dingles close ding-abc123 --reason "Done" --sync
+
+# Or make it automatic in .dingles/config.json
+# "auto_commit": true, "auto_push": false, "auto_fetch": false
 ```
 
-Without `--sync`, a warning is shown if local changes exist.
+In branch mode, `refresh` never overwrites an uncommitted local edit (including
+a local deletion): the storage branch is authoritative only for files you have
+not touched, and `auto_fetch` additionally fetches from the remote first.
 
 ## Exit Codes
 

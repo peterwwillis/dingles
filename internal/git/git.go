@@ -90,27 +90,6 @@ func (g *Git) commit(message string) error {
 	return nil
 }
 
-func (g *Git) HasChanges(files []string) (bool, error) {
-	args := []string{"-C", g.repoPath, "diff", "--stat", "--name-only"}
-
-	cmd := exec.Command("git", args...)
-	output, err := cmd.Output()
-	if err != nil {
-		return false, nil
-	}
-
-	changedFiles := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for _, cf := range changedFiles {
-		for _, f := range files {
-			if cf == f {
-				return true, nil
-			}
-		}
-	}
-
-	return false, nil
-}
-
 func (g *Git) Branch() (string, error) {
 	args := []string{"-C", g.repoPath, "rev-parse", "--abbrev-ref", "HEAD"}
 
@@ -121,56 +100,6 @@ func (g *Git) Branch() (string, error) {
 	}
 
 	return strings.TrimSpace(string(output)), nil
-}
-
-func (g *Git) IsDetachedHead() bool {
-	args := []string{"-C", g.repoPath, "rev-parse", "--abbrev-ref", "HEAD"}
-
-	cmd := exec.Command("git", args...)
-	output, err := cmd.Output()
-	if err != nil {
-		return true
-	}
-
-	branch := strings.TrimSpace(string(output))
-	return branch == "HEAD"
-}
-
-func (g *Git) Stash(msg string) error {
-	args := []string{"-C", g.repoPath, "stash", "push", "-m", msg}
-
-	cmd := exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git stash failed: %w", err)
-	}
-
-	return nil
-}
-
-func (g *Git) BranchExists(branchName string) bool {
-	args := []string{"-C", g.repoPath, "rev-parse", "--verify", branchName}
-	cmd := exec.Command("git", args...)
-	_, err := cmd.Output()
-	return err == nil
-}
-
-func (g *Git) CreateBranch(branchName string) error {
-	args := []string{"-C", g.repoPath, "branch", branchName}
-	cmd := exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func (g *Git) Checkout(branchName string) error {
-	args := []string{"-C", g.repoPath, "checkout", branchName}
-	cmd := exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
 }
 
 func (g *Git) HasRemote() bool {

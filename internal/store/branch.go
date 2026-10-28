@@ -1,47 +1,72 @@
 package store
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/types"
 )
 
+// BranchStore keeps one JSON file per issue and stores them on a dedicated
+// git branch.
+//
+// The working tree keeps a copy under .dingles/issues (which is gitignored on
+// the working branch) so reads and writes stay plain file operations. Before
+// each command the copy is refreshed from the storage branch, and commits are
+// written straight to that branch through git plumbing — the storage branch is
+// never checked out, so the branch the user works on is never disturbed.
 type BranchStore struct {
 	basePath     string
 	issuesPath   string
 	configPath   string
-	git          GitOps
+	statePath    string
+	git          *git.Git
 	config       *types.Config
 	issuesBranch string
+	refreshed    bool
+
+	// freshWorkingCopy is true when the store was opened without an issues
+	// directory, i.e. this working copy has never been synced. It lets the
+	// first refresh tell "nothing here yet" apart from "the user deleted
+	// every issue file locally".
+	freshWorkingCopy bool
 }
 
-func newBranchStore(basePath string, git GitOps) (*BranchStore, error) {
+// branchState records which storage-branch commit the working copy was last
+// synced with. Comparing against it is what lets refresh tell "the branch
+// changed" apart from "the user has uncommitted work" — including deletions,
+// which no content comparison can recover on its own.
+type branchState struct {
+	SyncedTip string `json:"synced_tip"`
+}
+
+func newBranchStore(basePath string, gitClient *git.Git) (*BranchStore, error) {
 	absPath, err := filepath.Abs(basePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get absolute path: %w", err)
 	}
 
-	issuesPath := filepath.Join(absPath, "issues")
-	configPath := filepath.Join(absPath, "config.json")
-
 	s := &BranchStore{
 		basePath:     absPath,
-		issuesPath:   issuesPath,
-		configPath:   configPath,
-		git:          git,
-		issuesBranch: "issues",
+		issuesPath:   filepath.Join(absPath, "issues"),
+		configPath:   filepath.Join(absPath, "config.json"),
+		statePath:    filepath.Join(absPath, "state.json"),
+		git:          gitClient,
+		issuesBranch: types.DefaultIssuesBranch,
 	}
 
-	if err := os.MkdirAll(issuesPath, 0755); err != nil {
+	if _, err := os.Stat(s.issuesPath); os.IsNotExist(err) {
+		s.freshWorkingCopy = true
+	}
+	if err := os.MkdirAll(s.issuesPath, 0755); err != nil {
 		return nil, fmt.Errorf("failed to create directory: %w", err)
 	}
 
@@ -62,20 +87,22 @@ func (s *BranchStore) EventsPath() string {
 
 func (s *BranchStore) Config() (*types.Config, error) {
 	if s.config == nil {
-		s.config = &types.Config{
-			Mode:         types.ModeBranch,
-			IssuesBranch: s.issuesBranch,
-			AutoSync:     false,
-		}
+		cfg := types.DefaultConfig()
+		cfg.StorageMode = types.ModeBranch
+		s.config = cfg
 	}
 	return s.config, nil
 }
 
 func (s *BranchStore) SetConfig(cfg *types.Config) error {
-	s.config = cfg
-	if cfg.IssuesBranch != "" {
-		s.issuesBranch = cfg.IssuesBranch
+	if cfg == nil {
+		return fmt.Errorf("config is nil")
 	}
+	if err := cfg.Normalize(); err != nil {
+		return err
+	}
+	s.config = cfg
+	s.issuesBranch = cfg.IssuesBranch
 	return s.saveConfig()
 }
 
@@ -84,9 +111,8 @@ func (s *BranchStore) loadConfig() error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			s.config = &types.Config{
-				Mode:         types.ModeBranch,
+				StorageMode:  types.ModeBranch,
 				IssuesBranch: s.issuesBranch,
-				AutoSync:     false,
 			}
 			return s.saveConfig()
 		}
@@ -97,11 +123,12 @@ func (s *BranchStore) loadConfig() error {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config: %w", err)
 	}
+	if err := cfg.Normalize(); err != nil {
+		return err
+	}
 
 	s.config = &cfg
-	if cfg.IssuesBranch != "" {
-		s.issuesBranch = cfg.IssuesBranch
-	}
+	s.issuesBranch = cfg.IssuesBranch
 	return nil
 }
 
@@ -110,9 +137,9 @@ func (s *BranchStore) saveConfig() error {
 		return nil
 	}
 
-	data, err := json.MarshalIndent(s.config, "", "  ")
+	data, err := s.config.DocumentedJSON()
 	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
+		return err
 	}
 
 	if err := os.WriteFile(s.configPath, data, 0644); err != nil {
@@ -122,18 +149,321 @@ func (s *BranchStore) saveConfig() error {
 	return nil
 }
 
-func (s *BranchStore) Sync() error {
+// loadSyncedTip returns the storage-branch commit recorded by the last
+// refresh, or "" when the working copy has never been synced.
+func (s *BranchStore) loadSyncedTip() string {
+	data, err := os.ReadFile(s.statePath)
+	if err != nil {
+		return ""
+	}
+	var st branchState
+	if err := json.Unmarshal(data, &st); err != nil {
+		return ""
+	}
+	return st.SyncedTip
+}
+
+// saveSyncedTip records the storage-branch commit the working copy matches.
+// It is a cache, so failures must never fail a command.
+func (s *BranchStore) saveSyncedTip(tip string) {
+	data, err := json.MarshalIndent(branchState{SyncedTip: tip}, "", "  ")
+	if err != nil {
+		debug("failed to encode sync state: %v", err)
+		return
+	}
+	if err := os.WriteFile(s.statePath, append(data, '\n'), 0644); err != nil {
+		debug("failed to write sync state: %v", err)
+	}
+}
+
+// storageDir is the repo-relative directory holding the issue files, e.g.
+// ".dingles/issues". It is empty when git is unavailable.
+func (s *BranchStore) storageDir() string {
 	if s.git == nil {
+		return ""
+	}
+	rel, err := filepath.Rel(s.git.RepoPath(), s.issuesPath)
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// snapshot lists the issue files stored on ref. exists is false when the ref
+// does not exist yet, which simply means nothing has been stored there.
+func (s *BranchStore) snapshot(ref, dir string) (files map[string][]byte, exists bool, err error) {
+	if s.git == nil {
+		return nil, false, nil
+	}
+	files, err = s.git.SnapshotBranch(ref, dir)
+	if errors.Is(err, git.ErrRefNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return files, true, nil
+}
+
+// localSnapshot reads the issue files from the working tree, keyed by
+// repo-relative path.
+func (s *BranchStore) localSnapshot() (map[string][]byte, error) {
+	files := make(map[string][]byte)
+
+	err := filepath.Walk(s.issuesPath, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(path, ".json") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(s.git.RepoPath(), path)
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = data
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read issue files: %w", err)
+	}
+	return files, nil
+}
+
+// refresh brings the working copy of the issue files up to date with the
+// storage branch before a command runs. It is a no-op for stores without git
+// and runs at most once per store.
+//
+// The storage branch is the source of truth for files that were not touched
+// locally. A file whose content differs from both the branch and its previous
+// state holds uncommitted local work, so it is always kept: a command never
+// silently discards an issue edit.
+//
+// With auto_fetch enabled the storage branch is fetched from origin first (and
+// fast-forwarded when possible). Otherwise refresh is purely local — it will
+// use an already-fetched origin/<branch> to populate a fresh clone, but it
+// never touches the network.
+func (s *BranchStore) refresh() error {
+	if s.refreshed {
+		return nil
+	}
+	if s.git == nil {
+		s.refreshed = true
+		return nil
+	}
+	dir := s.storageDir()
+	if dir == "" {
+		s.refreshed = true
 		return nil
 	}
 
-	debug("Syncing with issues branch: %s", s.issuesBranch)
+	cfg, err := s.Config()
+	if err != nil {
+		return err
+	}
 
-	if err := s.git.Pull(s.issuesBranch); err != nil {
-		return fmt.Errorf("failed to pull from issues branch (internal storage; do not check it out manually): %w", err)
+	// The baseline for spotting uncommitted local edits: the branch content
+	// the working copy was last synced with. A working copy that has never
+	// been synced has no baseline, so everything the branch holds is new.
+	var baseline map[string][]byte
+	if !s.freshWorkingCopy {
+		if tip := s.loadSyncedTip(); tip != "" {
+			files, exists, err := s.snapshot(tip, dir)
+			if err != nil {
+				return err
+			}
+			if exists {
+				baseline = files
+			}
+		} else if files, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir); err != nil {
+			// No recorded tip yet (first run after an upgrade): fall back to
+			// the branch so existing local files are not mistaken for new.
+			return err
+		} else if exists {
+			baseline = files
+		}
+	}
+	previousExists := baseline != nil
+
+	if cfg.AutoFetch {
+		fetched, err := s.git.FetchBranch(s.issuesBranch)
+		if err != nil {
+			return err
+		}
+		if fetched {
+			if _, err := s.git.FastForwardBranch(s.issuesBranch); err != nil {
+				return err
+			}
+		}
+	}
+
+	current, currentExists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
+	if err != nil {
+		return err
+	}
+	if !currentExists {
+		// A fresh clone has no local storage branch yet; the already-fetched
+		// remote-tracking ref is enough to populate the working copy without
+		// any network access.
+		current, currentExists, err = s.snapshot("refs/remotes/origin/"+s.issuesBranch, dir)
+		if err != nil {
+			return err
+		}
+		if currentExists && !previousExists {
+			// Materialise the local branch at the fetched tip, so a later
+			// commit continues that history instead of starting an orphan
+			// branch that could never be pushed.
+			if _, err := s.git.FastForwardBranch(s.issuesBranch); err != nil {
+				return err
+			}
+		}
+	}
+	if !currentExists {
+		s.refreshed = true
+		return nil
+	}
+
+	if err := s.applySnapshot(baseline, current); err != nil {
+		return err
+	}
+
+	if tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch); err == nil {
+		s.saveSyncedTip(tip)
+	}
+
+	s.freshWorkingCopy = false
+	s.refreshed = true
+	return nil
+}
+
+// applySnapshot writes the branch contents into the working copy. baseline is
+// the branch content the working copy was last synced with (nil when unknown).
+//
+// Only files that match the baseline are updated, and only files the branch
+// never had are created: anything else is uncommitted local work (an edit or a
+// deletion) and is preserved.
+func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) error {
+	for relPath, want := range branchFiles {
+		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
+		have, err := os.ReadFile(local)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				return fmt.Errorf("failed to read %s: %w", local, err)
+			}
+			// A file the branch already had and the working copy lost holds a
+			// local deletion that has not been committed yet: keep it deleted.
+			if _, knownToBranch := baseline[relPath]; knownToBranch {
+				continue
+			}
+			if err := writeFileAll(local, want); err != nil {
+				return err
+			}
+			continue
+		}
+		if bytes.Equal(have, want) {
+			continue
+		}
+		// Local edits that the branch does not have stay untouched.
+		if baseline == nil || !bytes.Equal(have, baseline[relPath]) {
+			continue
+		}
+		if err := writeFileAll(local, want); err != nil {
+			return err
+		}
+	}
+
+	for relPath, was := range baseline {
+		if _, stillThere := branchFiles[relPath]; stillThere {
+			continue
+		}
+		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
+		have, err := os.ReadFile(local)
+		if err != nil || !bytes.Equal(have, was) {
+			continue
+		}
+		if err := os.Remove(local); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove %s: %w", local, err)
+		}
 	}
 
 	return nil
+}
+
+func writeFileAll(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("failed to create directory for %s: %w", path, err)
+	}
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	return nil
+}
+
+// Commit records the working copy of the issue files on the storage branch.
+func (s *BranchStore) Commit(message string) error {
+	if s.git == nil {
+		return fmt.Errorf("git is not available")
+	}
+	dir := s.storageDir()
+	if dir == "" {
+		return fmt.Errorf("cannot determine the issue storage path")
+	}
+	if _, err := os.Stat(s.issuesPath); os.IsNotExist(err) {
+		return nil
+	}
+	if err := s.git.CommitToBranch(s.issuesBranch, message, []string{dir}); err != nil {
+		return err
+	}
+	if tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch); err == nil {
+		s.saveSyncedTip(tip)
+	}
+	return nil
+}
+
+// Push sends the storage branch to the remote, if there is one.
+func (s *BranchStore) Push() error {
+	if s.git == nil {
+		return nil
+	}
+	return s.git.PushBranch(s.issuesBranch)
+}
+
+// HasPendingChanges reports issue files that are not on the storage branch
+// yet.
+func (s *BranchStore) HasPendingChanges() (bool, error) {
+	if s.git == nil {
+		return false, nil
+	}
+	dir := s.storageDir()
+	if dir == "" {
+		return false, nil
+	}
+
+	branchFiles, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		branchFiles = map[string][]byte{}
+	}
+
+	local, err := s.localSnapshot()
+	if err != nil {
+		return false, err
+	}
+	if len(local) != len(branchFiles) {
+		return true, nil
+	}
+	for relPath, data := range local {
+		if !bytes.Equal(data, branchFiles[relPath]) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // issueHash returns the hex hash portion of a dingles ID, stripping the "ding-" prefix
@@ -173,10 +503,8 @@ func (s *BranchStore) ensureDir(id string) error {
 }
 
 func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
+	if err := s.refresh(); err != nil {
+		return nil, err
 	}
 
 	id := generateID(title)
@@ -211,6 +539,10 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 }
 
 func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
+	if err := s.refresh(); err != nil {
+		return nil, err
+	}
+
 	path := s.issuePath(id)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -229,6 +561,10 @@ func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
 }
 
 func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
+	if err := s.refresh(); err != nil {
+		return nil, err
+	}
+
 	var issues []*types.Issue
 
 	err := filepath.Walk(s.issuesPath, func(path string, info os.FileInfo, err error) error {
@@ -271,13 +607,11 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 }
 
 func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
+	if err := s.refresh(); err != nil {
+		return nil, err
 	}
 
-	issue, err := s.GetIssue(id)
+	issue, err := s.getIssueNoRefresh(id)
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +647,11 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 }
 
 func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
+	if err := s.refresh(); err != nil {
+		return nil, err
 	}
 
-	issue, err := s.GetIssue(id)
+	issue, err := s.getIssueNoRefresh(id)
 	if err != nil {
 		return nil, err
 	}
@@ -351,13 +683,11 @@ func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, e
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
 func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
+	if err := s.refresh(); err != nil {
+		return nil, err
 	}
 
-	issue, err := s.GetIssue(id)
+	issue, err := s.getIssueNoRefresh(id)
 	if err != nil {
 		return nil, err
 	}
@@ -404,14 +734,11 @@ func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, p
 }
 
 func (s *BranchStore) DeleteIssue(id string, force bool) error {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return err
-		}
+	if err := s.refresh(); err != nil {
+		return err
 	}
 
-	_, err := s.GetIssue(id)
-	if err != nil {
+	if _, err := s.getIssueNoRefresh(id); err != nil {
 		return err
 	}
 
@@ -430,13 +757,11 @@ func (s *BranchStore) ClaimIssue(id, assignee string, force bool) (*types.Issue,
 // ClaimIssueWithComment claims the issue and appends a comment as a single
 // atomic write: either both land or neither does.
 func (s *BranchStore) ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
+	if err := s.refresh(); err != nil {
+		return nil, err
 	}
 
-	issue, err := s.GetIssue(id)
+	issue, err := s.getIssueNoRefresh(id)
 	if err != nil {
 		return nil, err
 	}
@@ -514,13 +839,11 @@ func (s *BranchStore) GetStats() (total, open, closed int, err error) {
 }
 
 func (s *BranchStore) AddDependency(childID, parentID string, force bool) error {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return err
-		}
+	if err := s.refresh(); err != nil {
+		return err
 	}
 
-	child, err := s.GetIssue(childID)
+	child, err := s.getIssueNoRefresh(childID)
 	if err != nil {
 		return err
 	}
@@ -548,13 +871,11 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 }
 
 func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) error {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return err
-		}
+	if err := s.refresh(); err != nil {
+		return err
 	}
 
-	child, err := s.GetIssue(childID)
+	child, err := s.getIssueNoRefresh(childID)
 	if err != nil {
 		return err
 	}
@@ -579,13 +900,11 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 }
 
 func (s *BranchStore) AddComment(id, author, body string, force bool) (*types.Issue, error) {
-	if s.git != nil {
-		if err := s.Sync(); err != nil {
-			return nil, err
-		}
+	if err := s.refresh(); err != nil {
+		return nil, err
 	}
 
-	issue, err := s.GetIssue(id)
+	issue, err := s.getIssueNoRefresh(id)
 	if err != nil {
 		return nil, err
 	}
@@ -660,100 +979,95 @@ func (s *BranchStore) cleanupEmptyDirs() error {
 	return nil
 }
 
+// MergeFromBranch merges issues created on another branch (for example a
+// feature branch where issues were filed in current storage mode) into this
+// store, deduplicating by issue hash.
 func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error) {
 	if s.git == nil {
 		return 0, 0, fmt.Errorf("git operations not available")
 	}
-
-	debug("Starting merge from branch: %s", sourceBranch)
-
-	if err := s.git.Fetch(sourceBranch); err != nil {
-		debug("Fetch failed or branch already local: %v", err)
+	if err := s.refresh(); err != nil {
+		return 0, 0, err
 	}
 
-	tmpDir, err := os.MkdirTemp("", "dingles-merge-*")
+	dir := s.storageDir()
+	if dir == "" {
+		return 0, 0, fmt.Errorf("cannot determine the issue storage path")
+	}
+
+	// The source may be a remote-tracking ref or a plain branch name; try the
+	// branch first, then its remote-tracking counterpart.
+	source, sourceExists, err := s.snapshot("refs/heads/"+sourceBranch, dir)
 	if err != nil {
-		return 0, 0, fmt.Errorf("failed to create temp directory: %w", err)
+		return 0, 0, err
 	}
-	defer os.RemoveAll(tmpDir)
-
-	tmpIssuesPath := filepath.Join(tmpDir, "issues")
-	if err := os.MkdirAll(tmpIssuesPath, 0755); err != nil {
-		return 0, 0, fmt.Errorf("failed to create temp issues directory: %w", err)
+	if !sourceExists {
+		source, sourceExists, err = s.snapshot("refs/remotes/origin/"+sourceBranch, dir)
+		if err != nil {
+			return 0, 0, err
+		}
 	}
-
-	args := []string{"-C", s.git.RepoPath(), "checkout", sourceBranch, "--", ".dingles/issues/", ".dingles/config.json"}
-	cmd := exec.Command("git", args...)
-	cmd.Stdout = nil
-	cmd.Stderr = nil
-	if err := cmd.Run(); err != nil {
-		return 0, 0, fmt.Errorf("failed to read issue files from source branch: %w", err)
-	}
-
-	srcIssuesPath := filepath.Join(s.git.RepoPath(), ".dingles", "issues")
-	if _, err := os.Stat(srcIssuesPath); os.IsNotExist(err) {
-		return 0, 0, fmt.Errorf("source branch has no issues directory")
+	if !sourceExists {
+		return 0, 0, fmt.Errorf("source branch %q has no issue files under %s", sourceBranch, dir)
 	}
 
 	currentIssues, err := s.ListIssues()
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to list current issues: %w", err)
 	}
-
-	existingHashes := make(map[string]*types.Issue)
+	existingHashes := make(map[string]*types.Issue, len(currentIssues))
 	for _, issue := range currentIssues {
 		existingHashes[issue.Hash] = issue
 	}
 
 	merged := 0
 	skipped := 0
-
-	err = filepath.Walk(srcIssuesPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
+	for relPath, data := range source {
+		if !strings.HasSuffix(relPath, ".json") {
+			continue
 		}
-		if info.IsDir() || !strings.HasSuffix(path, ".json") {
-			return nil
-		}
-
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-
 		var issue types.Issue
-		if err := json.Unmarshal(data, &issue); err != nil {
-			return nil
+		if err := json.Unmarshal(data, &issue); err != nil || issue.ID == "" {
+			continue
 		}
-
 		if existing, ok := existingHashes[issue.Hash]; ok {
 			skipped++
 			debug("Skipping issue %s (hash already exists, local version: %d, source version: %d)",
 				issue.ID, existing.Version, issue.Version)
-			return nil
+			continue
 		}
-
-		if dryRun {
-			debug("Would merge issue: %s (v%d)", issue.ID, issue.Version)
-		} else {
+		if !dryRun {
 			if err := s.ensureDir(issue.ID); err != nil {
-				return err
+				return merged, skipped, err
 			}
 			if err := s.writeIssue(&issue); err != nil {
-				return err
+				return merged, skipped, err
 			}
-			debug("Merged issue: %s (v%d)", issue.ID, issue.Version)
 		}
 		merged++
-		return nil
-	})
-
-	if err != nil {
-		return merged, skipped, fmt.Errorf("error walking source issues: %w", err)
 	}
 
 	debug("Merge complete: merged=%d, skipped=%d", merged, skipped)
 	return merged, skipped, nil
+}
+
+// getIssueNoRefresh reads an issue without consulting git; callers refresh
+// once up front so a mutation does not pay for several snapshots.
+func (s *BranchStore) getIssueNoRefresh(id string) (*types.Issue, error) {
+	path := s.issuePath(id)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ErrIssueNotFound
+		}
+		return nil, fmt.Errorf("failed to read issue file: %w", err)
+	}
+
+	var issue types.Issue
+	if err := json.Unmarshal(data, &issue); err != nil {
+		return nil, fmt.Errorf("failed to parse issue file: %w", err)
+	}
+	return &issue, nil
 }
 
 func (s *BranchStore) writeIssue(issue *types.Issue) error {
@@ -771,10 +1085,4 @@ func (s *BranchStore) writeIssue(issue *types.Issue) error {
 }
 
 func debug(format string, args ...interface{}) {
-}
-
-func generateBranchID(title string) string {
-	h := sha256.New()
-	h.Write([]byte(fmt.Sprintf("%s-%d", title, time.Now().UnixNano())))
-	return "ding-" + hex.EncodeToString(h.Sum(nil))[:8]
 }

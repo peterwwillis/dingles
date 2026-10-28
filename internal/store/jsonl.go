@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/types"
 )
 
@@ -22,15 +23,17 @@ var (
 	ErrInvalidOperation = fmt.Errorf("invalid operation")
 )
 
+// JSONLStore keeps issues in an append-only event log (.dingles/events.jsonl)
+// that lives on the same branch as the code.
 type JSONLStore struct {
 	basePath   string
 	eventsPath string
 	configPath string
-	git        GitOps
+	git        *git.Git
 	config     *types.Config
 }
 
-func newJSONLStore(basePath string, git GitOps) (*JSONLStore, error) {
+func newJSONLStore(basePath string, gitClient *git.Git) (*JSONLStore, error) {
 	absPath, err := filepath.Abs(basePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get absolute path: %w", err)
@@ -43,7 +46,7 @@ func newJSONLStore(basePath string, git GitOps) (*JSONLStore, error) {
 		basePath:   absPath,
 		eventsPath: eventsPath,
 		configPath: configPath,
-		git:        git,
+		git:        gitClient,
 	}
 
 	if err := os.MkdirAll(absPath, 0755); err != nil {
@@ -67,16 +70,18 @@ func (s *JSONLStore) BasePath() string {
 
 func (s *JSONLStore) Config() (*types.Config, error) {
 	if s.config == nil {
-		s.config = &types.Config{
-			Mode:         types.ModeJSONL,
-			IssuesBranch: "issues",
-			AutoSync:     false,
-		}
+		s.config = types.DefaultConfig()
 	}
 	return s.config, nil
 }
 
 func (s *JSONLStore) SetConfig(cfg *types.Config) error {
+	if cfg == nil {
+		return fmt.Errorf("config is nil")
+	}
+	if err := cfg.Normalize(); err != nil {
+		return err
+	}
 	s.config = cfg
 	return s.saveConfig()
 }
@@ -85,11 +90,7 @@ func (s *JSONLStore) loadConfig() error {
 	data, err := os.ReadFile(s.configPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			s.config = &types.Config{
-				Mode:         types.ModeJSONL,
-				IssuesBranch: "issues",
-				AutoSync:     false,
-			}
+			s.config = types.DefaultConfig()
 			return s.saveConfig()
 		}
 		return fmt.Errorf("failed to read config: %w", err)
@@ -98,6 +99,9 @@ func (s *JSONLStore) loadConfig() error {
 	var cfg types.Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config: %w", err)
+	}
+	if err := cfg.Normalize(); err != nil {
+		return err
 	}
 
 	s.config = &cfg
@@ -109,9 +113,9 @@ func (s *JSONLStore) saveConfig() error {
 		return nil
 	}
 
-	data, err := json.MarshalIndent(s.config, "", "  ")
+	data, err := s.config.DocumentedJSON()
 	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
+		return err
 	}
 
 	if err := os.WriteFile(s.configPath, data, 0644); err != nil {
@@ -121,8 +125,58 @@ func (s *JSONLStore) saveConfig() error {
 	return nil
 }
 
-func (s *JSONLStore) Sync() error {
-	return nil
+// dinglesDir is the repo-relative path of the .dingles directory, which is
+// what current-mode commits stage.
+func (s *JSONLStore) dinglesDir() string {
+	if s.git == nil {
+		return ""
+	}
+	rel, err := filepath.Rel(s.git.RepoPath(), s.basePath)
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// Commit records the event log on the branch the user is working on.
+func (s *JSONLStore) Commit(message string) error {
+	if s.git == nil {
+		return fmt.Errorf("git is not available")
+	}
+	dir := s.dinglesDir()
+	if dir == "" {
+		return fmt.Errorf("cannot determine the .dingles path")
+	}
+	return s.git.Commit(message, []string{dir})
+}
+
+// Push sends the current branch to the remote, if there is one.
+func (s *JSONLStore) Push() error {
+	if s.git == nil {
+		return nil
+	}
+	branch, err := s.git.Branch()
+	if err != nil {
+		return err
+	}
+	return s.git.PushBranch(branch)
+}
+
+// HasPendingChanges reports issue files on the working branch that are not
+// committed yet.
+func (s *JSONLStore) HasPendingChanges() (bool, error) {
+	if s.git == nil {
+		return false, nil
+	}
+	dir := s.dinglesDir()
+	if dir == "" {
+		return false, nil
+	}
+	pending, err := s.git.PendingPaths(dir)
+	if err != nil {
+		return false, err
+	}
+	return len(pending) > 0, nil
 }
 
 func generateID(title string) string {

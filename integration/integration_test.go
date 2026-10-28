@@ -18,7 +18,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	if err != nil {
 		t.Fatalf("failed to create store: %v", err)
 	}
-	cli := commands.New(s, nil)
+	cli := commands.New(s)
 
 	// 1. Create issues
 	issue1, err := cli.Create("Epic One", "Description", string(types.TypeEpic), "alice", "", 0, nil, []string{"mvp"}, false, false)
@@ -113,7 +113,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 10. Compact
-	if err := cli.Compact(); err != nil {
+	if err := cli.Compact(false); err != nil {
 		t.Fatalf("compact failed: %v", err)
 	}
 	issues, _ := s.ListIssues()
@@ -138,8 +138,8 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	if err != nil {
 		t.Fatalf("config failed: %v", err)
 	}
-	if cfg.Mode != mode {
-		t.Errorf("config mode: got %s, want %s", cfg.Mode, mode)
+	if cfg.StorageMode != mode {
+		t.Errorf("config storage mode: got %s, want %s", cfg.StorageMode, mode)
 	}
 }
 
@@ -172,23 +172,26 @@ func TestInit_ConfigPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to read config: %v", err)
 	}
-	if !strings.Contains(string(data), "jsonl") {
-		t.Error("config should contain jsonl mode")
+	if !strings.Contains(string(data), "storage_mode") {
+		t.Error("config should contain storage_mode")
+	}
+	if !strings.Contains(string(data), "_documentation") {
+		t.Error("config should document its options")
 	}
 
 	cfg, err := s.Config()
 	if err != nil {
 		t.Fatalf("failed to get config: %v", err)
 	}
-	if cfg.Mode != types.ModeJSONL {
-		t.Errorf("config mode: got %s, want %s", cfg.Mode, types.ModeJSONL)
+	if cfg.StorageMode != types.ModeCurrent {
+		t.Errorf("config storage mode: got %s, want %s", cfg.StorageMode, types.ModeCurrent)
 	}
 }
 
 func TestCircularDependency_Detected(t *testing.T) {
 	tmpDir := t.TempDir()
 	s, _ := store.New(tmpDir, types.ModeJSONL, nil)
-	cli := commands.New(s, nil)
+	cli := commands.New(s)
 
 	a, _ := cli.Create("A", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	b, _ := cli.Create("B", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
@@ -205,7 +208,7 @@ func TestCircularDependency_Detected(t *testing.T) {
 func TestReopenClosedIssue(t *testing.T) {
 	tmpDir := t.TempDir()
 	s, _ := store.New(tmpDir, types.ModeJSONL, nil)
-	cli := commands.New(s, nil)
+	cli := commands.New(s)
 
 	issue, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	cli.Close(issue.ID, "done", false, false)
@@ -231,7 +234,7 @@ func TestReopenClosedIssue(t *testing.T) {
 func TestStatusTransitionRoundTrip(t *testing.T) {
 	tmpDir := t.TempDir()
 	s, _ := store.New(tmpDir, types.ModeBranch, nil)
-	cli := commands.New(s, nil)
+	cli := commands.New(s)
 
 	issue, err := cli.Create("Transitions", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	if err != nil {

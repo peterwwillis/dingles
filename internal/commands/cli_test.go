@@ -17,7 +17,7 @@ func newTestCLI(t *testing.T) *CLI {
 	if err != nil {
 		t.Fatalf("failed to create store: %v", err)
 	}
-	return New(s, nil)
+	return New(s)
 }
 
 func captureStdout(fn func()) string {
@@ -511,7 +511,7 @@ func TestCLI_Compact(t *testing.T) {
 	closedIssue, _ := cli.Create("Closed", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	cli.Close(closedIssue.ID, "done", false, false)
 
-	if err := cli.Compact(); err != nil {
+	if err := cli.Compact(false); err != nil {
 		t.Fatalf("compact failed: %v", err)
 	}
 

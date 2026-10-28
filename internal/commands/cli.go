@@ -8,22 +8,17 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/store"
 	"peterw.io/dingles/internal/types"
 )
 
 type CLI struct {
 	store store.Store
-	git   *git.Git
 	quiet bool
 }
 
-func New(s store.Store, gitClient *git.Git) *CLI {
-	return &CLI{
-		store: s,
-		git:   gitClient,
-	}
+func New(s store.Store) *CLI {
+	return &CLI{store: s}
 }
 
 func (c *CLI) SetQuiet(q bool) {
@@ -54,11 +49,7 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 		return nil, err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(issue.ID, "create"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: create issue "+issue.ID, autoCommit)
 
 	return issue, nil
 }
@@ -148,11 +139,7 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 		return nil, err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(id, "comment"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: comment issue "+issue.ID, autoCommit)
 
 	return issue, nil
 }
@@ -203,15 +190,11 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 		}
 	}
 
-	if autoCommit && c.git != nil {
-		action := "update"
-		if comment != "" {
-			action = "comment"
-		}
-		if err := c.autoCommit(issue.ID, action); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
+	action := "update"
+	if comment != "" {
+		action = "comment"
 	}
+	c.persist("dingles: "+action+" issue "+issue.ID, autoCommit)
 
 	return issue, nil
 }
@@ -222,11 +205,7 @@ func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, er
 		return nil, err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(id, "close"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: close issue "+issue.ID, autoCommit)
 
 	return issue, nil
 }
@@ -237,11 +216,7 @@ func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool
 		return nil, err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(id, "claim"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: claim issue "+issue.ID, autoCommit)
 
 	return issue, nil
 }
@@ -285,11 +260,7 @@ func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
 		return err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(childID, "dep-add"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: dep-add issue "+childID, autoCommit)
 
 	return nil
 }
@@ -299,11 +270,7 @@ func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error 
 		return err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(childID, "dep-remove"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: dep-remove issue "+childID, autoCommit)
 
 	return nil
 }
@@ -412,46 +379,72 @@ func (c *CLI) Delete(id string, autoCommit, force bool) error {
 		return err
 	}
 
-	if autoCommit && c.git != nil {
-		if err := c.autoCommit(id, "delete"); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-		}
-	}
+	c.persist("dingles: delete issue "+id, autoCommit)
 
 	return nil
 }
 
-func (c *CLI) Compact() error {
-	return c.store.Compact()
-}
-
-func (c *CLI) autoCommit(issueID, action string) error {
-	dinglesDir := c.store.BasePath()
-	relPath, err := relPath(c.git.RepoPath(), dinglesDir)
-	if err != nil {
+func (c *CLI) Compact(autoCommit bool) error {
+	if err := c.store.Compact(); err != nil {
 		return err
 	}
 
-	msg := fmt.Sprintf("dingles: %s issue %s", action, issueID)
-	return c.git.Commit(msg, []string{relPath})
+	c.persist("dingles: compact issues", autoCommit)
+	return nil
 }
 
-func relPath(base, target string) (string, error) {
-	base = strings.TrimSuffix(base, "/")
-	target = strings.TrimSuffix(target, "/")
-
-	if !strings.HasPrefix(target, base) {
-		return target, nil
+// persist stores issue changes in git when the command asked for it with
+// --commit, or when the repository config enables auto_commit/auto_push.
+//
+// The issue change itself is already stored, so a git failure is reported as a
+// warning: it must not turn a successful command into a failure.
+func (c *CLI) persist(message string, explicitCommit bool) {
+	cfg, err := c.store.Config()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to read config: %v\n", err)
+		return
 	}
 
-	rel := strings.TrimPrefix(target, base)
-	if strings.HasPrefix(rel, "/") {
-		rel = rel[1:]
+	commit := explicitCommit || cfg.AutoCommit
+	if !commit && !cfg.AutoPush {
+		return
 	}
-	if rel == "" {
-		rel = "."
+
+	if commit {
+		if err := c.store.Commit(message); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
+			return
+		}
 	}
-	return rel, nil
+	if cfg.AutoPush {
+		if err := c.store.Push(); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to push: %v\n", err)
+		}
+	}
+}
+
+// SyncIssues commits pending issue changes and pushes them to the remote. It
+// backs the --sync flag, independently of the configured auto_push.
+func (c *CLI) SyncIssues(message string) error {
+	if err := c.store.Commit(message); err != nil {
+		return err
+	}
+	return c.store.Push()
+}
+
+// HasPendingChanges reports issue changes that are not committed to git yet.
+func (c *CLI) HasPendingChanges() (bool, error) {
+	return c.store.HasPendingChanges()
+}
+
+// StorageMode reports the configured storage mode so callers can phrase
+// sync advice correctly.
+func (c *CLI) StorageMode() (types.Mode, error) {
+	cfg, err := c.store.Config()
+	if err != nil {
+		return "", err
+	}
+	return cfg.StorageMode, nil
 }
 
 func (c *CLI) printJSON(issues []*types.Issue) error {

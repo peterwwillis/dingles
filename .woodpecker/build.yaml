@@ -12,6 +12,9 @@ steps:
   - name: test
     image: golang:1.24-alpine
     commands:
+      # git is installed because the storage tests exercise real repositories
+      # (branch storage reads and writes a dedicated git branch).
+      - apk add --no-cache git
       - go test -v ./internal/...
       - go test -v ./integration/...
 

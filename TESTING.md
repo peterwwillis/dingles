@@ -53,7 +53,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 
 | Command | Flags to Test | Output Formats | Sync Flags |
 |---------|---------------|----------------|------------|
-| `init` | `--mode`, `--agents` | Text | N/A |
+| `init` | `--mode` (`current`/`branch`/`jsonl` alias), `--agents` | Text | N/A |
 | `create` | `--description`, `--from-file`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
@@ -66,30 +66,53 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `dep remove` | `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `tree` | `--all` | Text | N/A |
 | `delete` | `--commit`, `--force` | N/A | `--commit` |
-| `compact` | `--quiet` | Text | N/A |
+| `compact` | `--commit`, `--quiet` | Text | `--commit` |
 | `merge` | `--dry-run` | Text | N/A |
 | `hooks` | `--shared` | Text | N/A |
 
 ### Storage Modes
 
-- **Branch Mode**
-  - `.dingles/issues/` directory structure (`<hash1>/<hash2>/<id>.json`).
-  - `config.json` with `mode: branch`, `auto_sync: false`.
-  - `issues` branch created and pushed on `init`.
-  - Pull before mutation, push after mutation.
-  - `MergeFromBranch` with hash-based deduplication (`--dry-run` and real).
-  - `Compact()` removes closed issue files.
-
-- **JSONL Mode**
+- **Current Mode (default)**
   - `.dingles/events.jsonl` append-only log.
-  - `config.json` with `mode: jsonl`.
+  - `config.json` with `storage_mode: current`.
   - Events for `create`, `update`, `delete`.
   - State reconstructed by replaying events.
   - `Compact()` rewrites file with only open issues as `create` events.
+  - `--commit` commits `.dingles/`; `--sync` commits and pushes the *working*
+    branch (never an `issues` branch).
+
+- **Branch Mode (`init --mode branch`)**
+  - `.dingles/issues/` directory structure (`<hash1>/<hash2>/<id>.json`), a
+    working copy of the storage branch.
+  - `config.json` with `storage_mode: branch`, `issues_branch: issues`.
+  - `issues` branch created as an issues-only (orphan) branch on `init`; the
+    branch is never checked out.
+  - `.dingles/issues/` and `.dingles/state.json` are gitignored, so the working
+    branch stays clean.
+  - Hydration: a working copy without an `issues/` directory (fresh clone) is
+    populated from `refs/heads/<issues_branch>`, falling back to
+    `refs/remotes/origin/<issues_branch>` with no network access.
+  - Local work is never discarded: files that differ from the recorded sync
+    state (`.dingles/state.json`) — including local deletions — are preserved.
+  - `--commit` commits to the storage branch via a temporary index; the working
+    branch's HEAD, index and working tree are untouched.
+  - `--sync`/`auto_push` pushes `refs/heads/<issues_branch>`.
+  - `auto_fetch` fetches and fast-forwards the storage branch first; a diverged
+    local branch is left alone.
+  - `MergeFromBranch` with hash-based deduplication (`--dry-run` and real).
+  - `Compact()` removes closed issue files and records the deletions on commit.
+
+- **Config**
+  - `init` writes a documented config (`_documentation` block) that stays valid
+    JSON.
+  - Re-running `init` keeps the existing config; `--mode` switches the mode.
+  - Legacy `mode`/`auto_sync` keys still load (`jsonl` → `current`,
+    `auto_sync: true` → `auto_commit`).
+  - An invalid `storage_mode` is a fatal, explanatory error.
 
 - **Cross-Mode Consistency**
   - Identical CLI behavior regardless of mode.
-  - `getCLI()` must read `mode` from `config.json`, not default to `branch`.
+  - `getCLI()` reads the mode from `config.json`; `--mode` overrides it.
 
 ### Git Integration & Hooks
 
@@ -98,14 +121,17 @@ Every field of an issue must be tested for creation, display, update, and persis
   - Shared: copies to `.dingles-hooks/`, sets `core.hooksPath`.
 
 - **Hook Behavior (mode-aware)**
-  - `pre-commit`: auto-commits when `auto_sync: true`.
-  - `pre-push`: blocks push if uncommitted dingles changes exist.
-  - `post-merge`: fetches and checks out latest issues when `auto_sync: true`.
+  - `pre-commit`: no-op (issue commits go through the CLI).
+  - `pre-push`: in current mode, blocks the push while the event log is
+    uncommitted; branch mode has nothing to check.
+  - `post-merge`: no-op (the next command refreshes the issue working copy).
 
 - **Remote Scenarios**
-  - No remote: commands succeed silently.
-  - Remote without issues branch: commands succeed, no fatal errors.
-  - Full remote with issues branch: sync works.
+  - No remote: commands succeed silently, nothing is fetched or pushed.
+  - Remote without a storage branch: commands succeed, `auto_fetch`/`auto_push`
+    are no-ops.
+  - Full remote: `auto_fetch` hydrates new issues; `auto_push`/`--sync` pushes
+    the storage branch or the working branch, depending on the mode.
 
 ### Dependency System
 
@@ -122,7 +148,8 @@ Every field of an issue must be tested for creation, display, update, and persis
 - Operations on closed issues without `--force`.
 - Duplicate dependency addition (idempotent).
 - Empty issue list operations (`list`, `ready`, `stats`, `tree`).
-- Re-initializing with different mode updates `config.json`.
+- Re-initializing with a different `--mode` updates `config.json`; without
+  `--mode` an existing config is kept as-is.
 
 ## Test Execution
 
@@ -151,21 +178,11 @@ When adding a feature:
 3. Add an E2E test invoking the compiled binary.
 4. Update this document if new fields, commands, or flags are introduced.
 
-## Known Discrepancies (To Be Fixed)
+## Known Gaps
 
-The following gaps were identified during analysis and will be resolved before the test suite is finalized:
+There is no conflict resolution for two machines editing the same issue in
+branch mode: the storage branch is authoritative only for files the working copy
+has not touched, and an uncommitted local edit (or deletion) wins and is
+reported as a pending change. `dingles merge <branch>` merges issue files by
+hash; it does not merge event logs.
 
-1. `BranchStore` defaults `auto_sync` to `true` when config is missing, but `cmdInit` sets it to `false`.
-2. `discovered_from` field exists in code but is not documented in `DESIGN.md`.
-3. `BranchStore` lacks circular dependency detection (present only in `JSONLStore`).
-4. `BranchStore.Compact()` is a no-op.
-5. `update` command cannot update `title`.
-6. `update` command cannot update `priority`.
-7. `update` command cannot update `type`.
-8. `update` command cannot update `parent`.
-9. `update --edit` discards the edited title.
-10. `CLI.Update()` sets `Priority` on the returned struct but does not persist it to the store.
-11. `getCLI()` ignores `config.json` mode and defaults to `branch` unless `--mode` is passed.
-12. Re-running `init` with a different mode does not rewrite `config.json`.
-
-Each discrepancy has a corresponding ticket in the project's issue tracker.

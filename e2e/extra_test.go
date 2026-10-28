@@ -374,7 +374,7 @@ func TestDinglesE2EJSONLMode(t *testing.T) {
 	runGit("commit", "--allow-empty", "-m", "Initial")
 
 	initOut := run("init", "--mode", "jsonl")
-	if !strings.Contains(initOut, "Mode: jsonl") {
+	if !strings.Contains(initOut, "Storage: current") {
 		t.Fatalf("JSONL init failed: %s", initOut)
 	}
 

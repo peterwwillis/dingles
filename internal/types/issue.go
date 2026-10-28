@@ -190,13 +190,6 @@ func IsConflict(err error) bool {
 	return ok
 }
 
-type Mode string
-
-const (
-	ModeBranch Mode = "branch"
-	ModeJSONL  Mode = "jsonl"
-)
-
 type Comment struct {
 	ID        string    `json:"id"`
 	Author    string    `json:"author"`
@@ -208,10 +201,4 @@ func GenerateCommentID(issueID, body string) string {
 	h := sha256.New()
 	h.Write([]byte(fmt.Sprintf("%s-%s-%d", issueID, body, time.Now().UnixNano())))
 	return "cmt-" + hex.EncodeToString(h.Sum(nil))[:8]
-}
-
-type Config struct {
-	Mode         Mode   `json:"mode"`
-	IssuesBranch string `json:"issues_branch"`
-	AutoSync     bool   `json:"auto_sync"`
 }

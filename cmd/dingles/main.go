@@ -87,37 +87,39 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-func hasUncommittedChanges(repoPath string) bool {
-	args := []string{"-C", repoPath, "status", "--porcelain", ".dingles/"}
-	cmd := exec.Command("git", args...)
-	output, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	return len(strings.TrimSpace(string(output))) > 0
-}
-
-func syncChanges(repoPath, branch string) error {
-	gitClient, err := git.New(repoPath)
-	if err != nil {
-		return fmt.Errorf("not a git repository: %w", err)
-	}
-
-	if err := gitClient.Commit("dingles: sync changes", []string{".dingles/"}); err != nil {
-		return fmt.Errorf("failed to commit: %w", err)
-	}
-
-	if gitClient.HasRemote() {
-		if err := gitClient.Push(branch); err != nil {
-			return fmt.Errorf("failed to push: %w", err)
+// finishChange applies the --sync flag or points out that issue changes are
+// still local. It runs after every mutating command.
+//
+// Which git home the changes belong to depends on the storage mode: current
+// mode commits them with the code on the working branch, branch mode commits
+// them to the dedicated storage branch.
+func finishChange(cli *commands.CLI) {
+	if flagSync {
+		if err := cli.SyncIssues("dingles: sync changes"); err != nil {
+			warn("Sync failed: %v", err)
+		} else {
+			info("Changes synced")
 		}
+		return
 	}
 
-	return nil
+	pending, err := cli.HasPendingChanges()
+	if err != nil {
+		debug("failed to check for uncommitted issue changes: %v", err)
+		return
+	}
+	if pending {
+		showSyncWarning(cli)
+	}
 }
 
-func showSyncWarning(repoPath string) {
-	fmt.Fprintf(stderr, "Warning: Issue changes are local. Run 'git add .dingles/ && git commit -m \"Update issues\"' to sync.\n")
+func showSyncWarning(cli *commands.CLI) {
+	mode, err := cli.StorageMode()
+	if err == nil && mode == types.ModeBranch {
+		fmt.Fprintln(stderr, "Warning: Issue changes are local. Use --commit (or --sync) to store them on the issues branch.")
+		return
+	}
+	fmt.Fprintln(stderr, "Warning: Issue changes are local. Use --commit (or --sync), or commit .dingles/ yourself.")
 }
 
 // textFromFlags resolves a long-text option that can be given inline or read
@@ -149,24 +151,6 @@ func textFromFlags(inline, filePath, inlineFlag, fileFlag string) (string, error
 		return "", fmt.Errorf("%s: %w", fileFlag, err)
 	}
 	return strings.TrimRight(string(data), "\r\n"), nil
-}
-
-func getIssuesBranch(repoPath string) string {
-	configFile := filepath.Join(repoPath, ".dingles", "config.json")
-	data, err := os.ReadFile(configFile)
-	if err != nil {
-		return "issues"
-	}
-
-	var cfg types.Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return "issues"
-	}
-
-	if cfg.IssuesBranch != "" {
-		return cfg.IssuesBranch
-	}
-	return "issues"
 }
 
 func editInEditor(content string) (string, error) {
@@ -410,17 +394,24 @@ func showCommandHelp(cmd string) {
 	case "init":
 		fmt.Print(`Usage: dingles init [options]
 
-Initialize dingles in the current directory. Creates the .dingles directory
-and events.jsonl file for storing issues.
+Initialize dingles in the current directory. Creates .dingles/config.json
+(documented, editable, and used as the live configuration), the issue
+storage, and git hooks.
 
 Options:
-  --agents   Create or update AGENTS.md with dingles instructions for AI agents
-  --mode     Storage mode: "jsonl" or "branch" (default: branch)
+  --agents        Create or update AGENTS.md with dingles instructions for AI agents
+  --mode string   Storage mode: "current" or "branch" (default: current)
+                    current  issue files live on the branch you work on
+                    branch   issue files live on a dedicated branch
+                             (issues_branch, default "issues"); that branch is
+                             never checked out and your working branch stays clean
+
+  Re-running init keeps an existing config; pass --mode explicitly to change it.
 
 Example:
   dingles init
   dingles init --agents
-  dingles init --mode jsonl
+  dingles init --mode branch
 `)
 	case "create":
 		fmt.Print(`Usage: dingles create [options] <title>
@@ -747,6 +738,8 @@ func run() error {
 	}
 }
 
+// getCLI builds the CLI for the current repository: it reads the configured
+// storage mode, lets --mode override it, and hands the store its git client.
 func getCLI() (*commands.CLI, error) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -765,135 +758,52 @@ func getCLI() (*commands.CLI, error) {
 		return nil, fmt.Errorf("dingles not initialized. Run 'dingles init' first to initialize in this directory")
 	}
 
-	mode := types.ModeBranch
+	cfg, err := loadConfigFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+
+	mode := cfg.StorageMode
 	if flagMode != "" {
-		if flagMode == "jsonl" {
-			mode = types.ModeJSONL
-		}
-	} else {
-		data, err := os.ReadFile(configPath)
-		if err == nil {
-			var cfg types.Config
-			if err := json.Unmarshal(data, &cfg); err == nil {
-				mode = cfg.Mode
-			}
+		mode, err = types.ParseMode(flagMode)
+		if err != nil {
+			return nil, err
 		}
 	}
 
-	var g store.GitOps
 	var gitClient *git.Git
 	if !flagNoGit {
 		gitClient, err = git.New(repoRoot)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create git client: %w", err)
 		}
-		g = &gitOpsAdapter{gitClient}
 	}
 
-	s, err := store.New(dinglesPath, mode, g)
+	s, err := store.New(dinglesPath, mode, gitClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create store: %w", err)
 	}
 
-	cli := commands.New(s, gitClient)
+	cli := commands.New(s)
 	cli.SetQuiet(flagQuiet)
-	debug("CLI initialized with quiet=%v, verbose=%v, debug=%v", flagQuiet, flagVerbose, flagDebug)
+	debug("CLI initialized with mode=%s, quiet=%v, verbose=%v, debug=%v", mode, flagQuiet, flagVerbose, flagDebug)
 	return cli, nil
 }
 
-type gitOpsAdapter struct {
-	git *git.Git
-}
-
-func (a *gitOpsAdapter) Pull(branch string) error {
-	checkArgs := []string{"-C", a.git.RepoPath(), "remote"}
-	cmd := exec.Command("git", checkArgs...)
-	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		debug("No remote configured, skipping pull")
-		return nil
+// loadConfigFile reads .dingles/config.json, accepting the pre-2.1 schema.
+func loadConfigFile(path string) (*types.Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config: %w", err)
 	}
 
-	refCheckArgs := []string{"-C", a.git.RepoPath(), "ls-remote", "--heads", "origin", branch}
-	cmd = exec.Command("git", refCheckArgs...)
-	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		debug("Branch %s does not exist on remote, skipping pull", branch)
-		return nil
+	var cfg types.Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse %s: %w", path, err)
 	}
-
-	args := []string{"-C", a.git.RepoPath(), "pull", "origin", branch}
-	cmd = exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return &cfg, nil
 }
 
-func (a *gitOpsAdapter) Push(branch string) error {
-	checkArgs := []string{"-C", a.git.RepoPath(), "remote"}
-	cmd := exec.Command("git", checkArgs...)
-	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		debug("No remote configured, skipping push")
-		return nil
-	}
-
-	branchExistsArgs := []string{"-C", a.git.RepoPath(), "rev-parse", "--verify", branch}
-	cmd = exec.Command("git", branchExistsArgs...)
-	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		debug("Branch %s does not exist locally, skipping push", branch)
-		return nil
-	}
-
-	args := []string{"-C", a.git.RepoPath(), "push", "-u", "origin", branch}
-	cmd = exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func (a *gitOpsAdapter) HasLocalChanges(branch string) (bool, error) {
-	return false, nil
-}
-
-func (a *gitOpsAdapter) Branch() (string, error) {
-	return a.git.Branch()
-}
-
-func (a *gitOpsAdapter) Fetch(branch string) error {
-	checkArgs := []string{"-C", a.git.RepoPath(), "remote"}
-	cmd := exec.Command("git", checkArgs...)
-	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		debug("No remote configured, skipping fetch")
-		return nil
-	}
-
-	refCheckArgs := []string{"-C", a.git.RepoPath(), "ls-remote", "--heads", "origin", branch}
-	cmd = exec.Command("git", refCheckArgs...)
-	if out, err := cmd.Output(); err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		debug("Branch %s does not exist on remote, skipping fetch", branch)
-		return nil
-	}
-
-	args := []string{"-C", a.git.RepoPath(), "fetch", "origin", branch}
-	cmd = exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func (a *gitOpsAdapter) MergeFrom(branch string) error {
-	args := []string{"-C", a.git.RepoPath(), "merge", branch}
-	cmd := exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func (a *gitOpsAdapter) RepoPath() string {
-	return a.git.RepoPath()
-}
-
-// flagNeedsValue reports whether flag f must be followed by a value when not
-// given as --flag=value. Boolean flags never consume the next argument; all
-// other kinds do (mirroring the flag package's own parsing rule).
 func flagNeedsValue(f *flag.Flag) bool {
 	t := reflect.TypeOf(f.Value)
 	if t != nil && t.Kind() == reflect.Ptr {
@@ -963,17 +873,29 @@ func requirePositionals(fs *flag.FlagSet, want int, expected string) error {
 func cmdInit() error {
 	flagInit := flag.NewFlagSet("init", flag.ExitOnError)
 	flagInit.BoolVar(&flagAgents, "agents", false, "Create or update AGENTS.md with dingles instructions")
-	flagInit.StringVar(&flagMode, "mode", "branch", "Storage mode: jsonl or branch")
+	flagInit.StringVar(&flagMode, "mode", "", "Storage mode: current or branch (default: current)")
 	flagInit.Usage = func() {
 		fmt.Println("Usage: dingles init [options]")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --agents   Create or update AGENTS.md with dingles instructions")
-		fmt.Println("  --mode     Storage mode: jsonl or branch (default: branch)")
+		fmt.Println("  --agents        Create or update AGENTS.md with dingles instructions")
+		fmt.Println("  --mode string   Storage mode: current or branch (default: current)")
+		fmt.Println("                  current: issue files live on the branch you work on")
+		fmt.Println("                  branch:  issue files live on a dedicated branch, keeping")
+		fmt.Println("                           your working branch clean")
 	}
 	parseCommandArgs(flagInit, os.Args[2:])
 
 	if err := requirePositionals(flagInit, 0, "no arguments"); err != nil {
 		return err
+	}
+
+	mode := types.ModeCurrent
+	if flagMode != "" {
+		var err error
+		mode, err = types.ParseMode(flagMode)
+		if err != nil {
+			return err
+		}
 	}
 
 	wd, err := os.Getwd()
@@ -994,12 +916,30 @@ func cmdInit() error {
 		return fmt.Errorf("failed to create .dingles directory: %w", err)
 	}
 
-	debug("Creating config file at %s", configFile)
-
-	mode := types.ModeBranch
-	if flagMode == "jsonl" {
-		mode = types.ModeJSONL
+	// An existing config is never clobbered: init is idempotent and --mode
+	// only takes effect when the user passes it explicitly.
+	cfg := types.DefaultConfig()
+	if existing, err := loadConfigFile(configFile); err == nil {
+		cfg = existing
+		if flagMode != "" {
+			cfg.StorageMode = mode
+		}
+	} else {
+		cfg.StorageMode = mode
 	}
+	if err := cfg.Normalize(); err != nil {
+		return err
+	}
+
+	debug("Creating config file at %s", configFile)
+	configData, err := cfg.DocumentedJSON()
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(configFile, configData, 0644); err != nil {
+		return fmt.Errorf("failed to write config file: %w", err)
+	}
+	verbose("Config file written: %s", configFile)
 
 	issuesDir := filepath.Join(dinglesPath, "issues")
 	verbose("Creating issues directory at %s", issuesDir)
@@ -1007,40 +947,46 @@ func cmdInit() error {
 		return fmt.Errorf("failed to create issues directory: %w", err)
 	}
 
-	if mode == types.ModeBranch {
-		if err := setupIssuesBranch(wd, "issues"); err != nil {
-			warn("Failed to setup issues branch (dingles will still work, changes stay local): %v", err)
-		}
-	}
+	storageDetail := "issue files live on your working branch"
+	if cfg.StorageMode == types.ModeBranch {
+		storageDetail = fmt.Sprintf("issue files live on the %q branch (your working branch stays clean)", cfg.IssuesBranch)
 
-	config := types.Config{
-		Mode:         mode,
-		IssuesBranch: "issues",
-		AutoSync:     false,
-	}
-
-	configData, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
-	}
-
-	if err := os.WriteFile(configFile, configData, 0644); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
-	}
-	verbose("Config file written: %s", configFile)
-
-	eventsFile := filepath.Join(dinglesPath, "events.jsonl")
-	debug("Creating events file at %s", eventsFile)
-
-	if _, err := os.Stat(eventsFile); os.IsNotExist(err) {
-		f, err := os.Create(eventsFile)
+		gitClient, err := git.New(wd)
 		if err != nil {
-			return fmt.Errorf("failed to create events file: %w", err)
+			warn("Not a git repository, skipping storage branch setup: %v", err)
+		} else {
+			if err := gitClient.CreateOrphanBranch(cfg.IssuesBranch, "dingles: initialize issue storage"); err != nil {
+				warn("Failed to create the %q branch (dingles will still work, changes stay local): %v", cfg.IssuesBranch, err)
+			}
 		}
-		f.Close()
-		verbose("Events file created: %s", eventsFile)
-	} else {
-		verbose("Events file already exists: %s", eventsFile)
+
+		// The working copy of the issue files and the sync state are not part
+		// of the code branch: they are a cache of the storage branch.
+		gitignorePath := filepath.Join(wd, ".gitignore")
+		for _, entry := range []string{
+			filepath.Join(dinglesDir, "issues"),
+			filepath.Join(dinglesDir, "state.json"),
+		} {
+			if err := ensureGitignoreEntry(gitignorePath, entry); err != nil {
+				warn("Failed to update .gitignore: %v", err)
+			}
+		}
+	}
+
+	// Only current mode stores issues in the event log.
+	if cfg.StorageMode == types.ModeCurrent {
+		eventsFile := filepath.Join(dinglesPath, "events.jsonl")
+		debug("Creating events file at %s", eventsFile)
+		if _, err := os.Stat(eventsFile); os.IsNotExist(err) {
+			f, err := os.Create(eventsFile)
+			if err != nil {
+				return fmt.Errorf("failed to create events file: %w", err)
+			}
+			f.Close()
+			verbose("Events file created: %s", eventsFile)
+		} else {
+			verbose("Events file already exists: %s", eventsFile)
+		}
 	}
 
 	hooksDir := filepath.Join(dinglesPath, "hooks")
@@ -1051,20 +997,25 @@ func cmdInit() error {
 	hookScripts := []string{"pre-commit", "pre-push", "post-merge"}
 	for _, hook := range hookScripts {
 		dst := filepath.Join(hooksDir, hook)
-		if _, err := os.Stat(dst); os.IsNotExist(err) {
-			data, err := getDefaultHook(hook)
-			if err != nil {
-				continue
-			}
-			if err := os.WriteFile(dst, []byte(data), 0755); err != nil {
-				continue
-			}
-			verbose("Created hook: %s", hook)
+		data, err := getDefaultHook(hook)
+		if err != nil {
+			continue
 		}
+		// Keep local edits to hooks, but refresh copies that still match a
+		// previous default so config-key changes reach existing installs.
+		if existing, err := os.ReadFile(dst); err == nil && !isGeneratedHook(string(existing)) && string(existing) != data {
+			verbose("Keeping user-modified hook: %s", hook)
+			continue
+		}
+		if err := os.WriteFile(dst, []byte(data), 0755); err != nil {
+			continue
+		}
+		verbose("Created hook: %s", hook)
 	}
 
 	info("Initialized dingles in %s", dinglesPath)
-	info("Mode: %s, Auto-sync: false", mode)
+	info("Storage: %s (%s)", cfg.StorageMode, storageDetail)
+	info("Auto-commit: %v, Auto-fetch: %v, Auto-push: %v (edit %s)", cfg.AutoCommit, cfg.AutoFetch, cfg.AutoPush, filepath.Join(dinglesDir, "config.json"))
 
 	if flagAgents {
 		if err := updateAgentsFile(wd, dinglesPath); err != nil {
@@ -1075,32 +1026,42 @@ func cmdInit() error {
 	return nil
 }
 
-func setupIssuesBranch(repoPath, branchName string) error {
-	gitClient, err := git.New(repoPath)
-	if err != nil {
-		return fmt.Errorf("not a git repository: %w", err)
+// isGeneratedHook reports whether a hook file was produced by dingles (and can
+// therefore be refreshed by a later init).
+func isGeneratedHook(content string) bool {
+	return strings.Contains(content, "# generated by dingles")
+}
+
+// ensureGitignoreEntry appends entry to the repository's .gitignore when it is
+// not already covered.
+func ensureGitignoreEntry(gitignorePath, entry string) error {
+	want := strings.TrimSuffix(filepath.ToSlash(entry), "/")
+
+	content, err := os.ReadFile(gitignorePath)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("failed to read %s: %w", gitignorePath, err)
 	}
 
-	if gitClient.BranchExists(branchName) {
-		verbose("Issues branch '%s' already exists (internal storage only, no need to check it out)", branchName)
-		return nil
+	for _, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.TrimSuffix(filepath.ToSlash(line), "/") == want {
+			return nil
+		}
 	}
 
-	currentBranch, err := gitClient.Branch()
-	if err != nil {
-		return fmt.Errorf("failed to get current branch: %w", err)
+	addition := want + "\n"
+	if len(content) > 0 {
+		addition = "# dingles issue storage cache\n" + addition
+		if !strings.HasSuffix(string(content), "\n") {
+			addition = "\n" + addition
+		}
 	}
-
-	verbose("Creating issues branch '%s' (internal storage only)", branchName)
-	if err := gitClient.CreateBranch(branchName); err != nil {
-		return fmt.Errorf("failed to create branch: %w", err)
+	if err := os.WriteFile(gitignorePath, append(content, []byte(addition)...), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", gitignorePath, err)
 	}
-
-	if err := gitClient.Checkout(currentBranch); err != nil {
-		return fmt.Errorf("failed to checkout back to '%s': %w", currentBranch, err)
-	}
-
-	info("Created issues branch '%s' (internal storage; keep working on your current branch)", branchName)
 	return nil
 }
 
@@ -1134,6 +1095,14 @@ func getDingablesReadme() string {
 		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
 		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n" +
 		"- `dingles update --status open <id>` - Change status (also in_progress, closed)\n\n" +
+		"## Storage\n\n" +
+		"- `dingles init` writes `.dingles/config.json`: `storage_mode` is `current` (issues on your\n" +
+		"  working branch) or `branch` (issues on a dedicated branch, working branch kept clean),\n" +
+		"  plus `auto_commit`, `auto_fetch` and `auto_push` (all false by default). The file\n" +
+		"  documents every option in its `_documentation` block.\n" +
+		"- Nothing is committed or pushed automatically unless the config says so: use `--commit`\n" +
+		"  to store issue changes in git, or `--sync` to commit and push.\n" +
+		"- `dingles init --mode branch` switches to isolated storage on the `issues` branch.\n\n" +
 		"## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
 		"- `bug` - Bug report\n" +
@@ -1172,137 +1141,80 @@ func getDingablesReadme() string {
 		"- Reopen a closed issue when work must resume: `dingles update --status open <id>`.\n" +
 		"- Always close issues when finished.\n" +
 		"- Do NOT create markdown TODO lists\n" +
-		"- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**\n" +
+		"- **Never read or handle dingles storage files directly (neither `.dingles/events.jsonl` nor\n" +
+		"  `.dingles/issues/`). Only use the dingles cli tool.**\n" +
 		"- **Never check out or switch to any dingles-related branch (e.g. an \"issues\" branch).**\n" +
 		"  Issues are managed only through the `dingles` CLI from your normal working branch.\n"
 }
 
+// getDefaultHook returns the git hook scripts that `dingles init` and
+// `dingles hooks` install.
+//
+// The hooks are deliberately small: dingles writes issue changes as commands
+// run, so nothing has to be flushed. What remains is the one check that still
+// catches a mistake — pushing code while the issue event log on the working
+// branch is uncommitted (current storage mode).
 func getDefaultHook(name string) (string, error) {
 	hooks := map[string]string{
 		"pre-commit": `#!/bin/bash
-# pre-commit hook for dingles
-# Auto-commits changes when auto_sync is enabled
-
-set -e
-
-CONFIG_FILE=".dingles/config.json"
-ISSUES_DIR=".dingles/issues"
-EVENTS_FILE=".dingles/events.jsonl"
-
-cd "$(git rev-parse --show-toplevel)"
-
-if [ ! -f "$CONFIG_FILE" ]; then
-    exit 0
-fi
-
-AUTO_SYNC=$(grep -o '"auto_sync"[[:space:]]*:[[:space:]]*\(true\|false\)' "$CONFIG_FILE" | grep -o 'true\|false')
-
-if [ "$AUTO_SYNC" != "true" ]; then
-    exit 0
-fi
-
-MODE=$(grep -o '"mode"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed 's/.*"\([^"]*\)"$/\1/')
-if [ -z "$MODE" ]; then
-    MODE="branch"
-fi
-
-DINGLES_BIN="${DINGLES_BIN:-dingles}"
-
-if ! command -v "$DINGLES_BIN" &> /dev/null; then
-    exit 0
-fi
-
-if [ "$MODE" = "branch" ]; then
-    if [ -d "$ISSUES_DIR" ] && [ -n "$(find "$ISSUES_DIR" -type f -name '*.json' 2>/dev/null)" ]; then
-        git add "$ISSUES_DIR/" 2>/dev/null || true
-        git commit -m "dingles: auto-commit issues" 2>/dev/null || true
-    fi
-else
-    if [ -f "$EVENTS_FILE" ] && [ -s "$EVENTS_FILE" ]; then
-        git add "$EVENTS_FILE" 2>/dev/null || true
-        git commit -m "dingles: auto-commit events" 2>/dev/null || true
-    fi
-fi
+# generated by dingles: "dingles init" refreshes this copy until you edit it.
+#
+# pre-commit hook for dingles.
+#
+# Nothing has to be flushed here: dingles writes issue changes as commands run.
+# Current storage mode commits them through the CLI (auto_commit / --commit);
+# branch storage commits to the dedicated issues branch and keeps the working
+# copy out of your code branch entirely.
 
 exit 0
 `,
 		"pre-push": `#!/bin/bash
-# pre-push hook for dingles
-# Checks for uncommitted dingles changes before push
+# generated by dingles: "dingles init" refreshes this copy until you edit it.
+#
+# pre-push hook for dingles: refuse to push code while the issue event log on
+# the working branch is uncommitted. Branch storage keeps issues off the
+# working branch, so there is nothing to check in that mode.
 
 set -e
 
 CONFIG_FILE=".dingles/config.json"
-ISSUES_DIR=".dingles/issues"
 EVENTS_FILE=".dingles/events.jsonl"
 
-cd "$(git rev-parse --show-toplevel)"
+cd "$(git rev-parse --show-toplevel)" 2>/dev/null || exit 0
 
-if [ ! -f "$CONFIG_FILE" ]; then
-    exit 0
-fi
+[ -f "$CONFIG_FILE" ] || exit 0
 
-MODE=$(grep -o '"mode"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed 's/.*"\([^"]*\)"$/\1/')
-if [ -z "$MODE" ]; then
-    MODE="branch"
-fi
+config_value() {
+    grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$CONFIG_FILE" 2>/dev/null |
+        sed 's/.*"\([^"]*\)"$/\1/' |
+        head -n 1
+}
 
-UNCOMMITTED=""
+MODE=$(config_value storage_mode)
+[ -n "$MODE" ] || MODE=$(config_value mode)
+[ -n "$MODE" ] || MODE="current"
 
-if [ "$MODE" = "branch" ]; then
-    if [ -d "$ISSUES_DIR" ]; then
-        UNCOMMITTED=$(git status --porcelain "$ISSUES_DIR/" 2>/dev/null | grep -v "^??" || true)
-    fi
-else
-    if [ -f "$EVENTS_FILE" ]; then
-        UNCOMMITTED=$(git status --porcelain "$EVENTS_FILE" 2>/dev/null | grep -v "^??" || true)
-    fi
-fi
+[ "$MODE" = "current" ] || exit 0
+[ -f "$EVENTS_FILE" ] || exit 0
+
+UNCOMMITTED=$(git status --porcelain "$EVENTS_FILE" 2>/dev/null | grep -v "^??" || true)
 
 if [ -n "$UNCOMMITTED" ]; then
-    echo "error: dingles changes are uncommitted. Commit them before pushing."
-    echo "Run: git add $ISSUES_DIR && git commit -m 'Update issues'"
+    echo "error: dingles issue changes are uncommitted. Commit them before pushing."
+    echo "Run: git add .dingles/events.jsonl && git commit -m 'Update issues'"
     exit 1
 fi
 
 exit 0
 `,
 		"post-merge": `#!/bin/bash
-# post-merge hook for dingles
-# Pulls latest issues when auto_sync is enabled
-# NOTE: this only syncs .dingles/issues/ from the internal storage branch.
-# It never switches the working branch, so agents should keep working on their
-# current branch and never check out the issues branch manually.
-
-set -e
-
-CONFIG_FILE=".dingles/config.json"
-ISSUES_BRANCH="issues"
-
-cd "$(git rev-parse --show-toplevel)"
-
-if [ ! -f "$CONFIG_FILE" ]; then
-    exit 0
-fi
-
-AUTO_SYNC=$(grep -o '"auto_sync"[[:space:]]*:[[:space:]]*\(true\|false\)' "$CONFIG_FILE" | grep -o 'true\|false')
-
-if [ "$AUTO_SYNC" != "true" ]; then
-    exit 0
-fi
-
-MODE=$(grep -o '"mode"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" | sed 's/.*"\([^"]*\)"$/\1/')
-if [ -z "$MODE" ]; then
-    MODE="branch"
-fi
-
-if [ "$MODE" = "branch" ]; then
-    if git rev-parse --verify "$ISSUES_BRANCH" >/dev/null 2>&1; then
-        git fetch origin "$ISSUES_BRANCH" 2>/dev/null || true
-        git checkout "$ISSUES_BRANCH" -- .dingles/issues/ 2>/dev/null || true
-        git checkout - 2>/dev/null || true
-    fi
-fi
+# generated by dingles: "dingles init" refreshes this copy until you edit it.
+#
+# post-merge hook for dingles.
+#
+# No sync is needed after a merge: in current storage mode the event log arrives
+# with the merge, and in branch storage mode dingles refreshes its working copy
+# from the issues branch on the next command.
 
 exit 0
 `,
@@ -1463,20 +1375,7 @@ func cmdCreate() error {
 	info("Created issue %s", issue.ID)
 	verbose("Issue ID: %s, Type: %s, Priority: P%d", issue.ID, issue.Type, issue.Priority)
 
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
+	finishChange(cli)
 
 	return nil
 }
@@ -1678,15 +1577,7 @@ func cmdUpdate() error {
 			return err
 		}
 		info("Updated issue %s", id)
-		if flagSync {
-			wd, _ := os.Getwd()
-			branch := getIssuesBranch(wd)
-			if err := syncChanges(wd, branch); err != nil {
-				warn("Sync failed: %v", err)
-			} else {
-				info("Changes synced")
-			}
-		}
+		finishChange(cli)
 		return nil
 	}
 
@@ -1700,20 +1591,7 @@ func cmdUpdate() error {
 
 	info("Updated issue %s", issue.ID)
 
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
+	finishChange(cli)
 
 	return nil
 }
@@ -1762,20 +1640,7 @@ func cmdClose() error {
 
 	info("Closed issue %s", issue.ID)
 
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
+	finishChange(cli)
 
 	return nil
 }
@@ -1856,20 +1721,7 @@ func cmdClaim() error {
 
 	info("Claimed issue %s (assigned to %s)", issue.ID, issue.Assignee)
 
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
+	finishChange(cli)
 
 	return nil
 }
@@ -1969,20 +1821,7 @@ func cmdDepAdd() error {
 
 	info("Added dependency: %s depends on %s", childID, parentID)
 
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
+	finishChange(cli)
 
 	return nil
 }
@@ -2014,20 +1853,7 @@ func cmdDepRemove() error {
 
 	info("Removed dependency: %s depends on %s", childID, parentID)
 
-	if flagSync {
-		wd, _ := os.Getwd()
-		branch := getIssuesBranch(wd)
-		if err := syncChanges(wd, branch); err != nil {
-			warn("Sync failed: %v", err)
-		} else {
-			info("Changes synced")
-		}
-	} else {
-		wd, _ := os.Getwd()
-		if hasUncommittedChanges(wd) {
-			showSyncWarning(wd)
-		}
-	}
+	finishChange(cli)
 
 	return nil
 }
@@ -2107,9 +1933,13 @@ func cmdDelete() error {
 func cmdCompact() error {
 	flagCompact := flag.NewFlagSet("compact", flag.ExitOnError)
 	flagCompact.BoolVar(&flagQuiet, "quiet", false, "Don't print info message")
+	flagCompact.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 
 	flagCompact.Usage = func() {
 		fmt.Println("Usage: dingles compact [options]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --commit   Auto-commit changes")
+		fmt.Println("  --quiet    Don't print info message")
 	}
 	parseCommandArgs(flagCompact, os.Args[2:])
 
@@ -2122,10 +1952,10 @@ func cmdCompact() error {
 		return err
 	}
 
-	debug("Compacting closed issues from events file")
+	debug("Compacting closed issues")
 	verbose("Compacting closed issues")
 
-	if err := cli.Compact(); err != nil {
+	if err := cli.Compact(flagAutoCommit); err != nil {
 		return err
 	}
 
@@ -2168,9 +1998,11 @@ func cmdMerge() error {
 
 	if flagDryRun {
 		info("Dry run complete: would merge %d issues, skip %d existing", merged, skipped)
-	} else {
-		info("Merged %d issues from %s (skipped %d existing)", merged, sourceBranch, skipped)
+		return nil
 	}
+
+	info("Merged %d issues from %s (skipped %d existing)", merged, sourceBranch, skipped)
+	finishChange(cli)
 	return nil
 }
 
