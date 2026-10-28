@@ -4,7 +4,7 @@
   "description": "Add optional isolated storage branch for dingles issues.\n\n**Current Behavior:**\n- When dingles is initialized, issue JSON files are stored in the current branch\n- No configuration file exists that defines storage options\n- No way to optionally store issues in a dedicated branch\n\n**Required Features:**\n\n1. **Config File Initialization:**\n   - Create  by default during Initialized dingles in /home/peterw/git/CODEBERG.ORG/MUTABLECC/dingles/main/.dingles\nMode: branch, Auto-sync: false\n   - Populate with current defaults AND example alternate values/explanations for each option\n   - Make it user-editable so they can switch between storage modes\n\n2. **Storage Options:**\n   -  - Current branch vs dedicated branch (default: 'current')\n   -  - Name of dedicated branch for issues (default: 'issues')\n   -  - Whether operations should auto-commit (default: false)\n   -  - Whether to fetch/pull before operations (default: false, local-work only)\n   -  - Whether to push after operations (default: false, explicit-only)\n\n3. **Dedicated Branch Workflow:**\n   - When  is 'branch', use the configured \n   - Support automatic retrieval of current tickets from that branch\n   - Support local branch work without affecting remote\n   - Respect , , and  flags\n\n4. **Configuration File Content Example:**\n   The config file should be a human-readable documentation that also serves as the live config, showing current/default values and explaining alternative options.",
   "type": "feature",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "comments": [
     {
@@ -27,7 +27,9 @@
     }
   ],
   "created_at": "2026-10-25T22:31:46.305207323Z",
-  "updated_at": "2026-10-28T20:50:48.882015671Z",
-  "version": 4,
-  "hash": "8ddb536340636adc68dc099976980c04c03c705c8df720695f1924c201072e8c"
+  "updated_at": "2026-10-28T20:53:44.444918779Z",
+  "closed_at": "2026-10-28T20:53:44.444918779Z",
+  "closed_reason": "Shipped: documented self-describing config (storage_mode current|branch, issues_branch, auto_commit/auto_fetch/auto_push), issues-only storage branch written via git plumbing without checkout, auto hydration for clones, local-work-preserving refresh, init default current + --mode switch, legacy config compatibility, unit/store/e2e coverage.",
+  "version": 5,
+  "hash": "1b305afd8ebafa23294f15166af10ff044ec392e13962d96e098e52fa084c90a"
 }
