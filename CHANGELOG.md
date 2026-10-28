@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Features
+
+- `--from-file` for long text fields (`ding-575cba86`): `create` and `update`
+  read the description from a file, `close` reads the close reason, and `claim`
+  reads its comment. `-` reads stdin, so `cat notes.md | dingles create
+  --from-file - "Title"` works without shell quoting. Inline and file forms are
+  mutually exclusive (a hard error, never silent precedence), a missing file
+  aborts before any write, and trailing newlines are trimmed. `--comment-file`
+  also accepts `-` for stdin.
+
 ### Breaking changes
 
 - `update --status` is back (`ding-dc18dec7`): status is now a first-class

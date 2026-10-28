@@ -93,6 +93,7 @@ dingles create [options] <title>
 
 Options:
   --description string   Issue description
+  --from-file string     Read the description from file ('-' for stdin)
   --type string         Issue type: task, bug, epic (default: task)
   --priority int        Priority 0-4, lower is higher (default: 1)
   --assignee string     Assignee name
@@ -121,13 +122,14 @@ dingles update [options] <issue-id>
 Options:
   --title string        New title
   --description string  New description
+  --from-file string    Read the new description from file ('-' for stdin)
   --assignee string     New assignee
   --priority int        New priority (0-4)
   --type string         New issue type (task, bug, epic)
   --parent string       New parent issue ID
   --depends-on string   Comma-separated dependency IDs
   --comment string      Add a progress comment
-  --comment-file string Read comment from a file
+  --comment-file string Read comment from a file ('-' for stdin)
   --author string       Comment author (defaults to $USER)
   --commit              Auto-commit changes
   --force               Force operation (override conflicts)
@@ -141,10 +143,37 @@ dingles close [options] <issue-id>
 
 Options:
   --reason string       Reason for closing
+  --from-file string    Read the close reason from file ('-' for stdin)
   --commit              Auto-commit changes
   --sync                Commit and push changes
   --force               Force operation (override conflicts)
 ```
+
+### Long Text from a File
+
+Every long text field can be read from a file instead of a command-line
+argument, and `-` reads stdin. This avoids shell quoting problems and
+argument-length limits — the usual failure mode for agents piping in
+multi-paragraph descriptions:
+
+```bash
+# Description from a file / stdin
+dingles create --from-file description.md "Refactor parser"
+cat description.md | dingles create --from-file - "Refactor parser"
+
+# Update the description (comments use --comment-file)
+dingles update --from-file description.md ding-abc123
+dingles update --comment-file findings.md ding-abc123
+
+# Close reason / claim comment from a file
+dingles close --from-file findings.md ding-abc123
+dingles claim --from-file plan.md ding-abc123
+```
+
+Passing both the inline value and its file flag is an error, so content is
+never silently dropped; a missing file aborts the command before anything is
+written. Trailing newlines are trimmed so editor-written files do not append a
+blank line.
 
 ### Status Transitions
 
@@ -287,6 +316,9 @@ dingles update --comment "Root cause is a race condition in worker.go" ding-abc1
 
 # Add a comment from a file (for longer notes)
 dingles update --comment-file findings.txt ding-abc123
+
+# ...or from stdin ('-' reads stdin for every *-file flag)
+printf 'long note\n' | dingles update --comment-file - ding-abc123
 
 # Claim an issue and record that work started in the same call
 

@@ -37,7 +37,9 @@
 - `dingles list` - List all issues
 - `dingles show <id>` - Show details (includes comments)
 - `dingles update --comment "text" <id>` - Add a comment
-- `dingles update --comment-file path <id>` - Add comment from file
+- `dingles update --comment-file path <id>` - Add comment from file ('-' reads stdin)
+- `dingles create --from-file path "Title"` / `dingles update --from-file path <id>` - Long description from a file
+- `dingles close --from-file path <id>` / `dingles claim --from-file path <id>` - Close reason or claim comment from a file
 - `dingles update --author ai --comment "text" <id>` - Add comment as AI agent
 - `dingles stats` - Statistics
 - `dingles update --status open <id>` - Set any status (open, in_progress, closed)

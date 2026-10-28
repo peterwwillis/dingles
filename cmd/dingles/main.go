@@ -49,6 +49,7 @@ var (
 	flagSync        bool
 	flagComment     string
 	flagCommentFile string
+	flagFromFile    string
 	flagAuthor      string
 )
 
@@ -117,6 +118,37 @@ func syncChanges(repoPath, branch string) error {
 
 func showSyncWarning(repoPath string) {
 	fmt.Fprintf(stderr, "Warning: Issue changes are local. Run 'git add .dingles/ && git commit -m \"Update issues\"' to sync.\n")
+}
+
+// textFromFlags resolves a long-text option that can be given inline or read
+// from a file. The file form exists because agents routinely pass
+// multi-paragraph text that breaks shell quoting and hits argument-length
+// limits; a path of "-" reads stdin so a heredoc can be piped in.
+//
+// Giving both forms is an error rather than a silent precedence rule, so
+// content is never dropped unnoticed. Trailing newlines are trimmed so files
+// written by editors or heredocs do not append a blank line.
+func textFromFlags(inline, filePath, inlineFlag, fileFlag string) (string, error) {
+	if filePath == "" {
+		return inline, nil
+	}
+	if inline != "" {
+		return "", fmt.Errorf("%s and %s are mutually exclusive", inlineFlag, fileFlag)
+	}
+
+	if filePath == "-" {
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", fmt.Errorf("failed to read %s from stdin: %w", fileFlag, err)
+		}
+		return strings.TrimRight(string(data), "\r\n"), nil
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", fileFlag, err)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
 }
 
 func getIssuesBranch(repoPath string) string {
@@ -397,6 +429,7 @@ Create a new issue with the given title.
 
 Options:
   --description string   Issue description
+  --from-file string     Read the description from file ('-' for stdin)
   --type string         Issue type (task, bug, epic) (default "task")
   --priority int        Priority (0-4, lower is higher) (default 1)
   --assignee string     Assignee
@@ -410,6 +443,7 @@ Example:
   dingles create --priority 0 "Important task"
   dingles create --type bug "Fix login bug"
   dingles create --edit "Issue with full details"
+  dingles create --from-file notes.md "Issue with a long description"
 `)
 	case "list":
 		fmt.Print(`Usage: dingles list [options]
@@ -455,20 +489,27 @@ Example:
 Update an existing issue.
 
 Options:
-  --description string   New description
-  --assignee string      New assignee
-  --priority int         New priority (0-4)
-  --status string        New status (open, in_progress, closed)
-  --depends-on string    Comma-separated dependency IDs
-  --commit               Auto-commit changes
-  --force                Force operation (override conflicts)
-  --edit                 Open editor to edit full issue
+  --description string    New description
+  --from-file string      Read the new description from file ('-' for stdin)
+  --assignee string       New assignee
+  --priority int          New priority (0-4)
+  --status string         New status (open, in_progress, closed)
+  --depends-on string     Comma-separated dependency IDs
+  --comment string        Add a comment
+  --comment-file string   Read the comment from file ('-' for stdin)
+  --author string         Comment author (defaults to $USER)
+  --commit                Auto-commit changes
+  --force                 Force operation (override conflicts)
+  --edit                  Open editor to edit full issue
 
 Example:
   dingles update --priority 0 ding-abc123
   dingles update --status in_progress ding-abc123
   dingles update --status open ding-abc123
   dingles update --edit ding-abc123
+  dingles update --from-file design.md ding-abc123
+
+Note: --from-file replaces the description; use --comment-file for comments.
 `)
 	case "close":
 		fmt.Print(`Usage: dingles close [options] <issue-id>
@@ -476,12 +517,14 @@ Example:
 Close an issue.
 
 Options:
-  --reason string   Reason for closing
-  --commit          Auto-commit changes
-  --force           Force operation (override conflicts)
+  --reason string     Reason for closing
+  --from-file string  Read the close reason from file ('-' for stdin)
+  --commit            Auto-commit changes
+  --force             Force operation (override conflicts)
 
 Example:
   dingles close --reason "Fixed" ding-abc123
+  dingles close --from-file findings.md ding-abc123
 `)
 	case "reopen":
 		fmt.Print(`Usage: dingles update --status open <issue-id>
@@ -501,7 +544,8 @@ Claim an issue (marks it as in_progress and assigns it).
 Options:
   --assignee string      Assignee (default: current user)
   --comment string       Add a comment with the claim
-  --comment-file string  Read comment from file
+  --comment-file string  Read comment from file ('-' for stdin)
+  --from-file string     Read the claim comment from file ('-' for stdin)
   --author string        Comment author (defaults to $USER)
   --commit               Auto-commit changes
   --sync                 Commit and push changes
@@ -511,6 +555,7 @@ Example:
   dingles claim ding-abc123
   dingles claim --assignee john ding-abc123
   dingles claim --comment "Starting implementation" ding-abc123
+  dingles claim --from-file plan.md ding-abc123
 `)
 	case "ready":
 		fmt.Print(`Usage: dingles ready [options]
@@ -1108,7 +1153,9 @@ func getDingablesReadme() string {
 		"- `dingles list` - List all issues\n" +
 		"- `dingles show <id>` - Show details (includes comments)\n" +
 		"- `dingles update --comment \"text\" <id>` - Add a comment\n" +
-		"- `dingles update --comment-file path <id>` - Add comment from file\n" +
+		"- `dingles update --comment-file path <id>` - Add comment from file ('-' reads stdin)\n" +
+		"- `dingles create --from-file path \"Title\"` / `dingles update --from-file path <id>` - Long description from a file\n" +
+		"- `dingles close --from-file path <id>` / `dingles claim --from-file path <id>` - Close reason or claim comment from a file\n" +
 		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
 		"- `dingles stats` - Statistics\n" +
 		"- `dingles update --status open <id>` - Set any status (open, in_progress, closed)\n" +
@@ -1315,6 +1362,7 @@ func updateAgentsFile(repoPath, dinglesPath string) error {
 func cmdCreate() error {
 	flagCreate := flag.NewFlagSet("create", flag.ExitOnError)
 	flagCreate.StringVar(&flagDescription, "description", "", "Issue description")
+	flagCreate.StringVar(&flagFromFile, "from-file", "", "Read description from file ('-' for stdin)")
 	flagCreate.StringVar(&flagType, "type", "task", "Issue type (task, bug, epic)")
 	flagCreate.IntVar(&flagPriority, "priority", 1, "Priority (0-4, lower is higher)")
 	flagCreate.StringVar(&flagAssignee, "assignee", "", "Assignee")
@@ -1329,6 +1377,7 @@ func cmdCreate() error {
 		fmt.Println("Usage: dingles create [options] <title>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --description string   Issue description")
+		fmt.Println("  --from-file string     Read the description from file ('-' for stdin)")
 		fmt.Println("  --type string         Issue type (task, bug, epic)")
 		fmt.Println("  --priority int        Priority (0-4, lower is higher)")
 		fmt.Println("  --assignee string     Assignee")
@@ -1350,6 +1399,12 @@ func cmdCreate() error {
 		flagCreate.Usage()
 		return fmt.Errorf("title is required (or use --edit)")
 	}
+
+	description, err := textFromFlags(flagDescription, flagFromFile, "--description", "--from-file")
+	if err != nil {
+		return err
+	}
+	flagDescription = description
 
 	var dependsOn []string
 	if flagDependsOn != "" {
@@ -1496,6 +1551,7 @@ func cmdUpdate() error {
 	flagUpdate := flag.NewFlagSet("update", flag.ExitOnError)
 	flagUpdate.StringVar(&flagTitle, "title", "", "New title")
 	flagUpdate.StringVar(&flagDescription, "description", "", "New description")
+	flagUpdate.StringVar(&flagFromFile, "from-file", "", "Read the new description from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAssignee, "assignee", "", "New assignee")
 	flagUpdate.IntVar(&flagPriority, "priority", -1, "New priority (0-4)")
 	flagUpdate.StringVar(&flagType, "type", "", "New issue type (task, bug, epic)")
@@ -1503,7 +1559,7 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagStatus, "status", "", "New status (open, in_progress, closed)")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
-	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file")
+	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
@@ -1515,6 +1571,7 @@ func cmdUpdate() error {
 		fmt.Println("\nOptions:")
 		fmt.Println("  --title string          New title")
 		fmt.Println("  --description string    New description")
+		fmt.Println("  --from-file string      Read the new description from file ('-' for stdin)")
 		fmt.Println("  --assignee string       New assignee")
 		fmt.Println("  --priority int          New priority (0-4)")
 		fmt.Println("  --type string           New issue type (task, bug, epic)")
@@ -1522,7 +1579,7 @@ func cmdUpdate() error {
 		fmt.Println("  --status string         New status (open, in_progress, closed)")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
 		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
-		fmt.Println("  --comment-file string   Read comment from file")
+		fmt.Println("  --comment-file string   Read comment from file ('-' for stdin)")
 		fmt.Println("  --author string         Comment author (defaults to $USER)")
 		fmt.Println("  --commit                Auto-commit changes")
 		fmt.Println("  --sync                  Commit and push changes")
@@ -1545,6 +1602,12 @@ func cmdUpdate() error {
 	if flagStatus != "" && !types.Status(flagStatus).IsValid() {
 		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", flagStatus)
 	}
+
+	description, err := textFromFlags(flagDescription, flagFromFile, "--description", "--from-file")
+	if err != nil {
+		return err
+	}
+	flagDescription = description
 
 	id := flagUpdate.Arg(0)
 
@@ -1570,17 +1633,11 @@ func cmdUpdate() error {
 		debug("Updating dependencies to: %v", dependsOn)
 	}
 
-	commentBody := strings.TrimSpace(flagComment)
-	if flagCommentFile != "" {
-		if commentBody != "" {
-			return fmt.Errorf("--comment and --comment-file are mutually exclusive")
-		}
-		data, err := os.ReadFile(flagCommentFile)
-		if err != nil {
-			return fmt.Errorf("failed to read comment file: %w", err)
-		}
-		commentBody = strings.TrimSpace(string(data))
+	commentBody, err := textFromFlags(flagComment, flagCommentFile, "--comment", "--comment-file")
+	if err != nil {
+		return err
 	}
+	commentBody = strings.TrimSpace(commentBody)
 
 	author := flagAuthor
 	if author == "" {
@@ -1664,6 +1721,7 @@ func cmdUpdate() error {
 func cmdClose() error {
 	flagClose := flag.NewFlagSet("close", flag.ExitOnError)
 	reason := flagClose.String("reason", "", "Reason for closing")
+	flagClose.StringVar(&flagFromFile, "from-file", "", "Read the close reason from file ('-' for stdin)")
 	flagClose.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagClose.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
 	flagClose.BoolVar(&flagSync, "sync", false, "Commit and push changes")
@@ -1671,14 +1729,20 @@ func cmdClose() error {
 	flagClose.Usage = func() {
 		fmt.Println("Usage: dingles close [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --reason string   Reason for closing")
-		fmt.Println("  --commit          Auto-commit changes")
-		fmt.Println("  --sync            Commit and push changes")
-		fmt.Println("  --force           Force operation (override conflicts)")
+		fmt.Println("  --reason string     Reason for closing")
+		fmt.Println("  --from-file string  Read the close reason from file ('-' for stdin)")
+		fmt.Println("  --commit            Auto-commit changes")
+		fmt.Println("  --sync              Commit and push changes")
+		fmt.Println("  --force             Force operation (override conflicts)")
 	}
 	parseCommandArgs(flagClose, os.Args[2:])
 
 	if err := requirePositionals(flagClose, 1, "exactly one issue ID"); err != nil {
+		return err
+	}
+
+	closeReason, err := textFromFlags(*reason, flagFromFile, "--reason", "--from-file")
+	if err != nil {
 		return err
 	}
 
@@ -1688,10 +1752,10 @@ func cmdClose() error {
 		return err
 	}
 
-	debug("Closing issue: %s, reason: %q", issueID, *reason)
+	debug("Closing issue: %s, reason: %q", issueID, closeReason)
 	verbose("Closing issue: %s", issueID)
 
-	issue, err := cli.Close(issueID, *reason, flagAutoCommit, flagForce)
+	issue, err := cli.Close(issueID, closeReason, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -1720,7 +1784,8 @@ func cmdClaim() error {
 	flagClaim := flag.NewFlagSet("claim", flag.ExitOnError)
 	flagClaim.StringVar(&flagAssignee, "assignee", "", "Assignee (default: current user)")
 	flagClaim.StringVar(&flagComment, "comment", "", "Add a comment with the claim")
-	flagClaim.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file")
+	flagClaim.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
+	flagClaim.StringVar(&flagFromFile, "from-file", "", "Read the claim comment from file ('-' for stdin)")
 	flagClaim.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagClaim.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagClaim.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
@@ -1731,7 +1796,8 @@ func cmdClaim() error {
 		fmt.Println("\nOptions:")
 		fmt.Println("  --assignee string      Assignee (default: current user)")
 		fmt.Println("  --comment string       Add a comment with the claim")
-		fmt.Println("  --comment-file string  Read comment from file")
+		fmt.Println("  --comment-file string  Read comment from file ('-' for stdin)")
+		fmt.Println("  --from-file string     Read the claim comment from file ('-' for stdin)")
 		fmt.Println("  --author string        Comment author (defaults to $USER)")
 		fmt.Println("  --commit               Auto-commit changes")
 		fmt.Println("  --sync                 Commit and push changes")
@@ -1760,17 +1826,20 @@ func cmdClaim() error {
 	debug("Claiming issue: %s for assignee: %s", issueID, assignee)
 	verbose("Claiming issue: %s", issueID)
 
-	commentBody := strings.TrimSpace(flagComment)
-	if flagCommentFile != "" {
-		if commentBody != "" {
-			return fmt.Errorf("--comment and --comment-file are mutually exclusive")
-		}
-		data, err := os.ReadFile(flagCommentFile)
-		if err != nil {
-			return fmt.Errorf("failed to read comment file: %w", err)
-		}
-		commentBody = strings.TrimSpace(string(data))
+	if flagFromFile != "" && flagCommentFile != "" {
+		return fmt.Errorf("--from-file and --comment-file are mutually exclusive")
 	}
+	if flagFromFile != "" {
+		// claim has a single long-text field, so --from-file is the file form
+		// of --comment.
+		flagCommentFile = flagFromFile
+	}
+
+	commentBody, err := textFromFlags(flagComment, flagCommentFile, "--comment", "--from-file")
+	if err != nil {
+		return err
+	}
+	commentBody = strings.TrimSpace(commentBody)
 
 	author := flagAuthor
 	if author == "" {

@@ -214,8 +214,9 @@ Issues can accumulate comments as work progresses. Comments are append-only and 
 # Simple comment
 dingles update --comment "Found root cause in auth.go:42" ding-abc123
 
-# Comment from a file
+# Comment from a file ('-' reads stdin)
 dingles update --comment-file findings.txt ding-abc123
+printf 'long note\n' | dingles update --comment-file - ding-abc123
 
 # With author identification (useful for AI agents)
 dingles update --author ai --comment "Analysis complete: parser.go line 42" ding-abc123
@@ -228,6 +229,24 @@ Each comment has:
 - `created_at`: Timestamp of when the comment was added
 
 Comments are displayed in `dingles show <id>` output and are included in JSON format output. They are stored as part of the issue's JSON and included in hash calculations for merge deduplication.
+
+### Long Text Input
+
+Every long text field has a file form, because agents routinely pass text that
+shell quoting and argument-length limits cannot carry:
+
+| Field | Inline flag | File flag |
+|-------|-------------|-----------|
+| description (`create`, `update`) | `--description` | `--from-file` |
+| comment (`update`) | `--comment` | `--comment-file` |
+| comment (`claim`) | `--comment` | `--from-file`, `--comment-file` |
+| close reason (`close`) | `--reason` | `--from-file` |
+
+`-` as the file path reads stdin. Inline and file forms are mutually exclusive
+(an error, never a silent precedence rule); a missing file aborts before any
+write; trailing newlines are trimmed so editor-written files do not append a
+blank line. `update` has two long fields, so `--from-file` there means the
+description and `--comment-file` means the comment.
 
 ## Components
 
