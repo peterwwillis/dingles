@@ -505,6 +505,13 @@ func (c *CLI) BasePath() string {
 	return c.store.BasePath()
 }
 
-func (c *CLI) Merge(sourceBranch string, dryRun bool) (int, int, error) {
-	return c.store.MergeFromBranch(sourceBranch, dryRun)
+func (c *CLI) Merge(sourceBranch string, dryRun, autoCommit bool) (int, int, error) {
+	merged, skipped, err := c.store.MergeFromBranch(sourceBranch, dryRun)
+	if err != nil {
+		return merged, skipped, err
+	}
+	if !dryRun {
+		c.persist("dingles: merge issues from "+sourceBranch, autoCommit)
+	}
+	return merged, skipped, nil
 }

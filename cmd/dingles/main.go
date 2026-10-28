@@ -619,13 +619,15 @@ Example:
 	case "merge":
 		fmt.Print(`Usage: dingles merge <source-branch> [options]
 
-Merge issues from another branch into the current branch. Uses hash-based
-deduplication to avoid duplicate events.
+Merge issue files from another branch (for example a feature branch where
+issues were filed in current storage mode) into this store. Uses hash-based
+deduplication, so issues that already exist are skipped.
 
 Arguments:
-  source-branch   Branch to merge from
+  source-branch   Branch to merge issue files from
 
 Options:
+  --commit        Auto-commit changes
   --dry-run       Show what would be merged without making changes
 
 Example:
@@ -1976,12 +1978,14 @@ func cmdCompact() error {
 func cmdMerge() error {
 	flagMerge := flag.NewFlagSet("merge", flag.ExitOnError)
 	flagMerge.BoolVar(&flagDryRun, "dry-run", false, "Show what would be merged without making changes")
+	flagMerge.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 
 	flagMerge.Usage = func() {
 		fmt.Println("Usage: dingles merge <source-branch> [options]")
 		fmt.Println("\nArguments:")
-		fmt.Println("  source-branch   Branch to merge from")
+		fmt.Println("  source-branch   Branch to merge issue files from")
 		fmt.Println("\nOptions:")
+		fmt.Println("  --commit        Auto-commit changes")
 		fmt.Println("  --dry-run       Show what would be merged without making changes")
 	}
 	parseCommandArgs(flagMerge, os.Args[2:])
@@ -1999,7 +2003,7 @@ func cmdMerge() error {
 		return err
 	}
 
-	merged, skipped, err := cli.Merge(sourceBranch, flagDryRun)
+	merged, skipped, err := cli.Merge(sourceBranch, flagDryRun, flagAutoCommit)
 	if err != nil {
 		return err
 	}
@@ -2120,6 +2124,7 @@ Global Options:
   --verbose     Show verbose/informational messages
   --debug       Show debug messages (most verbose)
   --no-git      Disable git integration
+  --mode        Override the configured storage mode (current or branch)
 
 Commands:
   init              Initialize dingles (use --agents for AI setup)
@@ -2135,8 +2140,8 @@ Commands:
   dep               Add or remove dependencies
   tree              Show dependency tree
   delete            Delete an issue
-  compact           Compact closed issues from events file
-  merge             Merge issues from another branch
+  compact           Remove closed issues from issue storage
+  merge             Merge issue files from another branch
   hooks             Install git hooks for dingles
   version           Show version information
 

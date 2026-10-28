@@ -67,7 +67,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `tree` | `--all` | Text | N/A |
 | `delete` | `--commit`, `--force` | N/A | `--commit` |
 | `compact` | `--commit`, `--quiet` | Text | `--commit` |
-| `merge` | `--dry-run` | Text | N/A |
+| `merge` | `--dry-run`, `--commit` | Text | `--commit` |
 | `hooks` | `--shared` | Text | N/A |
 
 ### Storage Modes
