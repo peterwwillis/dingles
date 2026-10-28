@@ -3,8 +3,10 @@
 # Usage: scripts/docker-test <go test args>
 # Example: scripts/docker-test ./internal/...
 #
-# git is installed in the container because the storage tests exercise real
-# repositories (branch storage reads and writes a dedicated git branch).
+# The image is deliberately kept offline (no apk/network) so `make build` works
+# without internet access. Git-backed tests skip themselves when git is
+# missing; CI installs git in its own step, and the Dockerfile test stage
+# installs it too.
 
 set -eu
 
@@ -14,4 +16,4 @@ docker --context default run --rm \
   -v "$(pwd):/src:ro" \
   -w /tmp/app \
   "$IMAGE" \
-  sh -c "cp -r /src/. . && apk add --no-cache git >/dev/null 2>&1 && go test -v $*"
+  sh -c "cp -r /src/. . && go test -v $*"
