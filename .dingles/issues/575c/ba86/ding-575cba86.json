@@ -1,0 +1,12 @@
+{
+  "id": "ding-575cba86",
+  "title": "Add --from-file option for long text fields",
+  "description": "Add file input option for long text fields",
+  "type": "feature",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-10-28T19:46:17.951487295Z",
+  "updated_at": "2026-10-28T19:46:17.951487295Z",
+  "version": 1,
+  "hash": "d2032c00156c6d188e39cccf96bdc4edc8e3a109ef2ff2b57a6628ee0b3d2d39"
+}
