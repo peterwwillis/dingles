@@ -1,0 +1,18 @@
+{
+  "id": "ding-9d423aed",
+  "title": "Add AddComment CLI method and Show comments display",
+  "description": "Add AddComment method to CLI, update Show to display comments, write CLI tests.",
+  "type": "task",
+  "priority": 0,
+  "status": "closed",
+  "tags": [
+    "comments",
+    "cli"
+  ],
+  "created_at": "2026-05-23T17:49:35.50354983Z",
+  "updated_at": "2026-10-18T00:22:12.843337939Z",
+  "closed_at": "2026-10-18T00:22:12.843337939Z",
+  "closed_reason": "Already implemented: CLI.AddComment (internal/commands/cli.go:145) with tests (TestCLI_AddComment, _ClosedIssue, _Only, UpdateWithComment); Show displays comments. Verified end-to-end on 2026-10-18.",
+  "version": 2,
+  "hash": "25891a31f96c5aaa2cf760cb4a166fceb865bec57fcca63805ef156773db64c5"
+}

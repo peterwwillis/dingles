@@ -1,0 +1,13 @@
+{
+  "id": "ding-f0b59d26",
+  "title": "Create E2E test suite covering all CLI commands and flags",
+  "description": "Write end-to-end tests that invoke the compiled dingles binary as a subprocess. Cover every command, every flag, both output formats, sync behavior, hook installation, and all three remote scenarios (no remote, remote without issues branch, full remote).",
+  "type": "task",
+  "priority": 1,
+  "status": "closed",
+  "created_at": "2026-05-04T05:30:00.153598124Z",
+  "updated_at": "2026-05-12T02:52:55.33556303Z",
+  "closed_at": "2026-05-12T02:52:55.33556303Z",
+  "version": 2,
+  "hash": "c02280c8e79a56c6294eac161b2a035af48011017e5ef4e0222fa582cb2b276b"
+}

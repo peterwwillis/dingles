@@ -1,0 +1,23 @@
+{
+  "id": "ding-705a8e4e",
+  "title": "Fix 'dingles [global-flag] help \u003ccmd\u003e' mis-resolving help topic",
+  "description": "parseGlobalFlagsAndFilter() sets helpCmd from os.Args[2] assuming 'dingles help \u003ccmd\u003e' with help at index 1. When a global flag precedes the command word (e.g. 'dingles --no-git help reopen'), os.Args[2] is 'help' itself, so showCommandHelp('help') runs and prints 'Unknown command: help'. Discovered during the parsing-safety overhaul while probing with --no-git. Fix: find the help topic relative to the help word's actual position in the remaining args (or ignore topics that equal 'help'), and ideally treat 'help \u003ccmd\u003e' as equivalent to '\u003ccmd\u003e --help' everywhere.",
+  "type": "bug",
+  "priority": 3,
+  "status": "closed",
+  "assignee": "peterw",
+  "comments": [
+    {
+      "id": "cmt-f8072919",
+      "author": "ai",
+      "body": "Fixed in commit cf20c65: help topic is now found relative to the help word's actual position (first non-flag token after 'help', skipping --mode and its value). Verified: --no-git help reopen, --mode jsonl help show, --no-git help, help \u003cunknown\u003e. e2e regression test added (e2e/help_topic_test.go). make build green.",
+      "created_at": "2026-10-18T00:20:48.363013569Z"
+    }
+  ],
+  "created_at": "2026-10-18T00:13:35.582816132Z",
+  "updated_at": "2026-10-18T00:20:49.335190822Z",
+  "closed_at": "2026-10-18T00:20:49.335190822Z",
+  "closed_reason": "Fixed in commit cf20c65.",
+  "version": 4,
+  "hash": "f21a435c381b9c1ddb55ccd243433fbd3861e48893a8d266768d89cc55dba23e"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "ding-784a0c11",
+  "title": "Implement BranchStore.Compact() to remove closed issue files",
+  "description": "BranchStore.Compact() currently returns nil without doing anything. It should remove closed issue JSON files from .dingles/issues/ to match JSONLStore behavior and DESIGN.md expectations.",
+  "type": "task",
+  "priority": 0,
+  "status": "closed",
+  "created_at": "2026-05-04T05:29:47.13247423Z",
+  "updated_at": "2026-05-12T02:49:29.340612335Z",
+  "closed_at": "2026-05-12T02:49:29.340612335Z",
+  "version": 2,
+  "hash": "5b6a61a420f7c980d959e756dcb87eef8edcb0e76c697e65efce166b7fbac20d"
+}

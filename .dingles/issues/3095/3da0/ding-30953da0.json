@@ -1,0 +1,24 @@
+{
+  "id": "ding-30953da0",
+  "title": "Kill dual parser: single-parse each command, fatal on invalid args",
+  "description": "Remove scanFlags() (raw arg rescanner that handles --title/--comment/--priority/etc but NOT --status, creating position-dependent semantics). Each command extracts positional args first, then parses remaining args once with its FlagSet (ContinueOnError + custom Usage). Unknown flag -\u003e fatal listing valid options. Unconsumed extra args -\u003e fatal. Flag order must not matter: 'update \u003cid\u003e --status x' and 'update --status x \u003cid\u003e' identical. No store mutation before successful parse.",
+  "type": "bug",
+  "priority": 0,
+  "status": "closed",
+  "assignee": "peterw",
+  "parent": "ding-d1ac9e27",
+  "comments": [
+    {
+      "id": "cmt-892faaf3",
+      "author": "peterw",
+      "body": "Done in commit b3f1ced. scanFlags removed; parseCommandArgs/splitPositionals/requirePositionals added; all 15 commands single-parse; positional counts enforced; list validates --status/--type; tree --all now uses the registered flag. make build green (unit+integration+e2e).",
+      "created_at": "2026-10-18T00:03:13.699971325Z"
+    }
+  ],
+  "created_at": "2026-10-17T23:59:54.887220469Z",
+  "updated_at": "2026-10-18T00:17:20.245250599Z",
+  "closed_at": "2026-10-18T00:17:20.245250599Z",
+  "closed_reason": "Already fixed in commit b3f1ced (scanFlags removed, single-parse everywhere, make build green); status was left in_progress by mistake.",
+  "version": 4,
+  "hash": "d3f051a6380de43e2a255fa09f96449a96e1af68d4d50ef5f4f047d61c3b30da"
+}

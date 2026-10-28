@@ -1,0 +1,14 @@
+{
+  "id": "ding-506e7196",
+  "title": "Fix: BranchStore auto_sync defaults to true instead of false",
+  "description": "BranchStore.loadConfig() sets auto_sync: true when config.json is missing, but cmdInit() creates config with auto_sync: false. This inconsistency means that after init, if config is re-read, the behavior changes unexpectedly. Align BranchStore default with cmdInit.",
+  "type": "task",
+  "priority": 0,
+  "status": "closed",
+  "created_at": "2026-05-04T05:29:37.80796255Z",
+  "updated_at": "2026-05-04T05:30:59.118902284Z",
+  "closed_at": "2026-05-04T05:30:59.118902284Z",
+  "closed_reason": "Fixed in code",
+  "version": 2,
+  "hash": "b5cb7d885f500b1fb1d4a4cd1e0bdb17bdde00061e7c85fb305d48ee07274f55"
+}

@@ -3,9 +3,10 @@
   "title": "Prompt user to init dingles",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-04-15T16:16:40.560852282Z",
-  "updated_at": "2026-04-15T16:16:40.560852282Z",
-  "version": 1,
-  "hash": "bd26bb6094d175371a1c0c12e90029708f2dc131a76473a343e23d276252335d"
+  "updated_at": "2026-04-16T05:02:44.706712098Z",
+  "closed_at": "2026-04-16T05:02:44.706712098Z",
+  "version": 2,
+  "hash": "542cb46941f4c30345cd532b02df9c6d805538ddff3cfb0aa37bd7721593a68b"
 }
