@@ -11,3 +11,6 @@ coverage.html
 dist/*
 !dist/CHANGELOG.md
 !dist/VERSION
+# dingles issue storage cache
+.dingles/issues
+.dingles/state.json

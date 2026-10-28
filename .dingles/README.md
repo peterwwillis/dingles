@@ -11,6 +11,16 @@
 - `dingles close --reason "Done" <id>` - Close issue when done
 - `dingles update --status open <id>` - Change status (also in_progress, closed)
 
+## Storage
+
+- `dingles init` writes `.dingles/config.json`: `storage_mode` is `current` (issues on your
+  working branch) or `branch` (issues on a dedicated branch, working branch kept clean),
+  plus `auto_commit`, `auto_fetch` and `auto_push` (all false by default). The file
+  documents every option in its `_documentation` block.
+- Nothing is committed or pushed automatically unless the config says so: use `--commit`
+  to store issue changes in git, or `--sync` to commit and push.
+- `dingles init --mode branch` switches to isolated storage on the `issues` branch.
+
 ## Issue Types
 
 - `task` - General work item (default)
@@ -58,6 +68,7 @@
 - Reopen a closed issue when work must resume: `dingles update --status open <id>`.
 - Always close issues when finished.
 - Do NOT create markdown TODO lists
-- **Never read or handle dingles jsonl files directly. Only use the dingles cli tool.**
+- **Never read or handle dingles storage files directly (neither `.dingles/events.jsonl` nor
+  `.dingles/issues/`). Only use the dingles cli tool.**
 - **Never check out or switch to any dingles-related branch (e.g. an "issues" branch).**
   Issues are managed only through the `dingles` CLI from your normal working branch.

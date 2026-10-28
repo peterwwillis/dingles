@@ -1,5 +1,14 @@
 {
-  "mode": "branch",
+  "_documentation": {
+    "auto_commit": "true commits issue changes to their git home after every command that changes an issue. false (default) leaves them for you to commit with --commit or --sync.",
+    "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files before each command. false (default) works locally only, so nothing touches the network.",
+    "auto_push": "true pushes issue commits to the remote (requires auto_commit or --commit, and a remote). false (default) never pushes: pushing stays explicit.",
+    "issues_branch": "Branch that stores issue files when storage_mode is \"branch\" (default \"issues\"). Any name works, e.g. \"tickets\". Never check this branch out by hand: dingles reads and writes it without switching branches.",
+    "storage_mode": "\"current\" (default) keeps issue files on the branch you work on. \"branch\" keeps them on the dedicated branch named by issues_branch, leaving the working branch clean."
+  },
+  "storage_mode": "branch",
   "issues_branch": "issues",
-  "auto_sync": false
+  "auto_commit": true,
+  "auto_fetch": false,
+  "auto_push": false
 }
