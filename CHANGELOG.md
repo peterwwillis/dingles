@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.1 (2026-11-06)
+
+### Fixes
+
+- make bump.sh executable (d2149a8)
+
 ## v2.0.0 (2026-10-18)
 
 ### Breaking changes
