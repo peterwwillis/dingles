@@ -60,15 +60,29 @@ mkdir /tmp/test-myapp
 ```
 
 
-## Changelog
+## Versioning and Releases
 
-`CHANGELOG.md` is the version history and the single source of truth for what
-changed in each release. When a change lands that a CLI user can observe, add
-a bullet to its `## Unreleased` section in the same commit — phrase the bullet
-for a user of the `dingles` command, not for a reader of the diff.
+**Every commit on `main` must use a conventional-commit subject**, because
+the tooling derives both the version bump and the changelog entry from it:
 
-Write commit subjects as conventional commits (`feat:`, `fix:`, `docs:`,
-`chore:`, with `!` for breaking changes): `scripts/release.sh` derives the
-version bump and release notes from them. To cut a release locally, run
-`scripts/release.sh --help` (full docs in `RELEASING.md`).
+| Subject | Bump |
+|---------|------|
+| `feat:` / `feat(scope):` | minor |
+| `fix:` / `fix(scope):` | patch |
+| any type with `!` before the colon (e.g. `feat!:`) | major |
+| any other type (`chore:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`, `style:`, `revert:`) | patch |
 
+Subjects the tooling cannot classify make `scripts/bump.sh` prompt for the
+bump type interactively (or abort under `--non-interactive`). Merge commits
+are skipped; the commits they contain carry the types.
+
+**After a series of commits or merged PRs, run `scripts/bump.sh`.** It adds
+the new `## vX.Y.Z (date)` section to the top of `CHANGELOG.md`, commits it
+(`chore: release vX.Y.Z`), and tags `vX.Y.Z` — locally only; push when
+ready. Every landed commit ends up in exactly one versioned changelog
+section; refine any section's prose before its release.
+
+**A release is manual and version-specific:** `scripts/release.sh vX.Y.Z`
+refuses to run unless the top section of `CHANGELOG.md` is `## vX.Y.Z`,
+then tests, builds, pushes `main` + the tag, and publishes the Codeberg
+release with that section as the release notes. Full docs in `RELEASING.md`.

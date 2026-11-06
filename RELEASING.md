@@ -1,133 +1,88 @@
 # Release Process
 
-This document describes how to create a new release of dingles.
+This document describes how versions and releases of dingles are made.
 
-## Local Release (laptop)
+## Model
 
-The full release pipeline can run locally without touching WoodpeckerCI:
+Every version is created by `scripts/bump.sh`; every release is a separate,
+manual act of `scripts/release.sh`:
+
+- **bump** — after a batch of commits or merged PRs, `scripts/bump.sh`
+  derives the version bump from conventional commit subjects, writes the new
+  `## vX.Y.Z (date)` section at the top of `CHANGELOG.md`, commits it
+  (`chore: release vX.Y.Z`), and tags `vX.Y.Z`. Local only — nothing is
+  pushed.
+- **release** — `scripts/release.sh vX.Y.Z` publishes one specific version:
+  it refuses to run unless the top section of `CHANGELOG.md` is
+  `## vX.Y.Z` and the tag exists, then runs the full test suite,
+  cross-compiles the release artifacts, pushes `main` + the tag, and creates
+  the Codeberg release with that section as the notes.
+
+Every commit gets a version and a changelog entry; not every version gets a
+release.
+
+## Commit convention
+
+Conventional commits, enforced by the tooling:
+
+| Subject | Bump |
+|---------|------|
+| `feat:` / `feat(scope):` | minor |
+| `fix:` / `fix(scope):` | patch |
+| any type with `!` before the colon (e.g. `feat!:`) | major |
+| `chore:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`, `style:`, `revert:` | patch |
+
+Merge commits are skipped — the commits they contain carry the types.
+Subjects the tooling cannot classify make `bump.sh` prompt for the bump type
+interactively; `scripts/bump.sh --non-interactive` aborts instead, listing
+the offending commits.
+
+## Releasing locally
 
 ```bash
-scripts/release.sh --version v2.0.0            # test, changelog, build, tag
-scripts/release.sh --version v2.0.0 --push     # ...and push main + tag
-scripts/release.sh --version v2.0.0 --push --release   # ...and publish the
-                                               # Codeberg release via API
+scripts/bump.sh                 # version + changelog + tag (nothing pushed)
+# ... refine the new CHANGELOG.md section if you like, then commit ...
+scripts/release.sh vX.Y.Z       # tests, build, push, Codeberg release
 ```
 
-What it does, in order:
+`release.sh` requires `CODEBERG_TOKEN`; load it from 1Password:
 
-1. **Pre-checks**: clean tree, on `main`, in sync with `origin/main`, target tag does not exist
-2. **Tests**: runs `make build` (lint + unit + integration + e2e, via Docker) — skip with `--skip-tests` only for re-runs after a green suite
-3. **Version**: `--version` override, or derived from conventional commits since the last tag via `scripts/generate-changelog.sh` (feat → minor, fix → patch, `!`/BREAKING → major; a "none" bump is an error — pass `--version`)
-4. **Changelog**: folds the generated section into the root `CHANGELOG.md` (hand-kept `## Unreleased` bullets ride along as *Highlights*), and refreshes `dist/CHANGELOG.md` + `dist/VERSION`
-5. **Build**: cross-compiles the same six-platform matrix as CI into `dist/` with tar/zip archives, and refreshes the local `./dingles` binary
-6. **Tag**: commits the changelog and creates the annotated tag
-7. **Publish** (optional): `--push` pushes `main` + the tag; `--release` creates the Codeberg release and uploads artifacts through the API using `CODEBERG_TOKEN` (export it first); `--docker` builds and pushes the multi-arch image
+```bash
+CODEBERG_TOKEN=$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal) scripts/release.sh vX.Y.Z
+```
 
-Preview everything without side effects using `--dry-run`. The Woodpecker pipeline remains available as a fallback — but note that pushing a tag alone triggers only its build steps; artifact publishing (`docker-build`, `release`) steps are gated on the `manual` event, so prefer the local `--push --release` path or trigger `release-create` manually after pushing.
+`DEBUG=1 scripts/release.sh ...` traces every command.
 
-## Prerequisites
+## CI (WoodpeckerCI)
 
-1. WoodpeckerCI must be enabled for this repository
-2. The following secrets must be configured in WoodpeckerCI:
-   - `codeberg_token`: A Codeberg personal access token with `write:repository` and `read:misc` scopes
-3. The repository must be set to "Trusted" in WoodpeckerCI settings (for Docker buildx)
-4. "Require approval for" should be set appropriately (e.g., "Forked repositories" or "All pipelines")
+Pushing a tag triggers the `release-create` pipeline's build steps (lint,
+tests, artifact builds — the version comes from the tag itself). The
+`docker-build` and `release` (publish) steps run only on a manual pipeline
+trigger, so publishing is always a human decision.
 
-## Release Workflow
+Prerequisites:
 
-### Automatic Version Detection
+1. WoodpeckerCI enabled for the repository
+2. Secret `codeberg_token` (a personal access token with `write:repository`
+   and `read:misc` scopes)
+3. Repository set to "Trusted" in WoodpeckerCI settings (Docker buildx)
 
-The release workflow automatically determines the next version based on conventional commits:
+## Artifacts
 
-- `feat:` commits → minor version bump (e.g., v1.2.0 → v1.3.0)
-- `fix:` commits → patch version bump (e.g., v1.2.0 → v1.2.1)
-- `BREAKING CHANGE:` or `feat!:` → major version bump (e.g., v1.2.0 → v2.0.0)
-
-### Creating a Release
-
-1. **Ensure all changes are committed and pushed to the main branch**
-
-2. **Navigate to WoodpeckerCI**
-   - Go to your WoodpeckerCI instance
-   - Select the dingles repository
-   - Click "New Pipeline"
-
-3. **Select the release-create workflow**
-   - Choose the `release-create` pipeline
-   - Click "Start Pipeline"
-
-4. **The workflow will:**
-   - Run lint checks (`go vet`)
-   - Run unit and integration tests
-   - Run end-to-end tests
-   - Build binaries for all platforms:
-     - Linux: amd64, arm64
-     - macOS: amd64, arm64
-     - Windows: amd64, arm64
-   - Generate changelog from conventional commits
-   - Build and push Docker image to Codeberg registry
-   - Create a git tag for the new version
-   - Create a Codeberg release with all binary artifacts
-
-5. **Verify the release**
-   - Check the Codeberg repository for the new tag
-   - Verify the release page has all artifacts
-   - Verify the Docker image is available in the Codeberg container registry
-
-## Build Artifacts
-
-Each release produces the following artifacts:
+Each release produces one archive per platform:
 
 | Platform | Architecture | File |
 |----------|--------------|------|
-| Linux | amd64 | `dingles-linux-amd64.tar.gz` |
-| Linux | arm64 | `dingles-linux-arm64.tar.gz` |
-| macOS | amd64 | `dingles-darwin-amd64.tar.gz` |
-| macOS | arm64 | `dingles-darwin-arm64.tar.gz` |
+| Linux | amd64 | `dingles-linux-amd64.zip` |
+| Linux | arm64 | `dingles-linux-arm64.zip` |
+| macOS | amd64 | `dingles-darwin-amd64.zip` |
+| macOS | arm64 | `dingles-darwin-arm64.zip` |
 | Windows | amd64 | `dingles-windows-amd64.zip` |
 | Windows | arm64 | `dingles-windows-arm64.zip` |
 
-## Docker Image
+## Docker image
 
-The Docker image is pushed to:
 ```
 codeberg.org/mutablecc/dingles:latest
-codeberg.org/mutablecc/dingles:v1.2.3
+codeberg.org/mutablecc/dingles:vX.Y.Z
 ```
-
-## Troubleshooting
-
-### Pipeline fails with "untrusted" error
-- Enable "Trusted" mode in WoodpeckerCI repository settings
-
-### Docker build fails
-- Ensure Docker buildx is available on the WoodpeckerCI agent
-- Check that the agent has privileged mode enabled
-
-### Release upload fails
-- Verify the `codeberg_token` secret has the correct scopes
-- Check that the Codeberg API is accessible from the WoodpeckerCI agent
-
-### Version not detected correctly
-- Ensure commits follow conventional commit format: `feat:`, `fix:`, `docs:`, etc.
-- Check the changelog output in the pipeline logs
-
-## Local Testing
-
-You can test the changelog generation locally:
-
-```bash
-./scripts/generate-changelog.sh
-cat dist/CHANGELOG.md
-cat dist/VERSION
-```
-
-## Using the Release Skill
-
-If you are using [OpenCode](https://opencode.ai), the `release` skill automates this workflow. Load it with:
-
-```
-/release
-```
-
-Or ask OpenCode to "issue a new release" and it will load the skill automatically.

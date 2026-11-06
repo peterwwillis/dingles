@@ -1,86 +1,52 @@
 ---
 name: release
-description: Issue a new dingles release — generate changelog, bump version, trigger Woodpecker CI for build, tag, and Codeberg release
+description: Version and release dingles — scripts/bump.sh tags a version with a changelog section; scripts/release.sh publishes a chosen version to Codeberg
 ---
 
 ## What I do
 
-I walk you through releasing a new version of dingles. The process:
-1. Generate a changelog and determine the next version from conventional commits
-2. Review and confirm the version bump with you
-3. Commit and push changes to main
-4. Trigger the Woodpecker CI release-create pipeline (builds, tags, publishes)
+I help you version and release dingles. The two acts are separate:
+
+- **Versioning** is `scripts/bump.sh`, run after a batch of commits or merged
+  PRs. It derives the bump type from conventional commit subjects, writes the
+  new `## vX.Y.Z (date)` section at the top of `CHANGELOG.md`, commits it,
+  and tags it — locally only, nothing is pushed. It prompts interactively
+  when a commit subject cannot be classified
+  (`--non-interactive` aborts instead).
+- **Releasing** is `scripts/release.sh vX.Y.Z`, run manually and only for
+  versions you choose.
 
 ## Steps
 
-### 1. Pre-checks
+### 1. Bump a version
 
-Run these checks before starting:
+1. Confirm the working tree is clean, you are on `main`, and local is in
+   sync with `origin/main` (the script re-checks all of this).
+2. Run `scripts/bump.sh` (in a terminal — it may prompt).
+3. Show the user the derived bump and the new `CHANGELOG.md` section.
+4. Tell the user the commit and tag are local; pushing is their call.
 
-- Verify the working tree is clean (`git status`)
-- Verify we are on the `main` branch
-- Verify local is up to date with remote (`git fetch && git status`)
-- If there are uncommitted changes, ask the user what to do with them
+### 2. Release a version
 
-### 2. Preview the release
-
-Run the changelog generator to see what version would be released:
-
-```bash
-./scripts/generate-changelog.sh
-```
-
-This outputs the last tag, the next version, and the bump type to stderr, and writes:
-- `dist/CHANGELOG.md` — the generated changelog
-- `dist/VERSION` — the next version string (e.g., `v1.3.0`)
-
-Show the user:
-- The current version (latest git tag)
-- The proposed next version
-- The bump type (major/minor/patch)
-- The changelog contents from `dist/CHANGELOG.md`
-
-Ask for confirmation before proceeding. If the user wants a different version, they can adjust commits and re-run.
-
-### 3. Commit and push
-
-If there are any uncommitted changes (including the generated `dist/` files if tracked):
-- Stage and commit them
-- Push to `origin/main`
-
-If the working tree is clean, just push any unpushed commits.
-
-### 4. Trigger Woodpecker CI
-
-**Option A: API call** (if `WOODPECKER_URL` and `WOODPECKER_TOKEN` environment variables are set):
+1. Confirm the tag exists (`git tag -l 'v*'`) and the first `##` section of
+   `CHANGELOG.md` starts with the version being released.
+2. Confirm with the user before publishing.
+3. Run:
 
 ```bash
-curl -s -X POST \
-  -H "Authorization: Bearer ${WOODPECKER_TOKEN}" \
-  "${WOODPECKER_URL}/api/repos/mutablecc/dingles/pipelines?event=manual"
+CODEBERG_TOKEN=$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal) scripts/release.sh vX.Y.Z
 ```
 
-Verify the response indicates the pipeline was created.
+The script tests, builds, pushes `main` + the tag, and publishes the
+Codeberg release with the changelog section as the notes.
 
-**Option B: Manual trigger** (if env vars are missing):
+### 3. Verify
 
-Tell the user to:
-1. Go to their WoodpeckerCI instance
-2. Select the `dingles` repository
-3. Click "New Pipeline"
-4. Select the `release-create` workflow
-5. Click "Start Pipeline"
-
-### 5. Verify
-
-After the pipeline completes, guide the user to verify:
-- The new tag exists: `git fetch --tags && git tag -l 'v*' | sort -V | tail -5`
-- The Codeberg release page has all 6 binary artifacts
-- The Docker image is available at `codeberg.org/mutablecc/dingles:vX.Y.Z`
+- The release page: `https://codeberg.org/mutablecc/dingles/releases/tag/vX.Y.Z`
+- All six platform artifacts attached.
 
 ## Reference
 
 - Release process docs: `RELEASING.md`
-- Changelog script: `scripts/generate-changelog.sh`
-- CI pipeline: `.woodpecker/release-create.yaml`
-- Version is injected at build time via `-ldflags "-X main.version=$VERSION"` (not hardcoded)
+- CI pipeline: `.woodpecker/release-create.yaml` (a tag push builds
+  artifacts; the publish step is manual-trigger only)

@@ -482,6 +482,25 @@ dingles --debug <command>
 
 See [DESIGN.md](DESIGN.md) for technical details.
 
+
+## Versioning & Releases
+
+Dingles uses conventional commits and a per-version workflow:
+
+- Every commit subject follows `<type>[(scope)]: description` — `feat:` bumps the
+  minor version, `fix:` the patch, `!` marks a major (breaking) bump, and every
+  other type bumps the patch version.
+- `scripts/bump.sh` derives the bump from the commits since the last tag,
+  writes the new `## vX.Y.Z (date)` section at the top of
+  [CHANGELOG.md](CHANGELOG.md), commits it, and tags the version.
+- `scripts/release.sh vX.Y.Z` publishes a chosen version: tests, builds
+  the release artifacts, and creates the Codeberg release using that
+  changelog section as the release notes.
+- Releases are manual and version-specific; tagging a version does not
+  publish it.
+
+See [RELEASING.md](RELEASING.md) for the full process.
+
 ## License
 
 MIT

@@ -22,17 +22,11 @@ steps:
       - git init && git config user.email ci@test.com && git config user.name CI && git commit --allow-empty -m init
       - go test -v ./e2e/...
 
-  - name: generate-changelog
-    image: golang:1.24-alpine
-    commands:
-      - apk add --no-cache git
-      - ./scripts/generate-changelog.sh
-
   - name: build
     image: golang:1.24-alpine
     commands:
       - apk add --no-cache zip tar git
-      - VERSION=$(cat dist/VERSION)
+      - VERSION=$(git describe --tags --abbrev=0)
       - mkdir -p dist
       - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$VERSION" -o dist/dingles-linux-amd64 ./cmd/dingles
       - CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "-X main.version=$VERSION" -o dist/dingles-linux-arm64 ./cmd/dingles
@@ -60,36 +54,21 @@ steps:
     when:
       event: manual
 
-  - name: create-tag
-    image: alpine:latest
-    commands:
-      - apk add --no-cache git
-      - VERSION=$(cat dist/VERSION 2>/dev/null || echo "")
-      - |
-        if [ -z "$VERSION" ]; then
-          VERSION=$(./scripts/generate-changelog.sh 2>/dev/null | tail -1)
-        fi
-      - git config user.email "ci@woodpecker"
-      - git config user.name "Woodpecker CI"
-      - git tag -a "$VERSION" -m "Release $VERSION"
-      - git push origin "$VERSION"
-    when:
-      event: manual
-
   - name: release
-    image: woodpeckerci/plugin-release
-    settings:
-      files:
-        - "dist/dingles-linux-amd64.tar.gz"
-        - "dist/dingles-linux-arm64.tar.gz"
-        - "dist/dingles-darwin-amd64.tar.gz"
-        - "dist/dingles-darwin-arm64.tar.gz"
-        - "dist/dingles-windows-amd64.zip"
-        - "dist/dingles-windows-arm64.zip"
-      note: "dist/CHANGELOG.md"
-      api_key:
+    image: alpine:latest
+    environment:
+      CODEBERG_TOKEN:
         from_secret: codeberg_token
-      file_exists: overwrite
-      overwrite: true
+    commands:
+      - apk add --no-cache curl jq
+      - VERSION=$(git describe --tags --abbrev=0)
+      - API=https://codeberg.org/api/v1/repos/$CI_REPO_OWNER/$CI_REPO_NAME
+      - BODY=$(awk -v v="## $VERSION" 'index($0, v) == 1 { f = 1; print; next } f && /^## / { exit } f { print }' CHANGELOG.md)
+      - |
+        RELEASE_ID=$(jq -Rn --arg v "$VERSION" --arg b "$BODY" '{tag_name: $v, name: $v, body: $b, draft: false}' | curl -sf -X POST "$API/releases" -H "Authorization: token $CODEBERG_TOKEN" -H "Content-Type: application/json" -d @- | jq -r .id)
+      - |
+        for f in dist/dingles-*; do
+          curl -sf -X POST "$API/releases/$RELEASE_ID/assets?name=$(basename "$f")" -H "Authorization: token $CODEBERG_TOKEN" -F "attachment=@$f"
+        done
     when:
       event: manual

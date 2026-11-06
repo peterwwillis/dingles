@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## v2.0.0 (2026-10-18)
 
 ### Breaking changes
 
+- Argument-parsing overhaul (`ding-30953da0`): every command now parses its
+  arguments exactly once; unknown flags and unconsumed extra positionals are
+  **fatal** errors instead of being silently ignored, and flag order no longer
+  matters (`update <id> --comment x` ≡ `update --comment x <id>`). Scripts
+  that relied on invalid flags being skipped will now fail loudly.
 - `dingles init` now defaults to `storage_mode: "current"` (`ding-39d77a20`):
   issue files live on the branch you work on. Isolated issue storage is opt-in
   with `dingles init --mode branch`. Previously the default was the (only
@@ -30,6 +35,10 @@
 
 ### Features
 
+- `claim --comment` / `--comment-file` / `--author` (`ding-a4aade63`): claim an
+  issue and record that work started in one atomic store write.
+- `dingles edit <id>` (`ding-55b2708c`): first-class alias of
+  `update <id> --edit`, discoverable via `dingles help edit`.
 - Isolated issue storage actually isolates (`ding-39d77a20`): with
   `storage_mode: "branch"` (or `dingles init --mode branch`) issue files live on
   a dedicated branch, created as an issues-only branch. `dingles init` adds
@@ -62,31 +71,6 @@
 
 ### Fixes
 
-- `dingles init` no longer resets an existing `.dingles/config.json`; `--mode`
-  is required to change the storage mode, and an invalid mode is rejected with
-  an explanation instead of a silent fallback.
-
-## v2.0.0 (2026-10-18)
-
-### Breaking changes
-
-- Argument-parsing overhaul (`ding-30953da0`): every command now parses its
-  arguments exactly once; unknown flags and unconsumed extra positionals are
-  **fatal** errors instead of being silently ignored, and flag order no longer
-  matters (`update <id> --comment x` ≡ `update --comment x <id>`). Scripts
-  that relied on invalid flags being skipped will now fail loudly.
-- `update` no longer accepts `--status`: issue state changes go through
-  `claim` / `close` / `reopen` only.
-
-### Features
-
-- `claim --comment` / `--comment-file` / `--author` (`ding-a4aade63`): claim an
-  issue and record that work started in one atomic store write.
-- `dingles edit <id>` (`ding-55b2708c`): first-class alias of
-  `update <id> --edit`, discoverable via `dingles help edit`.
-
-### Fixes
-
 - `$EDITOR` is now word-split per POSIX convention with quote/escape support
   (`ding-7015b039`); editors invoked with arguments (e.g.
   `sed -i 's/^priority: 1$/priority: 3/'`) work instead of failing with
@@ -94,6 +78,9 @@
 - `dingles [global-flag] help <cmd>` resolves the help topic relative to the
   `help` word's actual position (`ding-705a8e4e`), so
   `dingles --no-git help reopen` no longer prints `Unknown command: help`.
+- `dingles init` no longer resets an existing `.dingles/config.json`; `--mode`
+  is required to change the storage mode, and an invalid mode is rejected with
+  an explanation instead of a silent fallback.
 
 ### Internal
 
