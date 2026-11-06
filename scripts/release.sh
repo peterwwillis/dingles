@@ -60,6 +60,35 @@ maybe() {
 # ---------------------------------------------------------------- pre-checks
 log "Pre-checks"
 
+# Fail fast on missing tools before anything is modified. Each check is
+# gated on the step that actually needs it, so --dry-run stays side-effect
+# free and unrelated options never demand unrelated tools. This catches
+# e.g. a shell whose PATH lacks Go before the changelog has been folded
+# and the tree left dirty.
+need() {
+    # need <cmd> [hint]
+    command -v "$1" >/dev/null 2>&1 && return 0
+    die "required tool '$1' not found in PATH${2:+; hint: $2}"
+}
+
+if [ "$DRY_RUN" = "0" ]; then
+    need go "Go is not on PATH in this shell. On this machine it lives in ~/.local/go/1.24.0/bin; prepend it: PATH=\"\$HOME/.local/go/1.24.0/bin:\$PATH\""
+    go version >/dev/null 2>&1 || die "'go' found but not runnable; check the Go install"
+    if [ "$SKIP_TESTS" = "0" ]; then need make "required to run the test suite"; fi
+    need python3 "required for changelog folding and the release API call"
+    need tar "required to package the release archives"
+    need zip "required to package the Windows archives"
+    if [ "$DO_DOCKER" = "1" ]; then
+        need docker "required by --docker"
+        docker buildx version >/dev/null 2>&1 || die "docker buildx plugin not available (required by --docker)"
+    fi
+    if [ "$DO_RELEASE" = "1" ]; then
+        need curl "required by --release to call the Codeberg API"
+        [ -n "${CODEBERG_TOKEN:-}" ] || die "CODEBERG_TOKEN must be set for --release (export it before running, e.g. from the Codeberg API token item in 1Password)"
+    fi
+    [ -x scripts/generate-changelog.sh ] || die "scripts/generate-changelog.sh is missing or not executable"
+fi
+
 DIRTY=$(git status --porcelain --untracked-files=no -- . ':!.pi')
 [ -z "$DIRTY" ] || die "working tree has uncommitted changes; commit or stash first"
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
@@ -83,6 +112,9 @@ fi
 case "$VERSION" in v[0-9]*.[0-9]*.[0-9]*) ;; *) die "version must look like vX.Y.Z (got '$VERSION')" ;; esac
 
 git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null && die "tag $VERSION already exists"
+if [ -f CHANGELOG.md ] && grep -q "^## $VERSION\$" CHANGELOG.md; then
+    die "$VERSION already has a section in CHANGELOG.md; was a release attempt interrupted? Clean it up or pick another version"
+fi
 log "Release version: $VERSION"
 
 # ------------------------------------------------------------------- testing
@@ -104,10 +136,6 @@ else
     if [ ! -f CHANGELOG.md ]; then
         printf '# Changelog\n\n' > CHANGELOG.md
         log "Created CHANGELOG.md"
-    fi
-
-    if grep -q "^## $VERSION\$" CHANGELOG.md; then
-        die "$VERSION already has a section in CHANGELOG.md"
     fi
 
     # Insert the generated section after the '# Changelog' header, keeping any
