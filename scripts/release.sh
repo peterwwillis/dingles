@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-shot release: test, changelog, build, commit, tag, push, publish.
-# Usage: scripts/release.sh vX.Y.Z      (CODEBERG_TOKEN must be exported)
+# Usage: scripts/release.sh vX.Y.Z      (CODEBERG_TOKEN_OP_ITEM must be set)
 
 [ "${DEBUG:-0}" = "1" ] && set -x
 set -euo pipefail
@@ -15,22 +15,11 @@ git status --porcelain --untracked-files=no         || _die "Working tree must b
 git fetch origin main                               || _die "Cannot fetch origin/main"
 [ "$(git rev-list --count HEAD..origin/main)" = 0 ] || _die "Local branch not in sync with remote"
 CODEBERG_TOKEN="$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal)"
-
+[ "$(grep -m1 '^## ' CHANGELOG.md)" = "## $VERSION" ] || _die "First section of CHANGELOG.md must be '## $VERSION' (fold Unreleased into it by hand)"
 
 make build
 rm -rf dist
 ./scripts/generate-changelog.sh >/dev/null
-
-python3 - "$VERSION" <<'PY'   # fold dist/CHANGELOG.md into CHANGELOG.md, keeping Unreleased bullets as Highlights
-import re, sys
-version, changelog, section = sys.argv[1], open("CHANGELOG.md").read(), open("dist/CHANGELOG.md").read().strip()
-m = re.search(r"^## Unreleased\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
-if m and m.group(1).strip():
-    section = "### Highlights (hand-kept notes)\n\n" + m.group(1).strip() + "\n\n" + section
-changelog = re.sub(r"^(# Changelog\n)", r"\1\n" + section + "\n\n", changelog, count=1, flags=re.M)
-changelog = re.sub(r"^## Unreleased\n.*?(?=^## |\Z)", "## Unreleased\n\n_(nothing yet)_\n\n", changelog, flags=re.M | re.S)
-open("CHANGELOG.md", "w").write(changelog)
-PY
 
 export CGO_ENABLED=0
 
@@ -67,8 +56,8 @@ for GOOS in linux darwin windows ; do
         curl -sf \
             -X POST \
             -H "Authorization: token $CODEBERG_TOKEN" \
-            -F "attachment=@dist/dingles-${GOOS}-${GOARCH}.tar.gz" \
+            -F "attachment=@dist/dingles-${GOOS}-${GOARCH}.zip" \
             "$API/releases/$RELEASE_ID/assets?name=dingles-${GOOS}-${GOARCH}.zip"
-        echo "Released $VERSION: https://codeberg.org/$OWNER/$REPO/releases/tag/$VERSION"
     done
 done
+echo "Released $VERSION: https://codeberg.org/$OWNER/$REPO/releases/tag/$VERSION"
