@@ -14,3 +14,9 @@ dist/*
 # dingles issue storage cache
 .dingles/issues
 .dingles/state.json
+
+# Editor swap files
+*.swp
+
+# pi session state
+.pi/
