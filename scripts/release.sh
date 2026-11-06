@@ -16,8 +16,8 @@
 #                     `make build`; never for a real release).
 #   --push            Push main and the tag to origin after tagging.
 #   --release         Publish a Codeberg release with the built artifacts
-#                     (implies --push; uses CODEBERG_TOKEN from the env,
-#                     or loads it from 1Password via the op CLI).
+#                     (implies --push; uses CODEBERG_TOKEN from the env
+#                     or CODEBERG_TOKEN_OP_ITEM from .env via 1Password).
 #   --docker          Also build and push the multi-arch Docker image.
 #   --dry-run         Print what would happen; run nothing destructive.
 
@@ -61,6 +61,14 @@ maybe() {
 # ---------------------------------------------------------------- pre-checks
 log "Pre-checks"
 
+# Local, gitignored overrides (e.g. CODEBERG_TOKEN_OP_ITEM).
+if [ -f .env ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . ./.env
+    set +a
+fi
+
 # Fail fast on missing tools before anything is modified. Each check is
 # gated on the step that actually needs it, so --dry-run stays side-effect
 # free and unrelated options never demand unrelated tools. This catches
@@ -99,27 +107,15 @@ if [ "$DRY_RUN" = "0" ]; then
     if [ "$DO_RELEASE" = "1" ]; then
         need curl "required by --release to call the Codeberg API"
         if [ -z "${CODEBERG_TOKEN:-}" ]; then
-            # No token in the environment: try to load it from 1Password.
-            # The first item whose title starts with "codeberg api token"
-            # wins; override with CODEBERG_TOKEN_OP_ITEM=<id-or-title>.
-            if command -v op >/dev/null 2>&1; then
-                ITEM="${CODEBERG_TOKEN_OP_ITEM:-}"
-                if [ -z "$ITEM" ]; then
-                    ITEM=$(op item list --format json 2>/dev/null | python3 -c 'import json,sys
-items = json.load(sys.stdin)
-matches = [i["id"] for i in items if i.get("title", "").lower().startswith("codeberg api token")]
-print(matches[0] if matches else "")' 2>/dev/null || true)
-                fi
-                if [ -n "$ITEM" ]; then
-                    CODEBERG_TOKEN=$(op item get "$ITEM" --fields label=credential --reveal 2>/dev/null || true)
-                    if [ -n "$CODEBERG_TOKEN" ]; then
-                        export CODEBERG_TOKEN
-                        log "Loaded CODEBERG_TOKEN from 1Password item '$ITEM'"
-                    fi
-                fi
-            fi
+            # Load the token from 1Password. The item reference comes from
+            # CODEBERG_TOKEN_OP_ITEM (set it in the gitignored .env).
+            need op "needed to load CODEBERG_TOKEN from the CODEBERG_TOKEN_OP_ITEM item"
+            [ -n "${CODEBERG_TOKEN_OP_ITEM:-}" ] || die "CODEBERG_TOKEN is not set and CODEBERG_TOKEN_OP_ITEM is not defined; add CODEBERG_TOKEN_OP_ITEM=<item-id-or-title> to .env or export it"
+            CODEBERG_TOKEN=$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal) \
+                || die "could not load CODEBERG_TOKEN from 1Password item '$CODEBERG_TOKEN_OP_ITEM'"
+            export CODEBERG_TOKEN
+            log "Loaded CODEBERG_TOKEN from 1Password item '$CODEBERG_TOKEN_OP_ITEM'"
         fi
-        [ -n "${CODEBERG_TOKEN:-}" ] || die "CODEBERG_TOKEN is not set and could not be loaded from 1Password (op). Export it manually: CODEBERG_TOKEN=<token> $0 ..."
         # Validate the token against the repo's API before spending minutes
         # building: a rejection here means the token is wrong or expired.
         OWNER=$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')

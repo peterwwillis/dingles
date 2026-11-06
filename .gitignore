@@ -20,3 +20,6 @@ dist/*
 
 # pi session state
 .pi/
+
+# Local secret references (see scripts/release.sh); never commit
+.env
