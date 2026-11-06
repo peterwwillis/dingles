@@ -28,8 +28,9 @@ I help you version and release dingles. The two acts are separate:
 
 ### 2. Release a version
 
-1. Confirm the tag exists (`git tag -l 'v*'`) and the first `##` section of
-   `CHANGELOG.md` starts with the version being released.
+1. Confirm the tag is already on origin (`git ls-remote --tags origin`)
+   and `CHANGELOG.md` has a `## vX.Y.Z` section for it. The script never
+   pushes — push the commit and tag yourself first if needed.
 2. Confirm with the user before publishing.
 3. Run:
 
@@ -37,8 +38,8 @@ I help you version and release dingles. The two acts are separate:
 CODEBERG_TOKEN=$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal) scripts/release.sh vX.Y.Z
 ```
 
-The script tests, builds, pushes `main` + the tag, and publishes the
-Codeberg release with the changelog section as the notes.
+The script tests, builds, and publishes the Codeberg release with the
+changelog section as the notes.
 
 ### 3. Verify
 

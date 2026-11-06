@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Publish an already-tagged version: test, build, push, create the Codeberg
-# release. The version and its CHANGELOG.md section are created by bump.sh.
+# Publish an already-pushed version: test, build, create the Codeberg
+# release. The tag must already be on origin; this script never pushes.
+# The changelog section is created by bump.sh.
 # Usage: scripts/release.sh vX.Y.Z      (CODEBERG_TOKEN_OP_ITEM must be set)
 
 [ "${DEBUG:-0}" = "1" ] && set -x
@@ -16,8 +17,8 @@ git status --porcelain --untracked-files=no         || _die "Working tree must b
 git fetch origin main                               || _die "Cannot fetch origin/main"
 [ "$(git rev-list --count HEAD..origin/main)" = 0 ] || _die "Local branch not in sync with remote"
 CODEBERG_TOKEN="$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal)"
-[[ "$(grep -m1 '^## ' CHANGELOG.md)" == "## $VERSION"* ]] || _die "First section of CHANGELOG.md must start with '## $VERSION'"
-git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null || _die "Tag $VERSION does not exist; run scripts/bump.sh first"
+grep -q "^## $VERSION" CHANGELOG.md || _die "CHANGELOG.md has no '## $VERSION' section"
+git ls-remote --exit-code origin "refs/tags/$VERSION" >/dev/null || _die "Tag $VERSION is not on origin; push it first"
 
 make build
 rm -rf dist
@@ -33,8 +34,6 @@ for GOOS in linux darwin windows ; do
         zip -qj dist/dingles-"$GOOS"-"$GOARCH".zip "$binary"
     done
 done
-
-git push origin main "$VERSION"
 
 # The release note is the '## $VERSION' section of CHANGELOG.md itself.
 BODY="$(awk -v v="## $VERSION" 'index($0, v) == 1 { f = 1; print; next } f && /^## / { exit } f { print }' CHANGELOG.md)"

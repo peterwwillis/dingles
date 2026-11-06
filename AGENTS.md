@@ -83,6 +83,7 @@ ready. Every landed commit ends up in exactly one versioned changelog
 section; refine any section's prose before its release.
 
 **A release is manual and version-specific:** `scripts/release.sh vX.Y.Z`
-refuses to run unless the top section of `CHANGELOG.md` is `## vX.Y.Z`,
-then tests, builds, pushes `main` + the tag, and publishes the Codeberg
-release with that section as the release notes. Full docs in `RELEASING.md`.
+refuses to run unless the tag `vX.Y.Z` is already on origin and
+`CHANGELOG.md` has its section, then tests, builds, and publishes the
+Codeberg release with that section as the release notes. It never pushes -
+push the version first yourself. Full docs in `RELEASING.md`.

@@ -13,10 +13,10 @@ manual act of `scripts/release.sh`:
   (`chore: release vX.Y.Z`), and tags `vX.Y.Z`. Local only — nothing is
   pushed.
 - **release** — `scripts/release.sh vX.Y.Z` publishes one specific version:
-  it refuses to run unless the top section of `CHANGELOG.md` is
-  `## vX.Y.Z` and the tag exists, then runs the full test suite,
-  cross-compiles the release artifacts, pushes `main` + the tag, and creates
-  the Codeberg release with that section as the notes.
+  it refuses to run unless the tag `vX.Y.Z` is on origin and `CHANGELOG.md`
+  has its section, then runs the full test suite, cross-compiles the
+  release artifacts, and creates the Codeberg release with that section as
+  the notes. It never pushes — push the commit and tag yourself first.
 
 Every commit gets a version and a changelog entry; not every version gets a
 release.
@@ -42,7 +42,8 @@ the offending commits.
 ```bash
 scripts/bump.sh                 # version + changelog + tag (nothing pushed)
 # ... refine the new CHANGELOG.md section if you like, then commit ...
-scripts/release.sh vX.Y.Z       # tests, build, push, Codeberg release
+git push origin main vX.Y.Z     # push the version yourself first
+scripts/release.sh vX.Y.Z       # tests, build, Codeberg release
 ```
 
 `release.sh` requires `CODEBERG_TOKEN`; load it from 1Password:
