@@ -14,11 +14,18 @@ _die () { printf "Error: %s\n" "$*" 1>&2 ; exit 1 ; }
 
 git status --porcelain --untracked-files=no         || _die "Working tree must be clean"
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ]     || _die "Must be on main branch"
-git fetch origin main                               || _die "Cannot fetch origin/main"
+git fetch --tags origin main                               || _die "Cannot fetch origin/main"
 [ "$(git rev-list --count HEAD..origin/main)" = 0 ] || _die "Local branch not in sync with remote"
+
 CODEBERG_TOKEN="$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal)"
+
 grep -q "^## $VERSION" CHANGELOG.md || _die "CHANGELOG.md has no '## $VERSION' section"
 git ls-remote --exit-code origin "refs/tags/$VERSION" >/dev/null || _die "Tag $VERSION is not on origin; push it first"
+
+# Do the release on the tagged commit; return to the original checkout when done.
+PRE_REF="$(git symbolic-ref -q --short HEAD || git rev-parse HEAD)"
+trap 'git checkout -q "$PRE_REF"' EXIT
+git checkout -q "$VERSION" || _die "Cannot check out $VERSION"
 
 make build
 rm -rf dist
@@ -29,6 +36,7 @@ for GOOS in linux darwin windows ; do
     for GOARCH in amd64 arm64 ; do
         export GOOS GOARCH
         binary="dist/dingles-${GOOS}-${GOARCH}"
+        echo "Building $binary ..."
         [ "$GOOS" = "windows" ] && binary="dist/dingles-${GOOS}-${GOARCH}.exe"
         go build -trimpath -ldflags "-X main.version=$VERSION -s -w" -o "$binary" ./cmd/dingles
         zip -qj dist/dingles-"$GOOS"-"$GOARCH".zip "$binary"
@@ -41,14 +49,17 @@ BODY="$(awk -v v="## $VERSION" 'index($0, v) == 1 { f = 1; print; next } f && /^
 OWNER="$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')"
 REPO="$(git remote get-url origin | sed -E 's#.*[:/][^/]+/([^/.]+)(\.git)?$#\1#')"
 API="https://codeberg.org/api/v1/repos/$OWNER/$REPO"
-RELEASE_ID="$(curl -sf \
+RELEASE="$(curl -sf \
       -X POST \
       "$API/releases" \
       -H "Authorization: token $CODEBERG_TOKEN" \
       -H "Content-Type: application/json" \
-      -d "$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.stdin.read(), "draft": False}))' "$VERSION")" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
+      -d "$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.stdin.read(), "draft": False}))' "$VERSION")"
 )"
+[ -n "$RELEASE" ] || _die "Error: No release data found"
+
+RELEASE_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+[ -n "$RELEASE_ID" ] || _die "Error: No release ID found in '$RELEASE'"
 
 
 for GOOS in linux darwin windows ; do
@@ -60,4 +71,5 @@ for GOOS in linux darwin windows ; do
             "$API/releases/$RELEASE_ID/assets?name=dingles-${GOOS}-${GOARCH}.zip"
     done
 done
+
 echo "Released $VERSION: https://codeberg.org/$OWNER/$REPO/releases/tag/$VERSION"
