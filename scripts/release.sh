@@ -16,7 +16,8 @@
 #                     `make build`; never for a real release).
 #   --push            Push main and the tag to origin after tagging.
 #   --release         Publish a Codeberg release with the built artifacts
-#                     (implies --push; needs CODEBERG_TOKEN in the env).
+#                     (implies --push; uses CODEBERG_TOKEN from the env,
+#                     or loads it from 1Password via the op CLI).
 #   --docker          Also build and push the multi-arch Docker image.
 #   --dry-run         Print what would happen; run nothing destructive.
 
@@ -72,7 +73,20 @@ need() {
 }
 
 if [ "$DRY_RUN" = "0" ]; then
-    need go "Go is not on PATH in this shell. On this machine it lives in ~/.local/go/1.24.0/bin; prepend it: PATH=\"\$HOME/.local/go/1.24.0/bin:\$PATH\""
+    if ! command -v go >/dev/null 2>&1; then
+        # Go is often installed outside the shell's PATH (e.g. ~/.local/go).
+        # Discover it in common locations and prepend it so the script runs
+        # from any shell without PATH gymnastics on the command line.
+        GO_BIN=""
+        for candidate in /usr/local/go/bin "$HOME"/.local/go/*/bin /opt/go/bin /usr/lib/go/bin; do
+            if [ -x "$candidate/go" ]; then GO_BIN="$candidate"; fi
+        done
+        if [ -n "$GO_BIN" ]; then
+            export PATH="$GO_BIN:$PATH"
+            log "Go not on PATH; using $GO_BIN"
+        fi
+    fi
+    need go "no Go toolchain found in PATH or in the usual install locations (~/.local/go/*, /usr/local/go, /opt/go); install Go or prepend its bin dir to PATH"
     go version >/dev/null 2>&1 || die "'go' found but not runnable; check the Go install"
     if [ "$SKIP_TESTS" = "0" ]; then need make "required to run the test suite"; fi
     need python3 "required for changelog folding and the release API call"
@@ -84,7 +98,36 @@ if [ "$DRY_RUN" = "0" ]; then
     fi
     if [ "$DO_RELEASE" = "1" ]; then
         need curl "required by --release to call the Codeberg API"
-        [ -n "${CODEBERG_TOKEN:-}" ] || die "CODEBERG_TOKEN must be set for --release (export it before running, e.g. from the Codeberg API token item in 1Password)"
+        if [ -z "${CODEBERG_TOKEN:-}" ]; then
+            # No token in the environment: try to load it from 1Password.
+            # The first item whose title starts with "codeberg api token"
+            # wins; override with CODEBERG_TOKEN_OP_ITEM=<id-or-title>.
+            if command -v op >/dev/null 2>&1; then
+                ITEM="${CODEBERG_TOKEN_OP_ITEM:-}"
+                if [ -z "$ITEM" ]; then
+                    ITEM=$(op item list --format json 2>/dev/null | python3 -c 'import json,sys
+items = json.load(sys.stdin)
+matches = [i["id"] for i in items if i.get("title", "").lower().startswith("codeberg api token")]
+print(matches[0] if matches else "")' 2>/dev/null || true)
+                fi
+                if [ -n "$ITEM" ]; then
+                    CODEBERG_TOKEN=$(op item get "$ITEM" --fields label=credential --reveal 2>/dev/null || true)
+                    if [ -n "$CODEBERG_TOKEN" ]; then
+                        export CODEBERG_TOKEN
+                        log "Loaded CODEBERG_TOKEN from 1Password item '$ITEM'"
+                    fi
+                fi
+            fi
+        fi
+        [ -n "${CODEBERG_TOKEN:-}" ] || die "CODEBERG_TOKEN is not set and could not be loaded from 1Password (op). Export it manually: CODEBERG_TOKEN=<token> $0 ..."
+        # Validate the token against the repo's API before spending minutes
+        # building: a rejection here means the token is wrong or expired.
+        OWNER=$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')
+        REPO=$(git remote get-url origin | sed -E 's#.*[:/][^/]+/([^/.]+)(\.git)?$#\1#')
+        if ! curl -sf -o /dev/null -H "Authorization: token $CODEBERG_TOKEN" "https://codeberg.org/api/v1/repos/$OWNER/$REPO"; then
+            die "CODEBERG_TOKEN was rejected by the Codeberg API for $OWNER/$REPO (wrong or expired token, or no access to this repo)"
+        fi
+        log "CODEBERG_TOKEN validated against $OWNER/$REPO"
     fi
     [ -x scripts/generate-changelog.sh ] || die "scripts/generate-changelog.sh is missing or not executable"
 fi
