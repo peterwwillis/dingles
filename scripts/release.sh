@@ -36,40 +36,51 @@ export CGO_ENABLED=0
 for GOOS in linux darwin windows ; do
     for GOARCH in amd64 arm64 ; do
         export GOOS GOARCH
-        binary="dist/dingles-${GOOS}-${GOARCH}"
+        binary="dist/dingles-${GOOS}-${GOARCH}-${VERSION}"
+        [ "$GOOS" = "windows" ] && binary="$binary.exe"
         echo "Building $binary ..."
-        [ "$GOOS" = "windows" ] && binary="dist/dingles-${GOOS}-${GOARCH}.exe"
         go build -trimpath -ldflags "-X main.version=$VERSION -s -w" -o "$binary" ./cmd/dingles
-        zip -qj dist/dingles-"$GOOS"-"$GOARCH".zip "$binary"
+        zipfile="dist/dingles-${GOOS}-${GOARCH}.zip"
+        rm -f "$zipfile"
+        zip -qj "$zipfile" "$binary"
     done
 done
 
 # The release note is the '## $VERSION' section of CHANGELOG.md itself.
 BODY="$(awk -v v="## $VERSION" 'index($0, v) == 1 { f = 1; print; next } f && /^## / { exit } f { print }' CHANGELOG.md)"
+[ -n "$BODY" ] || _die "No release body found"
+BODY_JSON="$(printf '%s' "$BODY" \
+    | python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.stdin.read(), "draft": False}))' "$VERSION"
+)"
+[ -n "$BODY_JSON" ] || _die "No release body text found"
 
 OWNER="$(git remote get-url origin | sed -E 's#.*[:/]([^/]+)/[^/]+(\.git)?$#\1#')"
 REPO="$(git remote get-url origin | sed -E 's#.*[:/][^/]+/([^/.]+)(\.git)?$#\1#')"
 API="https://codeberg.org/api/v1/repos/$OWNER/$REPO"
+
+echo "Creating release on $API ..."
 RELEASE="$(curl -sf \
       -X POST \
       "$API/releases" \
       -H "Authorization: token $CODEBERG_TOKEN" \
       -H "Content-Type: application/json" \
-      -d "$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.stdin.read(), "draft": False}))' "$VERSION")"
+      -d "$BODY_JSON"
 )"
-[ -n "$RELEASE" ] || _die "Error: No release data found"
+[ -n "$RELEASE" ] || _die "Error: No remote release data found"
 
-RELEASE_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+RELEASE_ID="$(printf "%s" "$RELEASE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 [ -n "$RELEASE_ID" ] || _die "Error: No release ID found in '$RELEASE'"
 
 
 for GOOS in linux darwin windows ; do
     for GOARCH in amd64 arm64 ; do
+        UPLOAD_URL="$API/releases/$RELEASE_ID/assets?name=dingles-${GOOS}-${GOARCH}.zip"
+        echo "Uploading to $UPLOAD_URL ..."
         curl -sf \
             -X POST \
+            "$UPLOAD_URL" \
             -H "Authorization: token $CODEBERG_TOKEN" \
-            -F "attachment=@dist/dingles-${GOOS}-${GOARCH}.zip" \
-            "$API/releases/$RELEASE_ID/assets?name=dingles-${GOOS}-${GOARCH}.zip"
+            -F "attachment=@dist/dingles-${GOOS}-${GOARCH}.zip"
     done
 done
 
