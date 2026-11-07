@@ -8,6 +8,7 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+set -a ; . ./.env ; set +a
 VERSION="$1"
 
 _die () { printf "Error: %s\n" "$*" 1>&2 ; exit 1 ; }
