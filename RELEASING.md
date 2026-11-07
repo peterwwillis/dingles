@@ -46,11 +46,9 @@ git push origin main vX.Y.Z     # push the version yourself first
 scripts/release.sh vX.Y.Z       # tests, build, Codeberg release
 ```
 
-`release.sh` requires `CODEBERG_TOKEN`; load it from 1Password:
-
-```bash
-CODEBERG_TOKEN=$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal) scripts/release.sh vX.Y.Z
-```
+`release.sh` loads its `CODEBERG_TOKEN` from 1Password itself, using the
+`CODEBERG_TOKEN_OP_ITEM` item name defined in `./.env` — no manual token
+export is needed.
 
 `DEBUG=1 scripts/release.sh ...` traces every command.
 
@@ -70,16 +68,23 @@ Prerequisites:
 
 ## Artifacts
 
-Each release produces one archive per platform:
+Each release produces one archive per platform plus a sha256 checksum of
+each archive, uploaded alongside it — twelve assets in total:
 
-| Platform | Architecture | File |
-|----------|--------------|------|
-| Linux | amd64 | `dingles-linux-amd64.zip` |
-| Linux | arm64 | `dingles-linux-arm64.zip` |
-| macOS | amd64 | `dingles-darwin-amd64.zip` |
-| macOS | arm64 | `dingles-darwin-arm64.zip` |
-| Windows | amd64 | `dingles-windows-amd64.zip` |
-| Windows | arm64 | `dingles-windows-arm64.zip` |
+| Platform | Architecture | Zip | Zip checksum |
+|----------|--------------|-----|--------------|
+| Linux | amd64 | `dingles-linux-amd64.zip` | `dingles-linux-amd64.zip.sha256` |
+| Linux | arm64 | `dingles-linux-arm64.zip` | `dingles-linux-arm64.zip.sha256` |
+| macOS | amd64 | `dingles-darwin-amd64.zip` | `dingles-darwin-amd64.zip.sha256` |
+| macOS | arm64 | `dingles-darwin-arm64.zip` | `dingles-darwin-arm64.zip.sha256` |
+| Windows | amd64 | `dingles-windows-amd64.zip` | `dingles-windows-amd64.zip.sha256` |
+| Windows | arm64 | `dingles-windows-arm64.zip` | `dingles-windows-arm64.zip.sha256` |
+
+Every zip contains the versioned binary (`dingles-<os>-<arch>-vX.Y.Z`,
+with a `.exe` suffix on Windows) and a checksum file for that binary
+(`dingles-<os>-<arch>-vX.Y.Z.sha256`). Verify a download by unpacking the
+zip and running `sha256sum -c` inside it; verify the zip itself against its
+checksum file with `sha256sum -c dingles-<os>-<arch>.zip.sha256`.
 
 ## Docker image
 

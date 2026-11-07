@@ -35,16 +35,21 @@ I help you version and release dingles. The two acts are separate:
 3. Run:
 
 ```bash
-CODEBERG_TOKEN=$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal) scripts/release.sh vX.Y.Z
+scripts/release.sh vX.Y.Z
 ```
 
 The script tests, builds, and publishes the Codeberg release with the
-changelog section as the notes.
+changelog section as the notes. It loads its Codeberg token from 1Password
+itself (`CODEBERG_TOKEN_OP_ITEM` in `./.env`) — no token export needed.
 
 ### 3. Verify
 
 - The release page: `https://codeberg.org/mutablecc/dingles/releases/tag/vX.Y.Z`
-- All six platform artifacts attached.
+- Twelve assets attached: six `dingles-<os>-<arch>.zip` files and six
+  matching `dingles-<os>-<arch>.zip.sha256` checksum files.
+- Each zip contains the versioned binary and a sha256 checksum of that
+  binary; spot-check one by unpacking the zip and running `sha256sum -c`
+  inside it.
 
 ## Reference
 
