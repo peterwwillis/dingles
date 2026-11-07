@@ -17,7 +17,7 @@ git status --porcelain --untracked-files=no         || _die "Working tree must b
 git fetch --tags origin main                               || _die "Cannot fetch origin/main"
 [ "$(git rev-list --count HEAD..origin/main)" = 0 ] || _die "Local branch not in sync with remote"
 
-CODEBERG_TOKEN="$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal)"
+CODEBERG_TOKEN="${CODEBERG_TOKEN:-$(op item get "$CODEBERG_TOKEN_OP_ITEM" --fields label=credential --reveal)}"
 
 grep -q "^## $VERSION" CHANGELOG.md || _die "CHANGELOG.md has no '## $VERSION' section"
 git ls-remote --exit-code origin "refs/tags/$VERSION" >/dev/null || _die "Tag $VERSION is not on origin; push it first"
