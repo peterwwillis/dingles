@@ -4,7 +4,8 @@
   "description": "## Problem\n\nIn branch storage mode the issue files are a *cache* of the `issues` branch, but\nnothing checks that assumption. Real failure seen in\n`~/Documents/Finances/Reinvestment`:\n\n- branch mode is active and the storage branch itself is correct and current\n  (`synced_tip` equals the branch tip, working copy identical to it), yet\n- `.dingles/issues/` (115 files), `.dingles/state.json` and\n  `.dingles/events.jsonl` are **tracked on the code branches**, and\n- `.gitignore` has no dingles entries, so every `git add -A` re-commits the\n  cache into code branches.\n\nThe CLI never said a word about any of it. Each condition is cheap to detect and\nindividually enough to explain \"issues are being stored on my working branch\".\n\n## Decision (agreed in review)\n\nThe store owns the detector: one `Health()` method returning structured findings\n(code, severity, human message, repair hint). `status`, `doctor --fix` and the\nper-command warning are three renderers over that one detector, so they cannot\ndisagree. The current-mode (JSONL) store returns its own empty findings, keeping\none interface for both modes.\n\nChecks to cover:\n\n1. issue cache tracked on the working branch (`.dingles/issues`,\n   `.dingles/state.json`);\n2. `.gitignore` missing the cache entries;\n3. config predates the current schema (no `schema_version: 2`);\n4. configured storage branch missing;\n5. storage-branch tip carries non-issue files (a pre-2.1 branch);\n6. stray `events.jsonl` present in branch mode;\n7. uncommitted issue changes (working copy differs from the branch tip);\n8. ahead/behind the storage branch's remote, when a remote exists.\n\nWarning behaviour: printed to **stderr**, once per process, branch mode only,\nonly when a finding is present. A new global `--quiet` suppresses warnings (not\nerrors). The warning **never** changes the exit code — a successful `create`\nstill exits 0 while warning — and stdout stays clean so `--format json` output\nremains parseable.\n\n## Acceptance criteria\n\n- Each of the eight conditions produces a distinct finding whose message names\n  the condition and the repair.\n- The warning appears on a drifted repo for ordinary commands (`create`, `list`,\n  `claim`) and never on a healthy repo.\n- Current storage mode produces no storage-drift warning.\n- `--quiet` suppresses the warning; errors are still printed.\n- Findings never change exit codes.\n\n## Tests\n\n- Unit: detector against a temp repo with each condition injected in turn\n  (tracked cache, missing ignore entry, legacy config, missing branch,\n  code-carrying branch, stray events file, dirty working copy, remote\n  divergence). Renderers are pure and need no git.\n- E2E: tracked issue files → `create` warns once on stderr and exits 0;\n  `--quiet` silences it; healthy repo is silent.\n- Note: `make build`'s e2e layer is blocked by open bug ding-e62a5c3f\n  (`apk add git` hangs in the sandbox); host `go test ./e2e/...` passes and is\n  the verification path for this batch.\n\n## Docs\n\n`DESIGN.md` → new \"Storage invariants and health\" section lists the conditions.\n`README.md` → global options gains `--quiet`.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "depends_on": [
     "ding-98ba97c9"
   ],
@@ -13,8 +14,16 @@
     "health",
     "cli"
   ],
+  "comments": [
+    {
+      "id": "cmt-4c925860",
+      "author": "peterw",
+      "body": "Starting: store-owned Health() with the eight drift checks, plus the once-per-process stderr warning and global --quiet.",
+      "created_at": "2026-11-09T02:07:48.1483296Z"
+    }
+  ],
   "created_at": "2026-11-09T01:43:26.503723467Z",
-  "updated_at": "2026-11-09T01:43:29.577452171Z",
-  "version": 2,
-  "hash": "fde0a9d20d0d653c1fc4221623b2b88497ef9c2b20631fcdbe3df927c9aff493"
+  "updated_at": "2026-11-09T02:07:48.148339048Z",
+  "version": 3,
+  "hash": "43425c01b73e9c0a85a4c87eb924d7d7f0fa21f236d091c8956bcc73b02daa67"
 }
