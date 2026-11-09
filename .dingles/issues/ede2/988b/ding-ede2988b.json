@@ -1,0 +1,16 @@
+{
+  "id": "ding-ede2988b",
+  "title": "claim guards: refuse to claim, start or close a ticket another assignee holds",
+  "description": "## Problem\n\n`claim` is last-writer-wins. `ClaimIssueWithComment`\n(`internal/store/jsonl.go`, `internal/store/branch.go`) refuses only a closed\nissue; it never checks that *another* assignee already holds it, so a second\nclaim silently reassigns and bumps the version. `update --status in_progress`\nand `close` have the same hole, so an agent can also flip or close a ticket\nsomeone else is working on without ever calling `claim`.\n\nThat makes dingles unsafe for the workflow it advertises — multiple agents (or\nparallel subagents in one repo) pulling from `dingles ready`. Ownership has to be\ndecided by the parent before dispatch today, because the tool itself will happily\nlet two workers take the same ticket.\n\n## Decision (agreed in review)\n\nRefuse by default; `--force` is the deliberate override (it already exists on\n`claim`, `update` and `close`).\n\n- Guarded commands: `claim`, `update --status in_progress`, and `close`.\n- Refuse when the issue's assignee is set and differs from the acting identity.\n- Identity: `--assignee` when given, otherwise the same default used today\n  (`$USER`). Comparison is exact (case-sensitive); no new config key.\n- `--if-unassigned`: refuse when any assignee is set, regardless of who.\n- `--expect-version N`: strict compare-and-swap on the issue's `Version`;\n  mismatch is a conflict error naming the current version.\n- Error messages name the current assignee and state that `--force` overrides.\n\nChangeloged as `fix:`: silently stealing a claimed ticket was never documented\nbehaviour, and `--force` means no capability is lost.\n\n## Acceptance criteria\n\n- Claiming an issue held by another assignee fails with a message naming that\n  assignee; `--force` succeeds.\n- Claiming an unassigned issue, or one already yours, still succeeds unchanged.\n- `update --status in_progress` and `close` refuse a foreign assignee under the\n  same rule and the same `--force` escape.\n- `--if-unassigned` refuses when an assignee is present, even the same one.\n- `--expect-version` refuses on a stale version and reports the current one.\n- Existing tests that claim/close without an assignee are unaffected.\n\n## Tests\n\n- Unit (store level, both stores): claim/update/close matrix — unassigned, mine,\n  foreign, foreign+`--force`, `--if-unassigned`, `--expect-version` hit/miss.\n- E2E: two sequential claims with different assignees (second fails, prints the\n  holder); claim → `--force` succeeds; `--expect-version` across two mutations.\n\n## Docs\n\n`README.md` → Claim/Update/Close options: the ownership rule, `--if-unassigned`,\n`--expect-version`, and the `--force` override.\n`.dingles/README.md` workflow section gets one line so agents know the guard\nexists before they hit it.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "concurrency",
+    "cli"
+  ],
+  "created_at": "2026-11-09T01:43:26.736761701Z",
+  "updated_at": "2026-11-09T01:43:26.736761701Z",
+  "version": 1,
+  "hash": "019fe98aa43858d625edc82be9803fd75d615e244acb31078a4e0ac78dedcb34"
+}
