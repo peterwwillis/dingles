@@ -56,6 +56,12 @@ type Store interface {
 	// anything, so it is safe to run before a mutating command. An error
 	// means the check could not run, not that the store is unhealthy.
 	Health() (HealthReport, error)
+
+	// Repair applies the repairs for the findings it can fix and reports what
+	// it did. Errors are recorded per result so a caller can render every
+	// outcome; the returned error means the repair pass itself could not run.
+	// It never pushes.
+	Repair(opts RepairOptions) (RepairReport, error)
 }
 
 // New opens the store for a repository's .dingles directory.

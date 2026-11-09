@@ -120,12 +120,10 @@ func (s *BranchStore) Health() (HealthReport, error) {
 // appendWorkingCopyFindings reports problems with the local working copy of the
 // issues: it is a cache, but nothing stops git from committing it.
 func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types.Config) error {
-	issuesDir := s.storageDir()
-	if issuesDir == "" {
+	cachePaths := s.cachePaths()
+	if len(cachePaths) == 0 {
 		return nil
 	}
-	cachePaths := []string{issuesDir, s.relToRepo(s.statePath)}
-	cachePaths = compactPaths(cachePaths)
 
 	tracked, err := s.git.TrackedPaths(cachePaths...)
 	if err != nil {
@@ -140,7 +138,7 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 				pluralCount(len(tracked), "file"), cfg.IssuesBranch),
 			// Name the tracked roots rather than every file: the repair is
 			// one command, and git rm fails on paths that are not tracked.
-			Repair: fmt.Sprintf("git rm -r --cached -- %s", strings.Join(trackedRoots(cachePaths, tracked), " ")),
+			Repair: "dingles doctor --fix",
 		})
 	}
 
@@ -155,8 +153,7 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 			Message: fmt.Sprintf(
 				"nothing in .gitignore covers %s, so `git add -A` will stage the issue working copy",
 				strings.Join(missing, " and ")),
-			Repair: fmt.Sprintf("run \"dingles init --mode branch\" (it appends %s to .gitignore)",
-				strings.Join(missing, " and ")),
+			Repair: "dingles doctor --fix",
 		})
 	}
 
@@ -165,7 +162,7 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 			Code:     FindingStrayEventLog,
 			Severity: SeverityWarning,
 			Message:  "branch storage does not use .dingles/events.jsonl, but one exists here (left over from current mode)",
-			Repair:   "rm .dingles/events.jsonl, and untrack it with git rm --cached if git tracks it",
+			Repair:   "dingles doctor --fix",
 		})
 	}
 
@@ -194,7 +191,7 @@ func (s *BranchStore) appendStorageBranchFindings(report *HealthReport, cfg *typ
 			Message: fmt.Sprintf(
 				"storage branch %q does not exist, so issues live only in the working copy",
 				cfg.IssuesBranch),
-			Repair: "run \"dingles init --mode branch\" to create it",
+			Repair: "dingles doctor --fix --fix-branches",
 		})
 		return nil
 	}
@@ -218,7 +215,7 @@ func (s *BranchStore) appendStorageBranchFindings(report *HealthReport, cfg *typ
 			Message: fmt.Sprintf(
 				"storage branch %q still carries %s that are not issue files; the next commit to it keeps only the issue files",
 				cfg.IssuesBranch, pluralCount(len(foreign), "file")),
-			Repair: "nothing to do: dingles writes the branch issues-only from now on",
+			Repair: "dingles doctor --fix-branches",
 		})
 	}
 	return nil
@@ -273,8 +270,19 @@ func configFinding(cfg *types.Config, configPath string) (Finding, bool) {
 		Severity: SeverityWarning,
 		Message: fmt.Sprintf("%s is on %s; dingles now writes schema version %d",
 			name, version, types.CurrentSchemaVersion),
-		Repair: "run \"dingles init\" to rewrite it in the documented format",
+		Repair: "dingles doctor --fix (or \"dingles init\")",
 	}, true
+}
+
+// cachePaths returns the repo-relative paths that hold the issue working copy:
+// the issues directory and the sync state. They are a cache of the storage
+// branch, so git must neither track them nor stage them.
+func (s *BranchStore) cachePaths() []string {
+	issuesDir := s.storageDir()
+	if issuesDir == "" {
+		return nil
+	}
+	return compactPaths([]string{issuesDir, s.relToRepo(s.statePath)})
 }
 
 // relToRepo turns an absolute path inside the repository into the

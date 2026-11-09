@@ -192,7 +192,7 @@ func TestDinglesE2E_StatusReportsDrift(t *testing.T) {
 		"missing-ignore-entries",
 		"warning:",
 		"fix:",
-		"git rm -r --cached -- .dingles/issues",
+		"dingles doctor --fix",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("status output missing %q:\n%s", want, stdout)
@@ -266,5 +266,146 @@ func TestDinglesE2E_StatusWritesNothing(t *testing.T) {
 
 	if after := snapshot(); after != before {
 		t.Errorf("status changed the repository:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestDinglesE2E_DoctorPlanChangesNothing verifies plain doctor reports the plan
+// and leaves the repository exactly as it found it (ding-c191b8a7).
+func TestDinglesE2E_DoctorPlanChangesNothing(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	snapshot := func() string {
+		return r.git("status", "--porcelain") + r.git("for-each-ref", "--format=%(refname) %(objectname)")
+	}
+	before := snapshot()
+
+	stdout, stderr, code := r.runSplit("doctor")
+	if code != 0 {
+		t.Fatalf("doctor failed: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "Repair plan:") {
+		t.Errorf("doctor should present a plan: %s", stdout)
+	}
+	if !strings.Contains(stdout, "dingles doctor --fix") {
+		t.Errorf("doctor should name the repair command: %s", stdout)
+	}
+	if after := snapshot(); after != before {
+		t.Errorf("doctor without --fix changed the repository:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestDinglesE2E_DoctorFixRepairs verifies --fix clears the routine findings,
+// keeps the issue files on disk, and reports nothing left to repair.
+func TestDinglesE2E_DoctorFixRepairs(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	stdout, stderr, code := r.runSplit("doctor", "--fix")
+	if code != 0 {
+		t.Fatalf("doctor --fix failed: code=%d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{"Repairs:", "tracked-issue-cache", "missing-ignore-entries", "Nothing left to repair."} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("doctor --fix output missing %q:\n%s", want, stdout)
+		}
+	}
+
+	// The issue data is still there: untracked, not deleted.
+	listing := r.mustRun("list")
+	if !strings.Contains(listing, "Stored issue") {
+		t.Errorf("doctor --fix lost the issues: %s", listing)
+	}
+
+	// status agrees with doctor, which is the point of one detector.
+	statusOut, _, code := r.runSplit("status")
+	if code != 0 {
+		t.Fatalf("status failed after repair: code=%d", code)
+	}
+	if !strings.Contains(statusOut, "No problems found.") {
+		t.Errorf("status still reports findings after --fix:\n%s", statusOut)
+	}
+
+	// Running it again is a no-op.
+	again, _, code := r.runSplit("doctor", "--fix")
+	if code != 0 {
+		t.Fatalf("second doctor --fix failed: code=%d", code)
+	}
+	if !strings.Contains(again, "Nothing to repair.") {
+		t.Errorf("doctor --fix is not idempotent:\n%s", again)
+	}
+}
+
+// TestDinglesE2E_DoctorFixBranchesCreatesBranch verifies --fix-branches creates
+// a missing storage branch from the working copy.
+func TestDinglesE2E_DoctorFixBranchesCreatesBranch(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+	r.mustRun("create", "Only in the cache")
+	r.mustGit("update-ref", "-d", "refs/heads/issues")
+
+	// --fix alone declines the ref surgery and says which flag it needs.
+	plan, _, code := r.runSplit("doctor", "--fix")
+	if code != 0 {
+		t.Fatalf("doctor --fix failed: code=%d", code)
+	}
+	if !strings.Contains(plan, "needs --fix-branches") {
+		t.Errorf("doctor should say the branch repair needs --fix-branches:\n%s", plan)
+	}
+	if r.branchTip("issues") != "" {
+		t.Fatal("doctor --fix created a branch without --fix-branches")
+	}
+
+	stdout, stderr, code := r.runSplit("doctor", "--fix", "--fix-branches")
+	if code != 0 {
+		t.Fatalf("doctor --fix --fix-branches failed: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "created the \"issues\" branch") {
+		t.Errorf("doctor should report creating the branch:\n%s", stdout)
+	}
+	if r.branchTip("issues") == "" {
+		t.Fatal("storage branch was not created")
+	}
+	if branches := r.git("ls-tree", "-r", "--name-only", "issues"); !strings.Contains(branches, ".dingles/issues/") {
+		t.Errorf("new storage branch does not hold the issue: %s", branches)
+	}
+}
+
+// TestDinglesE2E_DoctorFixBranchesTrimsCode verifies a storage branch left on a
+// code commit becomes issues-only, with the old tip backed up.
+func TestDinglesE2E_DoctorFixBranchesTrimsCode(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+	r.mustRun("create", "--commit", "Stored issue")
+
+	// Reproduce the pre-2.1 shape: storage branch pointing at a code commit.
+	if err := os.WriteFile(filepath.Join(r.dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.mustGit("add", "main.go")
+	r.mustGit("commit", "-m", "code")
+	codeTip := strings.TrimSpace(r.git("rev-parse", "HEAD"))
+	r.mustGit("update-ref", "refs/heads/issues", "HEAD")
+
+	_, stderr, code := r.runSplit("doctor", "--fix", "--fix-branches")
+	if code != 0 {
+		t.Fatalf("doctor --fix --fix-branches failed: code=%d stderr=%s", code, stderr)
+	}
+
+	tree := r.git("ls-tree", "-r", "--name-only", "issues")
+	for _, line := range strings.Split(strings.TrimSpace(tree), "\n") {
+		if line != "" && !strings.HasPrefix(line, ".dingles/issues/") {
+			t.Errorf("storage branch still carries %q:\n%s", line, tree)
+		}
+	}
+
+	backups := r.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/dingles/backup")
+	if !strings.Contains(backups, codeTip) {
+		t.Errorf("no backup ref points at the old tip %s:\n%s", codeTip, backups)
+	}
+
+	// The working branch keeps its code file, and its tip never moved.
+	if _, err := os.Stat(filepath.Join(r.dir, "main.go")); err != nil {
+		t.Errorf("doctor touched the working tree: %v", err)
 	}
 }

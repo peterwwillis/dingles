@@ -564,6 +564,28 @@ Example:
   dingles ready
   dingles ready --format json
 `)
+	case "doctor":
+		fmt.Print(`Usage: dingles doctor [options]
+
+Repair the problems 'dingles status' reports. Doctor never pushes.
+
+Options:
+  --fix            Apply the routine repairs: add the missing .gitignore
+                   entries, untrack the issue working copy (the files stay on
+                   disk), rewrite an old config.json, remove a stray
+                   events.jsonl
+  --fix-branches   Also repair the storage branch: create it when it is
+                   missing, and make it issues-only when an older version left
+                   code files on it. The previous tip is saved as
+                   refs/dingles/backup/<branch>-<timestamp>. Implies --fix.
+
+Without flags, doctor reports what it would do and changes nothing.
+
+Example:
+  dingles doctor
+  dingles doctor --fix
+  dingles doctor --fix --fix-branches
+`)
 	case "status":
 		fmt.Print(`Usage: dingles status [options]
 
@@ -743,6 +765,8 @@ func run() error {
 		return cmdReady()
 	case "status":
 		return cmdStatus()
+	case "doctor":
+		return cmdDoctor()
 	case "stats":
 		return cmdStats()
 	case "dep":
@@ -1111,44 +1135,11 @@ func isGeneratedHook(content string) bool {
 
 // ensureGitignoreEntries makes sure every entry is gitignored, appending one
 // documented block when something is missing.
+// ensureGitignoreEntries keeps the `dingles init` call site unchanged while the
+// implementation lives next to the other ignore-file helpers.
 func ensureGitignoreEntries(gitignorePath string, entries ...string) error {
-	content, err := os.ReadFile(gitignorePath)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("failed to read %s: %w", gitignorePath, err)
-	}
-
-	existing := make(map[string]bool, len(entries))
-	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		existing[strings.TrimSuffix(filepath.ToSlash(line), "/")] = true
-	}
-
-	var missing []string
-	for _, entry := range entries {
-		want := strings.TrimSuffix(filepath.ToSlash(entry), "/")
-		if !existing[want] {
-			missing = append(missing, want)
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-
-	block := strings.Join(missing, "\n") + "\n"
-	if len(content) > 0 {
-		block = "# dingles issue storage cache\n" + block
-		if !strings.HasSuffix(string(content), "\n") {
-			block = "\n" + block
-		}
-	}
-
-	if err := os.WriteFile(gitignorePath, append(content, []byte(block)...), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", gitignorePath, err)
-	}
-	return nil
+	_, err := git.EnsureIgnoreEntries(gitignorePath, entries...)
+	return err
 }
 
 func getAgentsTemplate() string {
@@ -1861,6 +1852,27 @@ func cmdStatus() error {
 	return cli.Status(*format)
 }
 
+func cmdDoctor() error {
+	flagDoctor := flag.NewFlagSet("doctor", flag.ExitOnError)
+	fix := flagDoctor.Bool("fix", false, "Apply the routine repairs")
+	fixBranches := flagDoctor.Bool("fix-branches", false, "Also repair the storage branch (implies --fix)")
+	flagDoctor.Usage = func() {
+		fmt.Println("Usage: dingles doctor [--fix] [--fix-branches]")
+	}
+	parseCommandArgs(flagDoctor, os.Args[2:])
+
+	if err := requirePositionals(flagDoctor, 0, "no arguments"); err != nil {
+		return err
+	}
+
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	return cli.Doctor(*fix || *fixBranches, *fixBranches)
+}
+
 func cmdStats() error {
 	flagStats := flag.NewFlagSet("stats", flag.ExitOnError)
 	flagStats.Usage = func() {
@@ -2234,6 +2246,7 @@ Commands:
   claim             Claim an issue (mark as in_progress)
   ready             List issues with no open dependencies
   status            Report issue-storage health (read-only)
+  doctor            Repair issue-storage drift (--fix, --fix-branches)
   stats             Show issue statistics
   dep               Add or remove dependencies
   tree              Show dependency tree

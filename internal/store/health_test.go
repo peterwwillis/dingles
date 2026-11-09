@@ -92,11 +92,8 @@ func TestBranchStoreHealthTrackedCache(t *testing.T) {
 	if finding.Severity != SeverityWarning {
 		t.Errorf("tracked cache should be a warning, got %q", finding.Severity)
 	}
-	if !strings.Contains(finding.Repair, ".dingles/issues") {
-		t.Errorf("repair should name the tracked directory: %q", finding.Repair)
-	}
-	if strings.Contains(finding.Repair, ".json") {
-		t.Errorf("repair should name the directory, not every file: %q", finding.Repair)
+	if !strings.Contains(finding.Repair, "dingles doctor --fix") {
+		t.Errorf("repair should name the command that fixes it: %q", finding.Repair)
 	}
 }
 

@@ -312,12 +312,7 @@ func (c *CLI) Status(format string) error {
 
 // printStatus renders the human-readable report.
 func (c *CLI) printStatus(report store.HealthReport) error {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(w, "Storage mode:\t%s\n", report.Mode)
-	if report.StorageBranch != "" {
-		fmt.Fprintf(w, "Storage branch:\t%s\n", report.StorageBranch)
-	}
-	if err := w.Flush(); err != nil {
+	if err := printStorageHeader(report); err != nil {
 		return err
 	}
 
@@ -335,6 +330,107 @@ func (c *CLI) printStatus(report store.HealthReport) error {
 		}
 	}
 	return nil
+}
+
+// Doctor is the repair entry point. Without --fix it prints the findings and
+// the repair each one needs; with --fix it applies the routine repairs, and
+// with --fix-branches it also moves the storage branch (keeping a backup ref).
+//
+// Finding a problem and successfully repairing it is a success; a repair that
+// fails is the only reason this returns an error. Doctor never pushes.
+func (c *CLI) Doctor(fix, fixBranches bool) error {
+	report, err := c.store.Health()
+	if err != nil {
+		return err
+	}
+
+	if !fix && !fixBranches {
+		return printDoctorPlan(report)
+	}
+
+	repairs, err := c.store.Repair(store.RepairOptions{Branches: fixBranches})
+	if err != nil {
+		return err
+	}
+	printRepairReport(repairs)
+
+	after, err := c.store.Health()
+	if err != nil {
+		return err
+	}
+	printRepairLeftovers(after)
+
+	return repairs.Failed()
+}
+
+// printStorageHeader prints the mode and branch lines shared by status and
+// doctor, so the two commands never describe the store differently.
+func printStorageHeader(report store.HealthReport) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "Storage mode:\t%s\n", report.Mode)
+	if report.StorageBranch != "" {
+		fmt.Fprintf(w, "Storage branch:\t%s\n", report.StorageBranch)
+	}
+	return w.Flush()
+}
+
+// printDoctorPlan renders what doctor would do, without touching anything.
+func printDoctorPlan(report store.HealthReport) error {
+	if err := printStorageHeader(report); err != nil {
+		return err
+	}
+	if report.Healthy() {
+		fmt.Println("\nNothing to repair.")
+		return nil
+	}
+
+	fmt.Println("\nRepair plan:")
+	for _, finding := range report.Findings {
+		fmt.Printf("%s: %s\n", finding.Severity, finding.Message)
+		fmt.Printf("  code: %s\n", finding.Code)
+		if finding.Repair != "" {
+			fmt.Printf("  fix:  %s\n", finding.Repair)
+		}
+	}
+	fmt.Println("\nRun 'dingles doctor --fix' to apply the repairs. Add --fix-branches to let it move")
+	fmt.Println("the storage branch too; the previous tip is kept as refs/dingles/backup/...")
+	return nil
+}
+
+// printRepairReport renders what a repair pass did.
+func printRepairReport(report store.RepairReport) {
+	if report.Empty() {
+		fmt.Println("Nothing to repair.")
+		return
+	}
+
+	fmt.Println("Repairs:")
+	for _, result := range report.Results {
+		switch {
+		case result.Err != nil:
+			fmt.Printf("  %s: failed: %v\n", result.Code, result.Err)
+		case result.Skipped:
+			fmt.Printf("  %s: skipped: %s\n", result.Code, result.Action)
+		default:
+			fmt.Printf("  %s: %s\n", result.Code, result.Action)
+		}
+	}
+}
+
+// printRepairLeftovers renders the findings that survive a repair pass, so the
+// operator can tell "fixed" from "partly fixed".
+func printRepairLeftovers(report store.HealthReport) {
+	if report.Healthy() {
+		fmt.Println("\nNothing left to repair.")
+		return
+	}
+	fmt.Println("\nRemaining:")
+	for _, finding := range report.Findings {
+		fmt.Printf("  %s: %s\n", finding.Severity, finding.Message)
+		if finding.Repair != "" {
+			fmt.Printf("    fix: %s\n", finding.Repair)
+		}
+	}
 }
 
 func (c *CLI) Stats() error {
