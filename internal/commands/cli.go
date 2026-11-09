@@ -29,6 +29,11 @@ func (c *CLI) GetIssue(id string) (*types.Issue, error) {
 	return c.store.GetIssue(id)
 }
 
+// Health reports the storage-health findings of the backing store.
+func (c *CLI) Health() (store.HealthReport, error) {
+	return c.store.Health()
+}
+
 func (c *CLI) Create(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, autoCommit, force bool) (*types.Issue, error) {
 	if title == "" {
 		return nil, fmt.Errorf("title is required")

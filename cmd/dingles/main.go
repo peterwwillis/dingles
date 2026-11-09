@@ -352,6 +352,9 @@ func parseGlobalFlagsAndFilter() (showHelp bool, helpCmd string) {
 			case "--no-git":
 				flagNoGit = true
 				continue
+			case "-q", "--quiet":
+				flagQuiet = true
+				continue
 			case "--mode":
 				if i+1 < len(os.Args) {
 					flagMode = os.Args[i+1]
@@ -789,7 +792,39 @@ func getCLI() (*commands.CLI, error) {
 	cli := commands.New(s)
 	cli.SetQuiet(flagQuiet)
 	debug("CLI initialized with mode=%s, quiet=%v, verbose=%v, debug=%v", mode, flagQuiet, flagVerbose, flagDebug)
+	warnStorageDrift(cli)
 	return cli, nil
+}
+
+// storageDriftWarned keeps the storage-health warning to once per process, so a
+// command that builds a CLI more than once does not repeat itself.
+var storageDriftWarned bool
+
+// warnStorageDrift prints the storage findings that can pollute the repository.
+//
+// It runs on every ordinary command (getCLI is what they all build), which is
+// the point: silent drift is what lets a repository commit its issue cache to a
+// code branch for months. Two rules keep it safe — it goes to stderr so stdout
+// stays machine-readable, and it never changes the exit code, because findings
+// are not command failures.
+func warnStorageDrift(cli *commands.CLI) {
+	if storageDriftWarned || flagQuiet {
+		return
+	}
+	storageDriftWarned = true
+
+	report, err := cli.Health()
+	if err != nil {
+		// A health check must never break a command that would otherwise work.
+		debug("storage health check failed: %v", err)
+		return
+	}
+	for _, finding := range report.Warnings() {
+		warn("%s", finding.Message)
+		if finding.Repair != "" {
+			warn("  fix: %s", finding.Repair)
+		}
+	}
 }
 
 // loadConfigFile reads .dingles/config.json, accepting the pre-2.1 schema.
@@ -2132,6 +2167,7 @@ Global Options:
   --verbose     Show verbose/informational messages
   --debug       Show debug messages (most verbose)
   --no-git      Disable git integration
+  --quiet       Suppress storage warnings and non-essential messages
   --mode        Override the configured storage mode (current or branch)
 
 Commands:

@@ -1,0 +1,331 @@
+package store
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"peterw.io/dingles/internal/types"
+)
+
+// Severity says how much a finding matters.
+type Severity string
+
+const (
+	// SeverityWarning marks drift that can pollute the repository: the working
+	// copy of the issues is being committed to the branch the user works on.
+	// The per-command warning prints these.
+	SeverityWarning Severity = "warning"
+
+	// SeverityInfo marks a condition worth reporting that damages nothing on
+	// its own (an uncommitted change, a remote that is behind, a storage
+	// branch an older version created). status and doctor show these; the
+	// per-command warning stays quiet about them.
+	SeverityInfo Severity = "info"
+)
+
+// FindingCode names one storage-health condition. Codes are stable so the
+// renderers and the repairs can key on them.
+type FindingCode string
+
+const (
+	// FindingTrackedIssueCache: the issue working copy is tracked on the
+	// branch the user works on, so a commit can store issue JSON in code
+	// history.
+	FindingTrackedIssueCache FindingCode = "tracked-issue-cache"
+	// FindingMissingIgnoreEntries: no ignore rule covers the issue working
+	// copy or the sync state, so `git add -A` stages them.
+	FindingMissingIgnoreEntries FindingCode = "missing-ignore-entries"
+	// FindingLegacyConfig: config.json predates the current schema.
+	FindingLegacyConfig FindingCode = "legacy-config"
+	// FindingMissingStorageBranch: branch mode is configured but the storage
+	// branch does not exist, so issues are only in the working copy.
+	FindingMissingStorageBranch FindingCode = "missing-storage-branch"
+	// FindingStorageBranchHasCode: the storage branch tip carries files that
+	// are not issue files, which only a pre-2.1 version produced.
+	FindingStorageBranchHasCode FindingCode = "storage-branch-has-code"
+	// FindingStrayEventLog: branch mode does not use the issue event log, but
+	// one is present (left over from current mode).
+	FindingStrayEventLog FindingCode = "stray-event-log"
+	// FindingPendingChanges: the working copy differs from the storage branch.
+	FindingPendingChanges FindingCode = "pending-issue-changes"
+	// FindingRemoteDivergence: the storage branch and its remote disagree.
+	FindingRemoteDivergence FindingCode = "remote-divergence"
+)
+
+// Finding is one storage-health problem, with what it means and how to repair
+// it. Every renderer (the per-command warning, status, doctor) shows these, so
+// they cannot disagree about what is wrong.
+type Finding struct {
+	Code     FindingCode
+	Severity Severity
+	Message  string
+	Repair   string
+}
+
+// HealthReport is the result of checking a store's invariants.
+type HealthReport struct {
+	Mode          types.Mode
+	StorageBranch string
+	Findings      []Finding
+}
+
+// Warnings returns the findings that can damage the repository, which is what
+// the per-command warning prints.
+func (r HealthReport) Warnings() []Finding {
+	var warnings []Finding
+	for _, f := range r.Findings {
+		if f.Severity == SeverityWarning {
+			warnings = append(warnings, f)
+		}
+	}
+	return warnings
+}
+
+// Healthy reports whether the check found nothing at all.
+func (r HealthReport) Healthy() bool {
+	return len(r.Findings) == 0
+}
+
+// Health checks the store's invariants and reports every problem it finds.
+//
+// It is read-only: it never refreshes, commits or rewrites anything, so it is
+// safe to run before a mutating command. A caller must treat an error as "the
+// check could not run", never as "the store is unhealthy".
+func (s *BranchStore) Health() (HealthReport, error) {
+	cfg, err := s.Config()
+	if err != nil {
+		return HealthReport{}, err
+	}
+
+	report := HealthReport{Mode: types.ModeBranch, StorageBranch: cfg.IssuesBranch}
+	if finding, ok := configFinding(cfg, s.configPath); ok {
+		report.Findings = append(report.Findings, finding)
+	}
+	if s.git == nil || !s.git.IsRepo() {
+		return report, nil
+	}
+
+	if err := s.appendWorkingCopyFindings(&report, cfg); err != nil {
+		return report, err
+	}
+	if err := s.appendStorageBranchFindings(&report, cfg); err != nil {
+		return report, err
+	}
+	report.Findings = append(report.Findings, s.remoteFindings(cfg)...)
+	return report, nil
+}
+
+// appendWorkingCopyFindings reports problems with the local working copy of the
+// issues: it is a cache, but nothing stops git from committing it.
+func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types.Config) error {
+	issuesDir := s.storageDir()
+	if issuesDir == "" {
+		return nil
+	}
+	cachePaths := []string{issuesDir, s.relToRepo(s.statePath)}
+	cachePaths = compactPaths(cachePaths)
+
+	tracked, err := s.git.TrackedPaths(cachePaths...)
+	if err != nil {
+		return err
+	}
+	if len(tracked) > 0 {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingTrackedIssueCache,
+			Severity: SeverityWarning,
+			Message: fmt.Sprintf(
+				"the issue working copy is tracked on this branch (%s); it is a cache of the %q branch and belongs there, not in code history",
+				pluralCount(len(tracked), "file"), cfg.IssuesBranch),
+			// Name the tracked roots rather than every file: the repair is
+			// one command, and git rm fails on paths that are not tracked.
+			Repair: fmt.Sprintf("git rm -r --cached -- %s", strings.Join(trackedRoots(cachePaths, tracked), " ")),
+		})
+	}
+
+	missing, err := s.git.NotIgnoredPaths(cachePaths...)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingMissingIgnoreEntries,
+			Severity: SeverityWarning,
+			Message: fmt.Sprintf(
+				"nothing in .gitignore covers %s, so `git add -A` will stage the issue working copy",
+				strings.Join(missing, " and ")),
+			Repair: fmt.Sprintf("run \"dingles init --mode branch\" (it appends %s to .gitignore)",
+				strings.Join(missing, " and ")),
+		})
+	}
+
+	if _, err := os.Stat(s.eventsPath()); err == nil {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingStrayEventLog,
+			Severity: SeverityWarning,
+			Message:  "branch storage does not use .dingles/events.jsonl, but one exists here (left over from current mode)",
+			Repair:   "rm .dingles/events.jsonl, and untrack it with git rm --cached if git tracks it",
+		})
+	}
+
+	pending, err := s.HasPendingChanges()
+	if err != nil {
+		return err
+	}
+	if pending {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingPendingChanges,
+			Severity: SeverityInfo,
+			Message:  fmt.Sprintf("issue changes are not on the %q branch yet", cfg.IssuesBranch),
+			Repair:   "commit them with --commit or --sync (or set auto_commit)",
+		})
+	}
+	return nil
+}
+
+// appendStorageBranchFindings reports problems with the storage branch itself.
+func (s *BranchStore) appendStorageBranchFindings(report *HealthReport, cfg *types.Config) error {
+	ref := "refs/heads/" + cfg.IssuesBranch
+	if _, err := s.git.ResolveCommit(ref); err != nil {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingMissingStorageBranch,
+			Severity: SeverityWarning,
+			Message: fmt.Sprintf(
+				"storage branch %q does not exist, so issues live only in the working copy",
+				cfg.IssuesBranch),
+			Repair: "run \"dingles init --mode branch\" to create it",
+		})
+		return nil
+	}
+
+	paths, err := s.git.TreePaths(ref)
+	if err != nil {
+		return err
+	}
+	issuesDir := s.storageDir()
+	var foreign []string
+	for _, path := range paths {
+		if issuesDir != "" && (path == issuesDir || strings.HasPrefix(path, issuesDir+"/")) {
+			continue
+		}
+		foreign = append(foreign, path)
+	}
+	if len(foreign) > 0 {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingStorageBranchHasCode,
+			Severity: SeverityInfo,
+			Message: fmt.Sprintf(
+				"storage branch %q still carries %s that are not issue files; the next commit to it keeps only the issue files",
+				cfg.IssuesBranch, pluralCount(len(foreign), "file")),
+			Repair: "nothing to do: dingles writes the branch issues-only from now on",
+		})
+	}
+	return nil
+}
+
+// remoteFindings reports storage-branch divergence from its remote. A remote
+// that was never configured or fetched is not a finding.
+func (s *BranchStore) remoteFindings(cfg *types.Config) []Finding {
+	ahead, behind, err := s.git.RemoteDivergence(cfg.IssuesBranch)
+	if err != nil || (ahead == 0 && behind == 0) {
+		return nil
+	}
+	return []Finding{{
+		Code:     FindingRemoteDivergence,
+		Severity: SeverityInfo,
+		Message: fmt.Sprintf("storage branch %q is %d ahead and %d behind origin/%s",
+			cfg.IssuesBranch, ahead, behind, cfg.IssuesBranch),
+		Repair: "push or fetch the storage branch to share issue changes",
+	}}
+}
+
+// Health reports the invariants that apply to current storage mode. Issues live
+// on the working branch by design there, so only the config schema is checked.
+func (s *JSONLStore) Health() (HealthReport, error) {
+	cfg, err := s.Config()
+	if err != nil {
+		return HealthReport{}, err
+	}
+
+	report := HealthReport{Mode: types.ModeCurrent}
+	if finding, ok := configFinding(cfg, s.configPath); ok {
+		report.Findings = append(report.Findings, finding)
+	}
+	return report, nil
+}
+
+// configFinding reports a config file written by an older version of dingles.
+func configFinding(cfg *types.Config, configPath string) (Finding, bool) {
+	if !cfg.NeedsRewrite() {
+		return Finding{}, false
+	}
+	version := "an older format"
+	if cfg.SchemaVersion > 0 {
+		version = fmt.Sprintf("schema version %d", cfg.SchemaVersion)
+	}
+	name := "config.json"
+	if rel, err := filepath.Rel(filepath.Dir(filepath.Dir(configPath)), configPath); err == nil {
+		name = filepath.ToSlash(rel)
+	}
+	return Finding{
+		Code:     FindingLegacyConfig,
+		Severity: SeverityWarning,
+		Message: fmt.Sprintf("%s is on %s; dingles now writes schema version %d",
+			name, version, types.CurrentSchemaVersion),
+		Repair: "run \"dingles init\" to rewrite it in the documented format",
+	}, true
+}
+
+// relToRepo turns an absolute path inside the repository into the
+// repo-relative, slash-separated path git expects.
+func (s *BranchStore) relToRepo(abs string) string {
+	if s.git == nil {
+		return ""
+	}
+	rel, err := filepath.Rel(s.git.RepoPath(), abs)
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// eventsPath is where current storage mode keeps its event log.
+func (s *BranchStore) eventsPath() string {
+	return filepath.Join(s.basePath, "events.jsonl")
+}
+
+// trackedRoots returns the candidates that hold something tracked, so a repair
+// command names the directory ("git rm -r --cached -- .dingles/issues") instead
+// of every file inside it.
+func trackedRoots(candidates, tracked []string) []string {
+	var roots []string
+	for _, candidate := range candidates {
+		for _, path := range tracked {
+			if path == candidate || strings.HasPrefix(path, candidate+"/") {
+				roots = append(roots, candidate)
+				break
+			}
+		}
+	}
+	return roots
+}
+
+// compactPaths drops empty entries, keeping the order.
+func compactPaths(paths []string) []string {
+	var kept []string
+	for _, path := range paths {
+		if strings.TrimSpace(path) != "" {
+			kept = append(kept, path)
+		}
+	}
+	return kept
+}
+
+// pluralCount renders "1 file" / "3 files".
+func pluralCount(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}

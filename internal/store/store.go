@@ -50,6 +50,12 @@ type Store interface {
 
 	Config() (*types.Config, error)
 	SetConfig(*types.Config) error
+
+	// Health checks the store's invariants and reports every problem it
+	// finds. It is read-only: it never refreshes, commits or rewrites
+	// anything, so it is safe to run before a mutating command. An error
+	// means the check could not run, not that the store is unhealthy.
+	Health() (HealthReport, error)
 }
 
 // New opens the store for a repository's .dingles directory.
