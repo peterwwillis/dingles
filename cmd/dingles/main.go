@@ -564,6 +564,23 @@ Example:
   dingles ready
   dingles ready --format json
 `)
+	case "status":
+		fmt.Print(`Usage: dingles status [options]
+
+Report the health of the issue storage: the storage mode and branch, and every
+problem found with the repair for it. Read-only: issues, refs and the working
+tree are never touched. For the repairs themselves, use 'dingles doctor'.
+
+Finding a problem is not a failure: status exits 0 whenever it produced the
+report, and 1 only when it could not.
+
+Options:
+  --format string   Output format (table, json) (default "table")
+
+Example:
+  dingles status
+  dingles status --format json
+`)
 	case "stats":
 		fmt.Print(`Usage: dingles stats
 
@@ -724,6 +741,8 @@ func run() error {
 		return cmdClaim()
 	case "ready":
 		return cmdReady()
+	case "status":
+		return cmdStatus()
 	case "stats":
 		return cmdStats()
 	case "dep":
@@ -800,6 +819,20 @@ func getCLI() (*commands.CLI, error) {
 // command that builds a CLI more than once does not repeat itself.
 var storageDriftWarned bool
 
+// commandReportsStorageHealth reports whether the command being run renders the
+// storage findings itself, in which case the generic warning would only repeat
+// them.
+func commandReportsStorageHealth() bool {
+	if len(os.Args) < 2 {
+		return false
+	}
+	switch os.Args[1] {
+	case "status", "doctor":
+		return true
+	}
+	return false
+}
+
 // warnStorageDrift prints the storage findings that can pollute the repository.
 //
 // It runs on every ordinary command (getCLI is what they all build), which is
@@ -808,7 +841,7 @@ var storageDriftWarned bool
 // stays machine-readable, and it never changes the exit code, because findings
 // are not command failures.
 func warnStorageDrift(cli *commands.CLI) {
-	if storageDriftWarned || flagQuiet {
+	if storageDriftWarned || flagQuiet || commandReportsStorageHealth() {
 		return
 	}
 	storageDriftWarned = true
@@ -1808,6 +1841,26 @@ func cmdReady() error {
 	return cli.Ready(flagFormat)
 }
 
+func cmdStatus() error {
+	flagStatus := flag.NewFlagSet("status", flag.ExitOnError)
+	format := flagStatus.String("format", "table", "Output format: table or json")
+	flagStatus.Usage = func() {
+		fmt.Println("Usage: dingles status [--format table|json]")
+	}
+	parseCommandArgs(flagStatus, os.Args[2:])
+
+	if err := requirePositionals(flagStatus, 0, "no arguments"); err != nil {
+		return err
+	}
+
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	return cli.Status(*format)
+}
+
 func cmdStats() error {
 	flagStats := flag.NewFlagSet("stats", flag.ExitOnError)
 	flagStats.Usage = func() {
@@ -2180,6 +2233,7 @@ Commands:
   close             Close an issue
   claim             Claim an issue (mark as in_progress)
   ready             List issues with no open dependencies
+  status            Report issue-storage health (read-only)
   stats             Show issue statistics
   dep               Add or remove dependencies
   tree              Show dependency tree

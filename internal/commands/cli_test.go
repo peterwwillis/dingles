@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -566,3 +567,95 @@ func TestCLI_Update_AllOrNothing(t *testing.T) {
 }
 
 func ptrInt(i int) *int { return &i }
+
+// TestCLI_StatusHealthy verifies a clean store reports so, without inventing
+// problems (ding-ab9ffdb9).
+func TestCLI_StatusHealthy(t *testing.T) {
+	cli := newTestCLI(t)
+
+	var err error
+	out := captureStdout(func() { err = cli.Status("table") })
+	if err != nil {
+		t.Fatalf("Status failed: %v", err)
+	}
+	if !strings.Contains(out, "Storage mode:") || !strings.Contains(out, string(types.ModeBranch)) {
+		t.Errorf("status should report the storage mode: %s", out)
+	}
+	if !strings.Contains(out, "No problems found.") {
+		t.Errorf("status should say the store is clean: %s", out)
+	}
+}
+
+// TestCLI_StatusJSON verifies the published JSON shape: stable keys, an array
+// of findings (never null) and a healthy flag.
+func TestCLI_StatusJSON(t *testing.T) {
+	cli := newTestCLI(t)
+
+	var err error
+	out := captureStdout(func() { err = cli.Status("json") })
+	if err != nil {
+		t.Fatalf("Status failed: %v", err)
+	}
+
+	var doc statusDocument
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("status --format json is not valid JSON: %v\n%s", err, out)
+	}
+	if !doc.Healthy {
+		t.Errorf("clean store reported unhealthy: %+v", doc)
+	}
+	if doc.Mode != string(types.ModeBranch) {
+		t.Errorf("mode = %q, want branch", doc.Mode)
+	}
+	if doc.Findings == nil {
+		t.Error("findings must be an empty array, not null")
+	}
+	if !strings.Contains(out, `"findings": []`) {
+		t.Errorf("findings should serialise as an empty array: %s", out)
+	}
+}
+
+// TestNewStatusDocument verifies findings survive the trip to the JSON shape
+// with their code, severity, message and repair.
+func TestNewStatusDocument(t *testing.T) {
+	report := store.HealthReport{
+		Mode:          types.ModeBranch,
+		StorageBranch: "issues",
+		Findings: []store.Finding{{
+			Code:     store.FindingTrackedIssueCache,
+			Severity: store.SeverityWarning,
+			Message:  "the issue working copy is tracked on this branch",
+			Repair:   "git rm -r --cached -- .dingles/issues",
+		}},
+	}
+
+	doc := newStatusDocument(report)
+	if doc.Healthy {
+		t.Error("a report with findings is not healthy")
+	}
+	if doc.StorageBranch != "issues" {
+		t.Errorf("storage branch = %q, want issues", doc.StorageBranch)
+	}
+	if len(doc.Findings) != 1 {
+		t.Fatalf("findings = %d, want 1", len(doc.Findings))
+	}
+	got := doc.Findings[0]
+	if got.Code != string(store.FindingTrackedIssueCache) ||
+		got.Severity != string(store.SeverityWarning) ||
+		got.Message != report.Findings[0].Message ||
+		got.Repair != report.Findings[0].Repair {
+		t.Errorf("finding did not survive the conversion: %+v", got)
+	}
+}
+
+// TestCLI_StatusRejectsUnknownFormat verifies a bad --format is an error, not a
+// silent table.
+func TestCLI_StatusRejectsUnknownFormat(t *testing.T) {
+	cli := newTestCLI(t)
+
+	var err error
+	captureStdout(func() { err = cli.Status("yaml") })
+	if err == nil || !strings.Contains(err.Error(), "unknown format") {
+		t.Errorf("expected an unknown-format error, got %v", err)
+	}
+}

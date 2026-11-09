@@ -153,3 +153,118 @@ func TestDinglesE2E_LegacyConfigWarning(t *testing.T) {
 		t.Errorf("legacy config warning should name the repair: %s", stderr)
 	}
 }
+
+// TestDinglesE2E_StatusHealthy verifies status on a clean branch-mode repo
+// reports no problems and does not repeat the per-command warning
+// (ding-ab9ffdb9).
+func TestDinglesE2E_StatusHealthy(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+	r.mustRun("create", "--commit", "Stored issue")
+
+	stdout, stderr, code := r.runSplit("status")
+	if code != 0 {
+		t.Fatalf("status failed: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "No problems found.") {
+		t.Errorf("clean repository should report no problems: %s", stdout)
+	}
+	if !strings.Contains(stdout, "branch") {
+		t.Errorf("status should name the storage mode: %s", stdout)
+	}
+	if strings.Contains(stderr, "tracked on this branch") {
+		t.Errorf("status rendered the findings, so the warning must not repeat them: %s", stderr)
+	}
+}
+
+// TestDinglesE2E_StatusReportsDrift verifies findings are listed with their
+// code and repair, and that finding them is still a successful command.
+func TestDinglesE2E_StatusReportsDrift(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	stdout, stderr, code := r.runSplit("status")
+	if code != 0 {
+		t.Fatalf("findings must not fail status: code=%d stderr=%s", code, stderr)
+	}
+	for _, want := range []string{
+		"tracked-issue-cache",
+		"missing-ignore-entries",
+		"warning:",
+		"fix:",
+		"git rm -r --cached -- .dingles/issues",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("status output missing %q:\n%s", want, stdout)
+		}
+	}
+}
+
+// TestDinglesE2E_StatusJSON verifies the machine-readable report agents use.
+func TestDinglesE2E_StatusJSON(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	stdout, stderr, code := r.runSplit("status", "--format", "json")
+	if code != 0 {
+		t.Fatalf("status --format json failed: code=%d stderr=%s", code, stderr)
+	}
+
+	var doc struct {
+		Healthy       bool   `json:"healthy"`
+		Mode          string `json:"mode"`
+		StorageBranch string `json:"storage_branch"`
+		Findings      []struct {
+			Code     string `json:"code"`
+			Severity string `json:"severity"`
+			Message  string `json:"message"`
+			Repair   string `json:"repair"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("status --format json is not valid JSON: %v\n%s", err, stdout)
+	}
+	if doc.Healthy {
+		t.Error("a drifted repository should not report healthy")
+	}
+	if doc.Mode != "branch" || doc.StorageBranch != "issues" {
+		t.Errorf("mode/branch = %q/%q, want branch/issues", doc.Mode, doc.StorageBranch)
+	}
+
+	byCode := make(map[string]bool, len(doc.Findings))
+	for _, finding := range doc.Findings {
+		byCode[finding.Code] = true
+		if finding.Severity == "" || finding.Message == "" {
+			t.Errorf("finding is missing its severity or message: %+v", finding)
+		}
+	}
+	for _, want := range []string{"tracked-issue-cache", "missing-ignore-entries"} {
+		if !byCode[want] {
+			t.Errorf("finding %q missing from the report: %+v", want, doc.Findings)
+		}
+	}
+}
+
+// TestDinglesE2E_StatusWritesNothing verifies the read-only promise with the
+// strongest evidence available: every ref and the working tree are identical
+// before and after (ding-ab9ffdb9).
+func TestDinglesE2E_StatusWritesNothing(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	snapshot := func() string {
+		return r.git("status", "--porcelain") + r.git("for-each-ref", "--format=%(refname) %(objectname)")
+	}
+	before := snapshot()
+
+	if _, stderr, code := r.runSplit("status"); code != 0 {
+		t.Fatalf("status failed: code=%d stderr=%s", code, stderr)
+	}
+	if _, stderr, code := r.runSplit("status", "--format", "json"); code != 0 {
+		t.Fatalf("status --format json failed: code=%d stderr=%s", code, stderr)
+	}
+
+	if after := snapshot(); after != before {
+		t.Errorf("status changed the repository:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}

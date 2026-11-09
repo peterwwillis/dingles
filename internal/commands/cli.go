@@ -247,6 +247,96 @@ func (c *CLI) Ready(format string) error {
 	}
 }
 
+// statusFinding is the machine-readable form of one storage-health finding.
+// The field names are the contract `dingles status --format json` promises.
+type statusFinding struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Message  string `json:"message"`
+	Repair   string `json:"repair,omitempty"`
+}
+
+// statusDocument is the machine-readable shape of `dingles status`.
+type statusDocument struct {
+	Healthy       bool            `json:"healthy"`
+	Mode          string          `json:"mode"`
+	StorageBranch string          `json:"storage_branch,omitempty"`
+	Findings      []statusFinding `json:"findings"`
+}
+
+// newStatusDocument converts a health report into its published shape.
+func newStatusDocument(report store.HealthReport) statusDocument {
+	doc := statusDocument{
+		Healthy:       report.Healthy(),
+		Mode:          string(report.Mode),
+		StorageBranch: report.StorageBranch,
+		Findings:      make([]statusFinding, 0, len(report.Findings)),
+	}
+	for _, finding := range report.Findings {
+		doc.Findings = append(doc.Findings, statusFinding{
+			Code:     string(finding.Code),
+			Severity: string(finding.Severity),
+			Message:  finding.Message,
+			Repair:   finding.Repair,
+		})
+	}
+	return doc
+}
+
+// Status reports the storage health of the repository: the storage mode and
+// branch, and every problem found with its repair.
+//
+// It is read-only, and it reports rather than judges: a repository with
+// findings still exits successfully, because the command did its job. Only a
+// failure to produce the report is an error. Repairs are `dingles doctor`'s job.
+func (c *CLI) Status(format string) error {
+	report, err := c.store.Health()
+	if err != nil {
+		return err
+	}
+
+	switch format {
+	case "", "table":
+		return c.printStatus(report)
+	case "json":
+		data, err := json.MarshalIndent(newStatusDocument(report), "", "  ")
+		if err != nil {
+			return fmt.Errorf("failed to marshal JSON: %w", err)
+		}
+		fmt.Println(string(data))
+		return nil
+	default:
+		return fmt.Errorf("unknown format %q (use table or json)", format)
+	}
+}
+
+// printStatus renders the human-readable report.
+func (c *CLI) printStatus(report store.HealthReport) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "Storage mode:\t%s\n", report.Mode)
+	if report.StorageBranch != "" {
+		fmt.Fprintf(w, "Storage branch:\t%s\n", report.StorageBranch)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+
+	if report.Healthy() {
+		fmt.Println("\nNo problems found.")
+		return nil
+	}
+
+	fmt.Println()
+	for _, finding := range report.Findings {
+		fmt.Printf("%s: %s\n", finding.Severity, finding.Message)
+		fmt.Printf("  code: %s\n", finding.Code)
+		if finding.Repair != "" {
+			fmt.Printf("  fix:  %s\n", finding.Repair)
+		}
+	}
+	return nil
+}
+
 func (c *CLI) Stats() error {
 	total, open, closed, err := c.store.GetStats()
 	if err != nil {
