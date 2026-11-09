@@ -1,0 +1,16 @@
+{
+  "id": "ding-e4835b62",
+  "title": "tests: doctor failure and boundary paths, plus git ignore/backup units",
+  "description": "## Problem\n\n`doctor` is the mutating half of the storage story, and its boundary paths are\nunproven:\n\n- **A repair that fails.** The documented contract is \"exit 1 when a repair\n  errored, 0 when every requested repair succeeded\". No test makes a repair fail,\n  so the exit-code split and the per-result error rendering (`failed: …`) are\n  unverified.\n- **Partial ignore coverage.** The e2e cases add *both* ignore entries or none. A\n  repository that ignores `.dingles/issues` but not `.dingles/state.json` should\n  get exactly one appended entry, with no duplicate and no rewrite of the file.\n- **Warning duplication.** `status` is tested for not repeating the per-command\n  warning; `doctor` is not, though the same suppression branch covers it.\n- **Backup ref naming.** `git.BackupRef` sanitises the branch name into one ref\n  component. A configured `issues_branch` containing a slash (e.g. `tickets/x`)\n  is untested, as is the guarantee that two backups in the same second cannot\n  overwrite each other (the timestamp carries nanoseconds).\n- **`git.EnsureIgnoreEntries`** has no direct test at all: file creation when\n  `.gitignore` is absent, the `# dingles issue storage cache` header on append,\n  idempotency, and preservation of existing content.\n\n## Scope\n\n- Unit (`internal/git`): `EnsureIgnoreEntries` — create-from-nothing, append with\n  header, no-op on second call, existing content preserved, entry already present\n  with a trailing slash; `BackupRef` — creates\n  `refs/dingles/backup/\u003cname\u003e-\u003ctimestamp\u003e`, sanitises `/` and other ref-illegal\n  characters, two calls produce two refs pointing at the given commits.\n- E2E (`doctor`):\n  - repair failure: make `.gitignore` unwritable (or replace it with a\n    directory) → `doctor --fix` exits 1, names the failing finding, and still\n    reports the repairs that did succeed;\n  - partial ignore coverage: only the missing entry is appended, and the file's\n    earlier content is untouched;\n  - `doctor` (plan mode) prints the findings but no `[WARN]` drift warning on\n    stderr;\n  - `issues_branch: \"tickets/x\"` with a code-carrying branch → `--fix-branches`\n    trims it and leaves a backup ref whose name is a single valid component.\n\n## Notes\n\nKeep the failure-injection cases inside `t.TempDir()` repositories and restore\nfile modes before cleanup so a failed assertion cannot leave an undeletable\ndirectory behind.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "tests",
+    "repair"
+  ],
+  "created_at": "2026-11-09T02:56:21.249085708Z",
+  "updated_at": "2026-11-09T02:56:21.249085708Z",
+  "version": 1,
+  "hash": "039e03f9ebdf4f8f7fc90f6dcd845fb0d01dd41f5ceeb98eb96ce3ea5617b550"
+}
