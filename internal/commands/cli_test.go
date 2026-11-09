@@ -659,3 +659,112 @@ func TestCLI_StatusRejectsUnknownFormat(t *testing.T) {
 		t.Errorf("expected an unknown-format error, got %v", err)
 	}
 }
+
+// TestCLI_ClaimRefusesForeignHolder verifies the command default: a ticket held
+// by another assignee cannot be claimed without --force (ding-ede2988b).
+func TestCLI_ClaimRefusesForeignHolder(t *testing.T) {
+	cli := newTestCLI(t)
+	created, err := cli.Create("Guarded", "", string(types.TypeTask), "alice", "", 1, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	cli.SetOwnershipGuard(store.OwnershipGuard{Assignee: "bob"})
+	_, err = cli.Claim(created.ID, "bob", "", "", false, false)
+	if err == nil {
+		t.Fatal("bob must not be able to claim alice's ticket")
+	}
+	for _, want := range []string{"held by alice", "--force"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal should mention %q: %v", want, err)
+		}
+	}
+
+	claimed, err := cli.Claim(created.ID, "bob", "", "", false, true)
+	if err != nil {
+		t.Fatalf("--force should take the ticket over: %v", err)
+	}
+	if claimed.Assignee != "bob" {
+		t.Errorf("assignee = %q, want bob", claimed.Assignee)
+	}
+}
+
+// TestCLI_ClaimGuardCoversUpdateAndClose verifies starting a ticket and closing
+// it are guarded the same way as claim, while an ordinary field edit is not.
+func TestCLI_ClaimGuardCoversUpdateAndClose(t *testing.T) {
+	newClaimed := func(t *testing.T) (*CLI, string) {
+		t.Helper()
+		cli := newTestCLI(t)
+		created, err := cli.Create("Guarded", "", string(types.TypeTask), "alice", "", 1, nil, nil, false, false)
+		if err != nil {
+			t.Fatalf("create failed: %v", err)
+		}
+		cli.SetOwnershipGuard(store.OwnershipGuard{Assignee: "alice"})
+		if _, err := cli.Claim(created.ID, "alice", "", "", false, false); err != nil {
+			t.Fatalf("the holder must be able to claim: %v", err)
+		}
+		cli.SetOwnershipGuard(store.OwnershipGuard{Assignee: "bob"})
+		return cli, created.ID
+	}
+
+	t.Run("StartingIsGuarded", func(t *testing.T) {
+		cli, id := newClaimed(t)
+		if _, err := cli.Update(id, "", "", "", "", "", nil, nil, string(types.StatusInProgress), "", "", false, false); err == nil {
+			t.Fatal("bob must not be able to start alice's ticket")
+		}
+		// An ordinary field edit is not taking the ticket over.
+		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, "", "", "", false, false); err != nil {
+			t.Fatalf("a field edit should not need ownership: %v", err)
+		}
+	})
+
+	t.Run("ClosingIsGuarded", func(t *testing.T) {
+		cli, id := newClaimed(t)
+		if _, err := cli.Close(id, "done", false, false); err == nil {
+			t.Fatal("bob must not be able to close alice's ticket")
+		}
+		if _, err := cli.Close(id, "done", false, true); err != nil {
+			t.Fatalf("--force should close it: %v", err)
+		}
+	})
+}
+
+// TestCLI_IfUnassigned verifies the flag refuses an already-assigned ticket even
+// for its holder, which is what a "only grab free work" loop needs.
+func TestCLI_IfUnassigned(t *testing.T) {
+	cli := newTestCLI(t)
+	created, err := cli.Create("Assigned", "", string(types.TypeTask), "alice", "", 1, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	cli.SetOwnershipGuard(store.OwnershipGuard{Assignee: "alice", IfUnassigned: true})
+	_, err = cli.Claim(created.ID, "alice", "", "", false, false)
+	if err == nil || !strings.Contains(err.Error(), "--if-unassigned") {
+		t.Fatalf("expected an --if-unassigned refusal: %v", err)
+	}
+
+	if _, err := cli.Claim(created.ID, "alice", "", "", false, true); err != nil {
+		t.Fatalf("--force should override --if-unassigned: %v", err)
+	}
+}
+
+// TestCLI_ExpectVersion verifies the strict compare-and-swap on an update.
+func TestCLI_ExpectVersion(t *testing.T) {
+	cli := newTestCLI(t)
+	created, err := cli.Create("Versioned", "", string(types.TypeTask), "", "", 2, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+
+	cli.SetOwnershipGuard(store.OwnershipGuard{ExpectVersion: created.Version + 1})
+	_, err = cli.Update(created.ID, "New title", "", "", "", "", nil, nil, "", "", "", false, false)
+	if err == nil || !strings.Contains(err.Error(), "version mismatch") {
+		t.Fatalf("expected a version mismatch: %v", err)
+	}
+
+	cli.SetOwnershipGuard(store.OwnershipGuard{ExpectVersion: created.Version})
+	if _, err := cli.Update(created.ID, "New title", "", "", "", "", nil, nil, "", "", "", false, false); err != nil {
+		t.Fatalf("the matching version should be accepted: %v", err)
+	}
+}

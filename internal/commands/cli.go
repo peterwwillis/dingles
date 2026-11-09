@@ -15,6 +15,7 @@ import (
 type CLI struct {
 	store store.Store
 	quiet bool
+	guard store.OwnershipGuard
 }
 
 func New(s store.Store) *CLI {
@@ -23,6 +24,35 @@ func New(s store.Store) *CLI {
 
 func (c *CLI) SetQuiet(q bool) {
 	c.quiet = q
+}
+
+// SetOwnershipGuard declares who is acting, and which ownership conditions the
+// command asked for. Commands set it from their flags; leaving it at the zero
+// value keeps the store permissive for library callers.
+func (c *CLI) SetOwnershipGuard(guard store.OwnershipGuard) {
+	c.guard = guard
+}
+
+// checkGuard applies the ownership and version conditions before a mutation
+// writes anything, so a refusal can never leave a half-applied change behind.
+// ownership is false when the mutation changes fields but does not take the
+// ticket over (an ordinary update). The version check, when requested, applies
+// to every mutation.
+//
+// force comes from the command's own --force flag, which is the single source
+// of truth for taking a ticket over: the guard only carries who is acting and
+// which conditions were asked for.
+func (c *CLI) checkGuard(id string, ownership, force bool) error {
+	if !ownership && c.guard.ExpectVersion == 0 {
+		return nil
+	}
+	guard := c.guard
+	guard.Force = force
+	issue, err := c.store.GetIssue(id)
+	if err != nil {
+		return err
+	}
+	return store.CheckOwnership(issue, guard)
 }
 
 func (c *CLI) GetIssue(id string) (*types.Issue, error) {
@@ -178,6 +208,12 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 
 	it := types.IssueType(issueType)
 
+	// Starting a ticket is taking it over; an ordinary field edit is not.
+	takesOver := st != nil && *st == types.StatusInProgress
+	if err := c.checkGuard(id, takesOver, force); err != nil {
+		return nil, err
+	}
+
 	var issue *types.Issue
 	var err error
 
@@ -205,6 +241,10 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 }
 
 func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.checkGuard(id, true, force); err != nil {
+		return nil, err
+	}
+
 	issue, err := c.store.CloseIssue(id, reason, force)
 	if err != nil {
 		return nil, err
@@ -216,6 +256,10 @@ func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, er
 }
 
 func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.checkGuard(id, true, force); err != nil {
+		return nil, err
+	}
+
 	issue, err := c.store.ClaimIssueWithComment(id, assignee, comment, author, force)
 	if err != nil {
 		return nil, err

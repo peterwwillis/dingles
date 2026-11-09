@@ -51,6 +51,10 @@ var (
 	flagCommentFile string
 	flagFromFile    string
 	flagAuthor      string
+
+	// Ownership conditions shared by the mutating commands.
+	flagIfUnassigned  bool
+	flagExpectVersion int
 )
 
 var (
@@ -492,8 +496,10 @@ Options:
   --comment string        Add a comment
   --comment-file string   Read the comment from file ('-' for stdin)
   --author string         Comment author (defaults to $USER)
+  --if-unassigned         Refuse if the issue already has an assignee
+  --expect-version int    Refuse unless the issue is at this version
   --commit                Auto-commit changes
-  --force                 Force operation (override conflicts)
+  --force                 Take the issue over even if someone else holds it
   --edit                  Open editor to edit full issue
 
 Example:
@@ -511,10 +517,12 @@ Note: --from-file replaces the description; use --comment-file for comments.
 Close an issue.
 
 Options:
-  --reason string     Reason for closing
-  --from-file string  Read the close reason from file ('-' for stdin)
-  --commit            Auto-commit changes
-  --force             Force operation (override conflicts)
+  --reason string         Reason for closing
+  --from-file string      Read the close reason from file ('-' for stdin)
+  --if-unassigned         Refuse if the issue already has an assignee
+  --expect-version int    Refuse unless the issue is at this version
+  --commit                Auto-commit changes
+  --force                 Close it even if someone else holds it
 
 Example:
   dingles close --reason "Fixed" ding-abc123
@@ -541,9 +549,11 @@ Options:
   --comment-file string  Read comment from file ('-' for stdin)
   --from-file string     Read the claim comment from file ('-' for stdin)
   --author string        Comment author (defaults to $USER)
+  --if-unassigned        Refuse if the issue already has an assignee
+  --expect-version int   Refuse unless the issue is at this version
   --commit               Auto-commit changes
   --sync                 Commit and push changes
-  --force                Force operation (override conflicts)
+  --force                Take the issue over even if someone else holds it
 
 Example:
   dingles claim ding-abc123
@@ -837,6 +847,24 @@ func getCLI() (*commands.CLI, error) {
 	debug("CLI initialized with mode=%s, quiet=%v, verbose=%v, debug=%v", mode, flagQuiet, flagVerbose, flagDebug)
 	warnStorageDrift(cli)
 	return cli, nil
+}
+
+// applyOwnershipGuard declares who is acting, and which ownership conditions the
+// command asked for. Every command that takes a ticket over or closes it calls
+// this, which is what makes "refuse a ticket someone else holds" the default
+// rather than an opt-in flag.
+func applyOwnershipGuard(cli *commands.CLI, identity string) {
+	if identity == "" {
+		identity = os.Getenv("USER")
+		if identity == "" {
+			identity = "unknown"
+		}
+	}
+	cli.SetOwnershipGuard(store.OwnershipGuard{
+		Assignee:      identity,
+		IfUnassigned:  flagIfUnassigned,
+		ExpectVersion: flagExpectVersion,
+	})
 }
 
 // storageDriftWarned keeps the storage-health warning to once per process, so a
@@ -1192,7 +1220,9 @@ func getDingablesReadme() string {
 		"- `4` (P4) - Backlog\n\n" +
 		"## Workflow\n\n" +
 		"1. `dingles ready` - Find unblocked issues\n" +
-		"2. `dingles claim <id>` - Claim your task\n" +
+		"2. `dingles claim <id>` - Claim your task (a ticket another assignee holds is\n" +
+		"   refused; take it over deliberately with `--force`. Use `--if-unassigned` to\n" +
+		"   only ever grab free work, and `--expect-version N` to refuse a stale read)\n" +
 		"3. Work on it, adding progress comments: `dingles update --comment \"Found root cause\" <id>`\n" +
 		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n\n" +
 		"## Useful Commands\n\n" +
@@ -1538,8 +1568,10 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagUpdate.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagUpdate.BoolVar(&flagForce, "force", false, "Take the issue over even if someone else holds it")
 	flagUpdate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
+	flagUpdate.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
+	flagUpdate.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
 	flagUpdate.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	flagUpdate.Usage = func() {
@@ -1557,9 +1589,11 @@ func cmdUpdate() error {
 		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
 		fmt.Println("  --comment-file string   Read comment from file ('-' for stdin)")
 		fmt.Println("  --author string         Comment author (defaults to $USER)")
+		fmt.Println("  --if-unassigned         Refuse if the issue already has an assignee")
+		fmt.Println("  --expect-version int    Refuse unless the issue is at this version")
 		fmt.Println("  --commit                Auto-commit changes")
 		fmt.Println("  --sync                  Commit and push changes")
-		fmt.Println("  --force                 Force operation (override conflicts)")
+		fmt.Println("  --force                 Take the issue over even if someone else holds it")
 		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
 	// The globals start at zero values; the FlagSet registrations below seed
@@ -1623,6 +1657,10 @@ func cmdUpdate() error {
 		}
 	}
 
+	// --assignee is the identity when given (the caller is acting as them);
+	// otherwise the acting identity is $USER.
+	applyOwnershipGuard(cli, flagAssignee)
+
 	if flagEdit {
 		existing, err := cli.GetIssue(id)
 		if err != nil {
@@ -1678,17 +1716,21 @@ func cmdClose() error {
 	reason := flagClose.String("reason", "", "Reason for closing")
 	flagClose.StringVar(&flagFromFile, "from-file", "", "Read the close reason from file ('-' for stdin)")
 	flagClose.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagClose.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagClose.BoolVar(&flagForce, "force", false, "Close it even if someone else holds it")
 	flagClose.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagClose.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
+	flagClose.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
 
 	flagClose.Usage = func() {
 		fmt.Println("Usage: dingles close [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --reason string     Reason for closing")
-		fmt.Println("  --from-file string  Read the close reason from file ('-' for stdin)")
-		fmt.Println("  --commit            Auto-commit changes")
-		fmt.Println("  --sync              Commit and push changes")
-		fmt.Println("  --force             Force operation (override conflicts)")
+		fmt.Println("  --reason string         Reason for closing")
+		fmt.Println("  --from-file string      Read the close reason from file ('-' for stdin)")
+		fmt.Println("  --if-unassigned         Refuse if the issue already has an assignee")
+		fmt.Println("  --expect-version int    Refuse unless the issue is at this version")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --sync                  Commit and push changes")
+		fmt.Println("  --force                 Close it even if someone else holds it")
 	}
 	parseCommandArgs(flagClose, os.Args[2:])
 
@@ -1710,6 +1752,8 @@ func cmdClose() error {
 	debug("Closing issue: %s, reason: %q", issueID, closeReason)
 	verbose("Closing issue: %s", issueID)
 
+	applyOwnershipGuard(cli, "")
+
 	issue, err := cli.Close(issueID, closeReason, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
@@ -1730,8 +1774,10 @@ func cmdClaim() error {
 	flagClaim.StringVar(&flagFromFile, "from-file", "", "Read the claim comment from file ('-' for stdin)")
 	flagClaim.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagClaim.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagClaim.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagClaim.BoolVar(&flagForce, "force", false, "Take the issue over even if someone else holds it")
 	flagClaim.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagClaim.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
+	flagClaim.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
 
 	flagClaim.Usage = func() {
 		fmt.Println("Usage: dingles claim [options] <issue-id>")
@@ -1741,9 +1787,11 @@ func cmdClaim() error {
 		fmt.Println("  --comment-file string  Read comment from file ('-' for stdin)")
 		fmt.Println("  --from-file string     Read the claim comment from file ('-' for stdin)")
 		fmt.Println("  --author string        Comment author (defaults to $USER)")
+		fmt.Println("  --if-unassigned        Refuse if the issue already has an assignee")
+		fmt.Println("  --expect-version int   Refuse unless the issue is at this version")
 		fmt.Println("  --commit               Auto-commit changes")
 		fmt.Println("  --sync                 Commit and push changes")
-		fmt.Println("  --force                Force operation (override conflicts)")
+		fmt.Println("  --force                Take the issue over even if someone else holds it")
 	}
 	parseCommandArgs(flagClaim, os.Args[2:])
 
@@ -1790,6 +1838,8 @@ func cmdClaim() error {
 			author = "unknown"
 		}
 	}
+
+	applyOwnershipGuard(cli, assignee)
 
 	issue, err := cli.Claim(issueID, assignee, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
