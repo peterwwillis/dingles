@@ -67,10 +67,18 @@ func TestDinglesE2E_DocsMatchHelp(t *testing.T) {
 		"tracked-issue-cache",
 		"missing-ignore-entries",
 		"legacy-config",
+		"schema-ahead",
 		"refs/dingles/backup/",
 	} {
 		if !strings.Contains(designText, want) {
 			t.Errorf("DESIGN.md is missing %q", want)
+		}
+	}
+
+	// The config-repair rules are reachable from both entry points.
+	for _, doc := range []string{string(readme), designText} {
+		if !strings.Contains(doc, "CONFIG_REPAIRS.md") {
+			t.Error("README and DESIGN.md should both link CONFIG_REPAIRS.md")
 		}
 	}
 

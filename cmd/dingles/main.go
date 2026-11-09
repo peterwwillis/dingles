@@ -820,6 +820,9 @@ func getCLI() (*commands.CLI, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := requireSupportedSchema(cfg, configPath); err != nil {
+		return nil, err
+	}
 
 	mode := cfg.StorageMode
 	if flagMode != "" {
@@ -922,6 +925,60 @@ func loadConfigFile(path string) (*types.Config, error) {
 	var cfg types.Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse %s: %w", path, err)
+	}
+	return &cfg, nil
+}
+
+// requireSupportedSchema turns a config file written by a newer dingles into a
+// fatal error when the file asks for that (fail_on_newer_schema).
+//
+// Without the option a newer config is only a warning — Health reports it on
+// every command — because a downgrade should still work. The option exists so a
+// repository can refuse to run under a build older than the one that wrote its
+// configuration, which is what a team wants once a config carries options an
+// older binary would silently ignore.
+func requireSupportedSchema(cfg *types.Config, configPath string) error {
+	if !cfg.SchemaAhead() || !cfg.FailOnNewerSchema {
+		return nil
+	}
+	return fmt.Errorf("%s is on schema version %d, newer than this build (schema version %d), "+
+		"and fail_on_newer_schema is on: upgrade dingles before working in this repository",
+		configPath, cfg.SchemaVersion, types.CurrentSchemaVersion)
+}
+
+// setConfigMode changes storage_mode in an existing config file and leaves every
+// other key exactly as it was, then returns the config as it now loads.
+//
+// It refuses to touch a file whose schema_version is newer than this build: an
+// older binary must not edit a configuration it does not fully understand. The
+// change is validated before anything is written, so a file that would still not
+// load is left untouched.
+func setConfigMode(configFile string, mode types.Mode) (*types.Config, error) {
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config: %w", err)
+	}
+
+	set, err := types.UpdateConfigJSON(data, map[string]any{"storage_mode": string(mode)})
+	if err != nil {
+		return nil, err
+	}
+
+	var cfg types.Config
+	if err := json.Unmarshal(set, &cfg); err != nil {
+		return nil, fmt.Errorf("refusing to write %s: it would still not load: %w", configFile, err)
+	}
+	if cfg.SchemaAhead() {
+		return nil, fmt.Errorf("%s is on schema version %d, newer than this build (schema version %d): "+
+			"upgrade dingles instead of editing it", configFile, cfg.SchemaVersion, types.CurrentSchemaVersion)
+	}
+
+	perm := os.FileMode(0644)
+	if info, err := os.Stat(configFile); err == nil {
+		perm = info.Mode().Perm()
+	}
+	if err := os.WriteFile(configFile, set, perm); err != nil {
+		return nil, fmt.Errorf("failed to write config: %w", err)
 	}
 	return &cfg, nil
 }
@@ -1038,37 +1095,77 @@ func cmdInit() error {
 		return fmt.Errorf("failed to create .dingles directory: %w", err)
 	}
 
-	// An existing config is never clobbered: init is idempotent and --mode
-	// only takes effect when the user passes it explicitly.
+	// An existing config is never regenerated: dingles only writes config.json
+	// when the file is absent. `--mode` is the one exception, and it edits that
+	// single key in place so nothing else in the file (including options this
+	// build does not know) can be lost.
 	//
-	// init is also the *only* command that rewrites config.json, so it is where
-	// a config written by an older version of dingles is upgraded in place.
+	// That one-key edit is also the narrow repair for a config that does not load
+	// because of an invalid storage_mode: the user named the value they want, and
+	// every other key is preserved. A config that fails for any other reason is
+	// still an error.
+	configExists := fileExists(configFile)
+	modeWritten := false
+
 	cfg := types.DefaultConfig()
-	upgradedConfig := false
-	if existing, err := loadConfigFile(configFile); err == nil {
-		cfg = existing
-		upgradedConfig = cfg.NeedsRewrite()
+	switch {
+	case !configExists:
 		if flagMode != "" {
 			cfg.StorageMode = mode
 		}
-	} else {
-		cfg.StorageMode = mode
+	case flagMode != "":
+		existing, loadErr := loadConfigFile(configFile)
+		if loadErr == nil {
+			if err := requireSupportedSchema(existing, configFile); err != nil {
+				return err
+			}
+			if existing.SchemaAhead() {
+				cfg = existing
+				warn("Not changing storage_mode in %s: it is on schema version %d, newer than this build "+
+					"(schema version %d). Upgrade dingles instead.",
+					configFile, existing.SchemaVersion, types.CurrentSchemaVersion)
+				break
+			}
+		}
+		updated, err := setConfigMode(configFile, mode)
+		if err != nil {
+			if loadErr != nil {
+				// The file could not be read at all; that is the real problem.
+				return loadErr
+			}
+			return err
+		}
+		cfg = updated
+		modeWritten = true
+	default:
+		existing, err := loadConfigFile(configFile)
+		if err != nil {
+			return err
+		}
+		if err := requireSupportedSchema(existing, configFile); err != nil {
+			return err
+		}
+		cfg = existing
 	}
 	if err := cfg.Normalize(); err != nil {
 		return err
 	}
 
-	debug("Creating config file at %s", configFile)
-	configData, err := cfg.DocumentedJSON()
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(configFile, configData, 0644); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
-	}
-	verbose("Config file written: %s", configFile)
-	if upgradedConfig {
-		info("Rewrote %s to schema_version %d", configFile, types.CurrentSchemaVersion)
+	switch {
+	case !configExists:
+		debug("Creating config file at %s", configFile)
+		configData, err := cfg.DocumentedJSON()
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(configFile, configData, 0644); err != nil {
+			return fmt.Errorf("failed to write config file: %w", err)
+		}
+		verbose("Config file written: %s", configFile)
+	case modeWritten:
+		info("Set storage_mode to %q in %s; every other key was left as it was", cfg.StorageMode, configFile)
+	default:
+		verbose("Keeping the existing config at %s unchanged", configFile)
 	}
 
 	issuesDir := filepath.Join(dinglesPath, "issues")

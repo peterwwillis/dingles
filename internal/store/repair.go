@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"peterw.io/dingles/internal/git"
-	"peterw.io/dingles/internal/types"
 )
 
 // RepairOptions selects what a repair pass is allowed to change.
@@ -69,8 +68,17 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 			report.Results = append(report.Results, s.repairIgnoreEntries())
 		case FindingStrayEventLog:
 			report.Results = append(report.Results, s.repairStrayEventLog())
-		case FindingLegacyConfig:
-			report.Results = append(report.Results, s.repairConfig())
+		case FindingLegacyConfig, FindingSchemaAhead:
+			// A config file is never rewritten by a repair. Regenerating it from
+			// the keys this build knows would drop every key it does not, and in
+			// the schema-ahead case it would also downgrade the declared version.
+			// See CONFIG_REPAIRS.md for the narrow cases that are safe to fix by
+			// hand.
+			report.Results = append(report.Results, RepairResult{
+				Code:    finding.Code,
+				Action:  "not repaired: dingles never rewrites an existing config (see CONFIG_REPAIRS.md)",
+				Skipped: true,
+			})
 		case FindingMissingStorageBranch:
 			if !opts.Branches {
 				report.Results = append(report.Results, RepairResult{
@@ -174,24 +182,6 @@ func (s *BranchStore) repairStrayEventLog() RepairResult {
 	return result
 }
 
-// repairConfig rewrites an old config file in the documented current format.
-func (s *BranchStore) repairConfig() RepairResult {
-	result := RepairResult{Code: FindingLegacyConfig}
-
-	cfg, err := s.Config()
-	if err != nil {
-		result.Err = err
-		return result
-	}
-	cfg.SchemaVersion = types.CurrentSchemaVersion
-	if err := s.saveConfig(); err != nil {
-		result.Err = err
-		return result
-	}
-	result.Action = fmt.Sprintf("rewrote .dingles/config.json with schema_version %d", types.CurrentSchemaVersion)
-	return result
-}
-
 // repairMissingBranch creates the storage branch from the working copy, so the
 // issues stop living only in a local cache.
 func (s *BranchStore) repairMissingBranch() RepairResult {
@@ -240,8 +230,9 @@ func (s *BranchStore) repairBranchWithCode() RepairResult {
 	return result
 }
 
-// Repair rewrites an old config file in current storage mode. Nothing else in
-// current mode is an invariant this store can violate.
+// Repair has nothing to do in current mode: the config is reported by Health but
+// never rewritten, and nothing else in this mode is an invariant this store can
+// violate.
 func (s *JSONLStore) Repair(opts RepairOptions) (RepairReport, error) {
 	report := RepairReport{}
 	health, err := s.Health()
@@ -249,24 +240,14 @@ func (s *JSONLStore) Repair(opts RepairOptions) (RepairReport, error) {
 		return report, err
 	}
 	for _, finding := range health.Findings {
-		if finding.Code != FindingLegacyConfig {
+		if finding.Code != FindingLegacyConfig && finding.Code != FindingSchemaAhead {
 			continue
 		}
-		result := RepairResult{Code: finding.Code}
-		cfg, err := s.Config()
-		if err != nil {
-			result.Err = err
-			report.Results = append(report.Results, result)
-			continue
-		}
-		cfg.SchemaVersion = types.CurrentSchemaVersion
-		if err := s.saveConfig(); err != nil {
-			result.Err = err
-			report.Results = append(report.Results, result)
-			continue
-		}
-		result.Action = fmt.Sprintf("rewrote .dingles/config.json with schema_version %d", types.CurrentSchemaVersion)
-		report.Results = append(report.Results, result)
+		report.Results = append(report.Results, RepairResult{
+			Code:    finding.Code,
+			Action:  "not repaired: dingles never rewrites an existing config (see CONFIG_REPAIRS.md)",
+			Skipped: true,
+		})
 	}
 	return report, nil
 }

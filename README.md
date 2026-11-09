@@ -96,7 +96,7 @@ Options:
 ```
 
 An existing `.dingles/config.json` is never reset: pass `--mode` explicitly to
-switch storage mode.
+switch storage mode. `--mode jsonl` is accepted as an alias for `current`.
 
 ### Create Options
 
@@ -451,14 +451,16 @@ up.
     "issues_branch": "Branch that stores issue files when storage_mode is \"branch\" (default \"issues\"). …",
     "auto_commit": "true commits issue changes to their git home after every command …",
     "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files …",
-    "auto_push": "true pushes issue commits to the remote …"
+    "auto_push": "true pushes issue commits to the remote …",
+    "fail_on_newer_schema": "true makes a config from a newer dingles a fatal error …"
   },
   "schema_version": 2,
   "storage_mode": "current",
   "issues_branch": "issues",
   "auto_commit": false,
   "auto_fetch": false,
-  "auto_push": false
+  "auto_push": false,
+  "fail_on_newer_schema": false
 }
 ```
 
@@ -466,20 +468,27 @@ up.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `schema_version` | `2` | Format version of the file. A file without it predates the current format; `dingles init` rewrites it, and no other command writes `config.json` |
+| `schema_version` | `2` | Format version of the file. A file without it predates the current format (`legacy-config`); a file with a *higher* number was written by a newer dingles (`schema-ahead`). dingles never rewrites an existing `config.json`, in either direction |
 | `storage_mode` | `current` | `current`: issue files live on the branch you work on. `branch`: they live on a dedicated branch |
 | `issues_branch` | `issues` | Branch that stores issue files when `storage_mode` is `branch` |
 | `auto_commit` | `false` | Commit issue changes after every command that changes an issue |
 | `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
 | `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
+| `fail_on_newer_schema` | `false` | `true` turns a `schema_version` newer than this binary into a fatal error instead of a warning: the binary refuses to run against a configuration it does not fully understand |
 
-`dingles init` never resets an existing config; pass `--mode current` or
-`--mode branch` to switch modes. `--mode jsonl` is accepted as an alias for
-`current`, and config files from before 2.1 (`mode` / `auto_sync`) are still
-read correctly — `auto_sync: true` maps onto `auto_commit`. Such a file is
-reported by `dingles status` as `legacy-config`, and `dingles init` (or
-`dingles doctor --fix`) rewrites it in the documented format; running a normal
-command never rewrites your configuration.
+`dingles init` writes `config.json` only when the file is absent; it never
+regenerates an existing one. The one exception is `--mode current|branch`, which
+changes that single key in place and leaves every other key — including options
+this build does not know — exactly as it was. It refuses to edit a file whose
+`schema_version` is newer than the binary and says so.
+
+A config from before 2.1 (`mode` / `auto_sync`) keeps working: `mode` maps onto
+`storage_mode`, `auto_sync: true` onto `auto_commit`. `dingles status` reports it
+as `legacy-config`, and a config written by a newer dingles is reported as
+`schema-ahead` (a warning on every command, or an error with
+`fail_on_newer_schema`). Neither is ever rewritten: see
+[CONFIG_REPAIRS.md](CONFIG_REPAIRS.md) for the specific config problems dingles
+can and cannot fix, and why.
 
 ### Storage Modes
 

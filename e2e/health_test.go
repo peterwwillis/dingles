@@ -149,8 +149,8 @@ func TestDinglesE2E_LegacyConfigWarning(t *testing.T) {
 	if !strings.Contains(stderr, "schema version") {
 		t.Errorf("legacy config not warned about: %s", stderr)
 	}
-	if !strings.Contains(stderr, "dingles init") {
-		t.Errorf("legacy config warning should name the repair: %s", stderr)
+	if !strings.Contains(stderr, "no longer rewrites an existing config") {
+		t.Errorf("legacy config warning should explain that dingles will not rewrite it: %s", stderr)
 	}
 }
 

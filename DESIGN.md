@@ -103,29 +103,39 @@ JSON.
 
 ```json
 {
-  "_documentation": { "schema_version": "...", "storage_mode": "...", "issues_branch": "...", "auto_commit": "...", "auto_fetch": "...", "auto_push": "..." },
+  "_documentation": { "schema_version": "...", "storage_mode": "...", "issues_branch": "...", "auto_commit": "...", "auto_fetch": "...", "auto_push": "...", "fail_on_newer_schema": "..." },
   "schema_version": 2,
   "storage_mode": "current",
   "issues_branch": "issues",
   "auto_commit": false,
   "auto_fetch": false,
-  "auto_push": false
+  "auto_push": false,
+  "fail_on_newer_schema": false
 }
 ```
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `schema_version` | `2` | Format version of the file. A file without it predates the current format; `init` is the only command that rewrites it |
+| `schema_version` | `2` | Format version of the file. Absent or lower predates this build; higher was written by a newer one. Compared three ways by `Config.SchemaPosition`, so `NeedsRewrite` (older) and `SchemaAhead` (newer) can never be confused. No command rewrites an existing file |
 | `storage_mode` | `current` | `current` or `branch` |
 | `issues_branch` | `issues` | Branch used in branch mode (any name) |
 | `auto_commit` | `false` | Commit after every mutating command |
 | `auto_fetch` | `false` | Fetch + refresh before every command |
 | `auto_push` | `false` | Push after committing |
+| `fail_on_newer_schema` | `false` | `true` makes a `schema_version` newer than this build a fatal error instead of a warning |
 
 Pre-2.1 config files (`"mode"`, `"auto_sync"`) are decoded by
 `Config.UnmarshalJSON`: `mode` maps onto `storage_mode` (`jsonl` → `current`) and
 `auto_sync: true` onto `auto_commit` (never onto `auto_push` — an upgrade must
 not start pushing).
+
+`init` writes `config.json` only when it is absent. `--mode` is the only write to
+an existing file, and it is surgical: `types.UpdateConfigJSON` sets the one key in
+the parsed document and writes it back, so options this build does not know are
+preserved. The change is validated before writing, and a file whose
+`schema_version` is ahead is refused. `CONFIG_REPAIRS.md` lists the config
+problems that have specific, safe responses and explains why a regeneration is
+never one of them.
 
 ### Why Two Modes?
 
@@ -336,7 +346,7 @@ storage branch, not data of its own.** Everything else follows from it — the
 working copy is ignored by git, never committed to a code branch, and refreshed
 from the branch before each command.
 
-Eight conditions can break that invariant, and they can do it silently: one real
+Nine conditions can break that invariant, and they can do it silently: one real
 repository ran for months with branch mode active, the storage branch correct,
 and 115 issue files committed to code branches with nothing in `.gitignore` to
 stop the next `git add -A`. The CLI said nothing, because nothing checked.
@@ -351,6 +361,7 @@ only one answer.
 | `tracked-issue-cache` | warning | `.dingles/issues` or `.dingles/state.json` tracked on the working branch |
 | `missing-ignore-entries` | warning | no ignore rule covers the working copy, so `git add -A` stages it |
 | `legacy-config` | warning | `config.json` predates `schema_version: 2` |
+| `schema-ahead` | warning | `config.json` was written by a newer dingles: this build may ignore options it does not know, and must never rewrite the file |
 | `missing-storage-branch` | warning | branch mode configured, storage branch absent: issues exist only locally |
 | `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
@@ -364,12 +375,18 @@ finding and exits successfully whenever it produced the report; `doctor` repairs
 ### Repairs
 
 `doctor --fix` performs the repairs that touch only the index, `.gitignore` and
-`config.json`:
+files dingles owns:
 
 - append the ignore entries, then untrack the cache (`git rm -r --cached`); the
   files stay on disk because they *are* the cache
-- rewrite an old `config.json` in the documented current format
 - remove a leftover `events.jsonl`, untracking it first when git tracks it
+
+`config.json` is **not** in that list. Both config findings — `legacy-config`
+and `schema-ahead` — are reported and declined: a repair that regenerated the
+file would drop every key this build does not know, and for a newer file it would
+also downgrade the declared version. `CONFIG_REPAIRS.md` records the specific
+config problems with specific safe responses; `--mode` (in `init`) is the only
+write, and it changes one key.
 
 `doctor --fix --fix-branches` adds the ref surgery, behind an explicit flag
 because a moved ref is shared with every clone that fetches it:

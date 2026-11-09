@@ -39,6 +39,9 @@ const (
 	FindingMissingIgnoreEntries FindingCode = "missing-ignore-entries"
 	// FindingLegacyConfig: config.json predates the current schema.
 	FindingLegacyConfig FindingCode = "legacy-config"
+	// FindingSchemaAhead: config.json was written by a newer dingles, so it may
+	// carry options this build ignores. It is never rewritten.
+	FindingSchemaAhead FindingCode = "schema-ahead"
 	// FindingMissingStorageBranch: branch mode is configured but the storage
 	// branch does not exist, so issues are only in the working copy.
 	FindingMissingStorageBranch FindingCode = "missing-storage-branch"
@@ -100,9 +103,7 @@ func (s *BranchStore) Health() (HealthReport, error) {
 	}
 
 	report := HealthReport{Mode: types.ModeBranch, StorageBranch: cfg.IssuesBranch}
-	if finding, ok := configFinding(cfg, s.configPath); ok {
-		report.Findings = append(report.Findings, finding)
-	}
+	report.Findings = append(report.Findings, configFindings(cfg, s.configPath)...)
 	if s.git == nil || !s.git.IsRepo() {
 		return report, nil
 	}
@@ -246,32 +247,66 @@ func (s *JSONLStore) Health() (HealthReport, error) {
 	}
 
 	report := HealthReport{Mode: types.ModeCurrent}
-	if finding, ok := configFinding(cfg, s.configPath); ok {
-		report.Findings = append(report.Findings, finding)
-	}
+	report.Findings = append(report.Findings, configFindings(cfg, s.configPath)...)
 	return report, nil
 }
 
-// configFinding reports a config file written by an older version of dingles.
-func configFinding(cfg *types.Config, configPath string) (Finding, bool) {
-	if !cfg.NeedsRewrite() {
-		return Finding{}, false
+// configFindings reports a config file that was not written by this build: one
+// that predates it (older or absent schema_version) or one a newer build wrote.
+//
+// Both are warnings. The older case means the file is in a format this build
+// understands but no longer writes; the newer case means the opposite — this
+// build may not understand the file at all, so it is the more serious of the
+// two, and it must never be "repaired" by rewriting the file.
+func configFindings(cfg *types.Config, configPath string) []Finding {
+	switch cfg.SchemaPosition() {
+	case types.SchemaOlder:
+		return []Finding{legacyConfigFinding(cfg, configPath)}
+	case types.SchemaNewer:
+		return []Finding{schemaAheadFinding(cfg, configPath)}
+	default:
+		return nil
 	}
-	version := "an older format"
-	if cfg.SchemaVersion > 0 {
-		version = fmt.Sprintf("schema version %d", cfg.SchemaVersion)
-	}
+}
+
+// configName renders the config path relative to the repository root.
+func configName(configPath string) string {
 	name := "config.json"
 	if rel, err := filepath.Rel(filepath.Dir(filepath.Dir(configPath)), configPath); err == nil {
 		name = filepath.ToSlash(rel)
+	}
+	return name
+}
+
+// legacyConfigFinding reports a config file written by an older version of
+// dingles.
+func legacyConfigFinding(cfg *types.Config, configPath string) Finding {
+	version := "an older format"
+	if cfg.SchemaVersion > 0 {
+		version = fmt.Sprintf("schema version %d", cfg.SchemaVersion)
 	}
 	return Finding{
 		Code:     FindingLegacyConfig,
 		Severity: SeverityWarning,
 		Message: fmt.Sprintf("%s is on %s; dingles now writes schema version %d",
-			name, version, types.CurrentSchemaVersion),
-		Repair: "dingles doctor --fix (or \"dingles init\")",
-	}, true
+			configName(configPath), version, types.CurrentSchemaVersion),
+		Repair: "edit .dingles/config.json yourself if you want the current format; " +
+			"dingles no longer rewrites an existing config, because that would drop options it does not know",
+	}
+}
+
+// schemaAheadFinding reports a config file written by a newer version of
+// dingles. Rewriting it would drop the options that version added and lower the
+// declared schema_version, so the repair is to upgrade dingles.
+func schemaAheadFinding(cfg *types.Config, configPath string) Finding {
+	return Finding{
+		Code:     FindingSchemaAhead,
+		Severity: SeverityWarning,
+		Message: fmt.Sprintf("%s is on schema version %d, which is newer than this build (schema version %d); "+
+			"this build ignores options it does not know and will not change the file",
+			configName(configPath), cfg.SchemaVersion, types.CurrentSchemaVersion),
+		Repair: "upgrade dingles; dingles never rewrites a newer config",
+	}
 }
 
 // cachePaths returns the repo-relative paths that hold the issue working copy:

@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -279,6 +280,145 @@ func TestConfigSchemaVersion(t *testing.T) {
 		}
 		if round.NeedsRewrite() {
 			t.Error("a config just written by DocumentedJSON must not need a rewrite")
+		}
+	})
+}
+
+// TestConfigSchemaPosition verifies the three-way comparison, which is what
+// keeps "the file is older than me" and "the file is newer than me" from being
+// confused: the first is only a report, the second is a warning that the file
+// must never be rewritten (ding-ed914abe).
+func TestConfigSchemaPosition(t *testing.T) {
+	cases := []struct {
+		name    string
+		json    string
+		want    SchemaPosition
+		rewrite bool
+		ahead   bool
+	}{
+		{"absent", `{"storage_mode":"current"}`, SchemaOlder, true, false},
+		{"older", `{"schema_version":1}`, SchemaOlder, true, false},
+		{"current", `{"schema_version":2}`, SchemaCurrent, false, false},
+		{"newer", `{"schema_version":3}`, SchemaNewer, false, true},
+		{"farNewer", `{"schema_version":99}`, SchemaNewer, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg Config
+			if err := json.Unmarshal([]byte(tc.json), &cfg); err != nil {
+				t.Fatalf("unmarshal failed: %v", err)
+			}
+			if got := cfg.SchemaPosition(); got != tc.want {
+				t.Errorf("SchemaPosition() = %v, want %v", got, tc.want)
+			}
+			if got := cfg.NeedsRewrite(); got != tc.rewrite {
+				t.Errorf("NeedsRewrite() = %v, want %v", got, tc.rewrite)
+			}
+			if got := cfg.SchemaAhead(); got != tc.ahead {
+				t.Errorf("SchemaAhead() = %v, want %v", got, tc.ahead)
+			}
+			if cfg.NeedsRewrite() && cfg.SchemaAhead() {
+				t.Error("a file cannot be both older and newer than this build")
+			}
+		})
+	}
+
+	t.Run("NilIsOlderNotAhead", func(t *testing.T) {
+		var cfg *Config
+		if !cfg.NeedsRewrite() {
+			t.Error("a nil config should need a rewrite")
+		}
+		if cfg.SchemaAhead() {
+			t.Error("a nil config is not ahead of this build")
+		}
+	})
+}
+
+// TestConfigFailOnNewerSchema verifies the opt-in option that turns a newer
+// config into a fatal error: it is off by default, survives a round trip
+// through the file, and is documented in the file itself.
+func TestConfigFailOnNewerSchema(t *testing.T) {
+	t.Run("DefaultIsOff", func(t *testing.T) {
+		if DefaultConfig().FailOnNewerSchema {
+			t.Error("fail_on_newer_schema must default to false: an older binary should still work")
+		}
+	})
+
+	t.Run("RoundTrip", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.FailOnNewerSchema = true
+		data, err := cfg.DocumentedJSON()
+		if err != nil {
+			t.Fatalf("DocumentedJSON failed: %v", err)
+		}
+		var round Config
+		if err := json.Unmarshal(data, &round); err != nil {
+			t.Fatalf("written config failed to load: %v", err)
+		}
+		if !round.FailOnNewerSchema {
+			t.Errorf("fail_on_newer_schema lost across the round trip: %s", data)
+		}
+
+		var written map[string]any
+		if err := json.Unmarshal(data, &written); err != nil {
+			t.Fatalf("documented config is not valid JSON: %v", err)
+		}
+		doc, ok := written["_documentation"].(map[string]any)
+		if !ok {
+			t.Fatalf("no _documentation block: %v", written)
+		}
+		if _, ok := doc["fail_on_newer_schema"]; !ok {
+			t.Error("fail_on_newer_schema is not documented in the file itself")
+		}
+	})
+}
+
+// TestUpdateConfigJSON verifies an existing config can be changed surgically:
+// only the named keys move, and everything else — including keys this build
+// does not understand — is preserved. That is what makes `init --mode` safe to
+// run on a file a newer dingles wrote (ding-ed914abe).
+func TestUpdateConfigJSON(t *testing.T) {
+	original := `{
+  "schema_version": 99,
+  "storage_mode": "current",
+  "future_option": {"nested": [1, 2, 3]},
+  "auto_push": true
+}`
+
+	updated, err := UpdateConfigJSON([]byte(original), map[string]any{"storage_mode": "branch"})
+	if err != nil {
+		t.Fatalf("UpdateConfigJSON failed: %v", err)
+	}
+
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(updated, &doc); err != nil {
+		t.Fatalf("updated config is not valid JSON: %v", err)
+	}
+	if got := string(doc["storage_mode"]); got != `"branch"` {
+		t.Errorf("storage_mode = %s, want \"branch\"", got)
+	}
+	want := map[string]any{
+		"schema_version": float64(99),
+		"storage_mode":   "branch",
+		"future_option":  map[string]any{"nested": []any{float64(1), float64(2), float64(3)}},
+		"auto_push":      true,
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(updated, &decoded); err != nil {
+		t.Fatalf("updated config is not valid JSON: %v", err)
+	}
+	if len(decoded) != len(want) {
+		t.Errorf("keys were added or dropped: %v", decoded)
+	}
+	for key, wantValue := range want {
+		if got := decoded[key]; !reflect.DeepEqual(got, wantValue) {
+			t.Errorf("%s = %v, want %v (an unknown option must survive)", key, got, wantValue)
+		}
+	}
+
+	t.Run("RejectsNonObject", func(t *testing.T) {
+		if _, err := UpdateConfigJSON([]byte(`[]`), nil); err == nil {
+			t.Error("a JSON array is not a config document")
 		}
 	})
 }

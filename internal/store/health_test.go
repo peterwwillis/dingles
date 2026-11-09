@@ -300,3 +300,125 @@ func TestJSONLStoreHealthCurrentModeIsQuiet(t *testing.T) {
 		t.Errorf("report mode = %q, want current", report.Mode)
 	}
 }
+
+// TestBranchStoreHealthSchemaAhead verifies a config written by a newer dingles
+// is reported as a warning in both storage modes, naming both versions
+// (ding-ed914abe). It is the mirror image of legacy-config: this build may
+// ignore options it does not know, so the file must never be rewritten.
+func TestBranchStoreHealthSchemaAhead(t *testing.T) {
+	repo := gitRepo(t)
+	s, gitClient := newGitBackedStore(t, repo)
+	ignoreIssueCache(t, repo)
+
+	ahead := `{"schema_version":99,"storage_mode":"branch","issues_branch":"issues"}`
+	if err := os.WriteFile(s.configPath, []byte(ahead), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(s.basePath, types.ModeBranch, gitClient)
+	if err != nil {
+		t.Fatalf("failed to reopen store: %v", err)
+	}
+
+	report, err := reopened.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	findings := findingsByCode(report)
+	finding, ok := findings[FindingSchemaAhead]
+	if !ok {
+		t.Fatalf("a newer config is not reported: %+v", report.Findings)
+	}
+	if finding.Severity != SeverityWarning {
+		t.Errorf("schema-ahead should be a warning, got %q", finding.Severity)
+	}
+	for _, want := range []string{"99", "2"} {
+		if !strings.Contains(finding.Message, want) {
+			t.Errorf("message should name version %s: %s", want, finding.Message)
+		}
+	}
+	if !strings.Contains(finding.Repair, "upgrade") {
+		t.Errorf("repair should say to upgrade dingles: %s", finding.Repair)
+	}
+	if _, ok := findings[FindingLegacyConfig]; ok {
+		t.Errorf("a newer config must not also be reported as legacy: %+v", report.Findings)
+	}
+
+	// The warning is what the per-command stderr notice prints.
+	warnings := report.Warnings()
+	if len(warnings) != 1 || warnings[0].Code != FindingSchemaAhead {
+		t.Errorf("schema-ahead should be the only warning on an otherwise clean repo: %+v", warnings)
+	}
+
+	t.Run("CurrentModeToo", func(t *testing.T) {
+		gitClient, err := git.New(repo)
+		if err != nil {
+			t.Fatalf("failed to open git repo: %v", err)
+		}
+		jsonlPath := filepath.Join(t.TempDir(), ".dingles")
+		if _, err := New(jsonlPath, types.ModeCurrent, gitClient); err != nil {
+			t.Fatalf("failed to open current-mode store: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(jsonlPath, "config.json"), []byte(ahead), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		reopenedCurrent, err := New(jsonlPath, types.ModeCurrent, gitClient)
+		if err != nil {
+			t.Fatalf("failed to reopen current-mode store: %v", err)
+		}
+		report, err := reopenedCurrent.Health()
+		if err != nil {
+			t.Fatalf("Health failed: %v", err)
+		}
+		if _, ok := findingsByCode(report)[FindingSchemaAhead]; !ok {
+			t.Errorf("a newer config is not reported in current mode: %+v", report.Findings)
+		}
+	})
+}
+
+// TestStoreRepairNeverRewritesConfig verifies doctor --fix declines both config
+// findings and leaves the file byte-identical. Regenerating the file would drop
+// every key this build does not know; in the schema-ahead case it would also
+// downgrade the declared version (ding-ed914abe).
+func TestStoreRepairNeverRewritesConfig(t *testing.T) {
+	cases := map[string]string{
+		"legacy": `{"mode":"branch","issues_branch":"issues","auto_sync":false}`,
+		"ahead":  `{"schema_version":99,"storage_mode":"branch","issues_branch":"issues","future_option":true}`,
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			repo := gitRepo(t)
+			s, gitClient := newGitBackedStore(t, repo)
+			ignoreIssueCache(t, repo)
+			if err := os.WriteFile(s.configPath, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := New(s.basePath, types.ModeBranch, gitClient)
+			if err != nil {
+				t.Fatalf("failed to reopen store: %v", err)
+			}
+
+			report, err := reopened.Repair(RepairOptions{})
+			if err != nil {
+				t.Fatalf("Repair failed: %v", err)
+			}
+			if err := report.Failed(); err != nil {
+				t.Fatalf("declining a config repair is not a failure: %v", err)
+			}
+			var declined bool
+			for _, result := range report.Results {
+				if result.Code == FindingLegacyConfig || result.Code == FindingSchemaAhead {
+					declined = true
+					if !result.Skipped {
+						t.Errorf("%s claims to have rewritten the config: %+v", result.Code, result)
+					}
+				}
+			}
+			if !declined {
+				t.Errorf("the config finding was not reported as declined: %+v", report.Results)
+			}
+			if data, err := os.ReadFile(s.configPath); err != nil || string(data) != content {
+				t.Fatalf("repair rewrote the config file: %v\n%s", err, data)
+			}
+		})
+	}
+}

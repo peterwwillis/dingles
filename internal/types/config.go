@@ -13,10 +13,29 @@ const DefaultIssuesBranch = "issues"
 // CurrentSchemaVersion is the config schema version written by DocumentedJSON.
 //
 // A config file with no schema_version, or with an older one, predates the
-// current format. It still loads — the pre-2.1 keys keep working — but only
-// `dingles init` rewrites it. Reads never write the file, so no command can
-// silently change the user's configuration.
+// current format. A file with a *newer* one was written by a newer dingles: it
+// may carry options this build has never heard of, so this build reports it and
+// leaves it alone. No command rewrites an existing config.json, so no command
+// can silently change or downgrade the user's configuration.
 const CurrentSchemaVersion = 2
+
+// SchemaPosition says how a config file's schema_version compares with the
+// format this build writes.
+type SchemaPosition int
+
+const (
+	// SchemaOlder means the file predates this build's format. A file with no
+	// schema_version at all (zero) counts as older: it is a pre-2.1 config.
+	SchemaOlder SchemaPosition = iota
+
+	// SchemaCurrent means the file declares exactly this build's format.
+	SchemaCurrent
+
+	// SchemaNewer means the file was written by a newer dingles. This build may
+	// ignore options it does not understand, and must never rewrite the file:
+	// doing so would drop those options and downgrade the declared version.
+	SchemaNewer
+)
 
 // Mode is the storage mode: where issue files live in git.
 type Mode string
@@ -71,6 +90,11 @@ type Config struct {
 	AutoFetch bool `json:"auto_fetch"`
 	// AutoPush pushes after AutoCommit, when a remote exists.
 	AutoPush bool `json:"auto_push"`
+	// FailOnNewerSchema turns a config file whose schema_version is newer than
+	// this build into a fatal error instead of a warning. It is off by default
+	// so a downgrade still works; turn it on to make a repository refuse to run
+	// under a build older than the one that wrote its config.
+	FailOnNewerSchema bool `json:"fail_on_newer_schema"`
 }
 
 // DefaultConfig returns the configuration used when a key is missing: the
@@ -99,16 +123,43 @@ func (c *Config) Normalize() error {
 	return nil
 }
 
+// SchemaPosition reports how the config file this value was read from compares
+// with the format this build writes.
+func (c *Config) SchemaPosition() SchemaPosition {
+	if c == nil {
+		return SchemaOlder
+	}
+	switch {
+	case c.SchemaVersion < CurrentSchemaVersion:
+		return SchemaOlder
+	case c.SchemaVersion > CurrentSchemaVersion:
+		return SchemaNewer
+	default:
+		return SchemaCurrent
+	}
+}
+
 // NeedsRewrite reports whether the config file this value was read from
-// predates the current schema, and so should be rewritten by `dingles init`.
+// predates the current schema.
 //
-// Normalize deliberately leaves SchemaVersion alone: only this method may turn
-// "the file on disk is old" into a decision, and only init acts on it.
+// It is only a report: no command rewrites an existing config any more, because
+// regenerating the file from the keys this build knows would drop everything it
+// does not. `dingles status` and `dingles doctor` surface the finding instead.
+//
+// Normalize deliberately leaves SchemaVersion alone, so this stays a statement
+// about the file on disk rather than about the value in memory.
 func (c *Config) NeedsRewrite() bool {
 	if c == nil {
 		return true
 	}
-	return c.SchemaVersion < CurrentSchemaVersion
+	return c.SchemaPosition() == SchemaOlder
+}
+
+// SchemaAhead reports whether the file was written by a newer dingles than this
+// build. Such a file may hold options this build ignores, so it is reported as a
+// warning and never rewritten.
+func (c *Config) SchemaAhead() bool {
+	return c != nil && c.SchemaPosition() == SchemaNewer
 }
 
 // rawConfig mirrors config.json, including the pre-2.1 keys ("mode" and
@@ -120,6 +171,8 @@ type rawConfig struct {
 	AutoCommit    *bool  `json:"auto_commit"`
 	AutoFetch     *bool  `json:"auto_fetch"`
 	AutoPush      *bool  `json:"auto_push"`
+
+	FailOnNewerSchema *bool `json:"fail_on_newer_schema"`
 
 	Mode     string `json:"mode"`
 	AutoSync *bool  `json:"auto_sync"`
@@ -159,6 +212,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	if raw.AutoPush != nil {
 		cfg.AutoPush = *raw.AutoPush
 	}
+	if raw.FailOnNewerSchema != nil {
+		cfg.FailOnNewerSchema = *raw.FailOnNewerSchema
+	}
 	// auto_sync only ever drove automatic commits, so a legacy "true" enables
 	// commits but never surprise pushes.
 	if raw.AutoSync != nil && *raw.AutoSync {
@@ -178,7 +234,8 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 // live configuration and its documentation can never drift apart.
 var configDocumentation = map[string]string{
 	"schema_version": `Format version of this file (currently 2). A file without it predates ` +
-		`the current format: dingles still reads it, and only "dingles init" rewrites it.`,
+		`the current format. A file with a higher number was written by a newer dingles: this ` +
+		`build warns about it and never rewrites it, so you can safely run an older binary.`,
 	"storage_mode": `"current" (default) keeps issue files on the branch you work on. ` +
 		`"branch" keeps them on the dedicated branch named by issues_branch, leaving the ` +
 		`working branch clean.`,
@@ -193,6 +250,9 @@ var configDocumentation = map[string]string{
 		`touches the network.`,
 	"auto_push": `true pushes issue commits to the remote (requires auto_commit or --commit, ` +
 		`and a remote). false (default) never pushes: pushing stays explicit.`,
+	"fail_on_newer_schema": `true makes a config file whose schema_version is newer than the ` +
+		`running dingles a fatal error instead of a warning. false (default) warns and carries ` +
+		`on, so an older binary still works on a repository a newer one set up.`,
 }
 
 type documentedConfig struct {
@@ -203,6 +263,8 @@ type documentedConfig struct {
 	AutoCommit    bool              `json:"auto_commit"`
 	AutoFetch     bool              `json:"auto_fetch"`
 	AutoPush      bool              `json:"auto_push"`
+
+	FailOnNewerSchema bool `json:"fail_on_newer_schema"`
 }
 
 // DocumentedJSON renders the config file: live values plus an inline
@@ -216,14 +278,17 @@ func (c *Config) DocumentedJSON() ([]byte, error) {
 
 	doc := documentedConfig{
 		Documentation: configDocumentation,
-		// Writing always produces the current format, which is what makes
-		// `dingles init` the upgrade path for an old file.
+		// Writing a new file always produces the current format. It is never
+		// used on an existing file: `dingles init` writes config.json only when
+		// it is absent, and `--mode` edits that one key in place.
 		SchemaVersion: CurrentSchemaVersion,
 		StorageMode:   cfg.StorageMode,
 		IssuesBranch:  cfg.IssuesBranch,
 		AutoCommit:    cfg.AutoCommit,
 		AutoFetch:     cfg.AutoFetch,
 		AutoPush:      cfg.AutoPush,
+
+		FailOnNewerSchema: cfg.FailOnNewerSchema,
 	}
 
 	data, err := json.MarshalIndent(doc, "", "  ")
@@ -231,4 +296,35 @@ func (c *Config) DocumentedJSON() ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal config: %w", err)
 	}
 	return append(data, '\n'), nil
+}
+
+// UpdateConfigJSON sets the given top-level keys in an existing config document
+// and leaves every other key exactly as it was, including keys this build does
+// not recognise.
+//
+// It is how an existing config.json is changed surgically (the `--mode` flag is
+// the only caller): dingles never regenerates a file it did not write, because a
+// regeneration silently drops the options a newer version added and downgrades
+// the declared schema_version.
+func UpdateConfigJSON(data []byte, sets map[string]any) ([]byte, error) {
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil, fmt.Errorf("failed to parse config: %w", err)
+	}
+	if document == nil {
+		return nil, fmt.Errorf("config is not a JSON object")
+	}
+	for key, value := range sets {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode %s: %w", key, err)
+		}
+		document[key] = encoded
+	}
+
+	out, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal config: %w", err)
+	}
+	return append(out, '\n'), nil
 }

@@ -583,10 +583,13 @@ func mustCommandIn(t *testing.T, dir, name string, args ...string) []byte {
 	return out
 }
 
-// TestDinglesE2E_InitRewritesLegacyConfig verifies that a pre-2.1 config keeps
-// working untouched — no command may rewrite it — and that init is the one
-// command that upgrades it to the documented schema (ding-98ba97c9).
-func TestDinglesE2E_InitRewritesLegacyConfig(t *testing.T) {
+// TestDinglesE2E_InitLeavesLegacyConfigAlone verifies a pre-2.1 config keeps
+// working and is never rewritten — not by an ordinary command and not by init.
+// Regenerating the file would replace it with the keys this build knows, which
+// is a rewrite, not a repair (ding-98ba97c9, ding-ed914abe). The finding and
+// the reasons a config might legitimately be edited by hand are documented in
+// CONFIG_REPAIRS.md.
+func TestDinglesE2E_InitLeavesLegacyConfigAlone(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init")
 
@@ -601,36 +604,23 @@ func TestDinglesE2E_InitRewritesLegacyConfig(t *testing.T) {
 		t.Fatalf("a command rewrote the legacy config: %v\n%s", err, data)
 	}
 
-	out := r.mustRun("init")
-	if !strings.Contains(out, "schema_version") {
-		t.Errorf("init should report the upgrade: %s", out)
+	// init is not an upgrade path: an existing config is left byte-identical.
+	_, stderr, code := r.runSplit("init")
+	if code != 0 {
+		t.Fatalf("init failed on a legacy config: code=%d stderr=%s", code, stderr)
+	}
+	if data, err := os.ReadFile(r.configPath()); err != nil || string(data) != legacy {
+		t.Fatalf("init rewrote the legacy config: %v\n%s", err, data)
 	}
 
-	cfg := r.readConfig()
-	if got := cfg["schema_version"]; got != float64(2) {
-		t.Errorf("schema_version = %v, want 2", got)
-	}
-	if got := cfg["storage_mode"]; got != "branch" {
-		t.Errorf("storage_mode = %v, want branch (from the legacy mode key)", got)
-	}
-	if got := cfg["issues_branch"]; got != "issues" {
-		t.Errorf("issues_branch = %v, want issues", got)
-	}
-	if got := cfg["auto_commit"]; got != true {
-		t.Errorf("auto_commit = %v, want true (from legacy auto_sync)", got)
-	}
-	if _, ok := cfg["_documentation"].(map[string]any); !ok {
-		t.Errorf("rewritten config has no _documentation block: %v", cfg)
-	}
-	if _, ok := cfg["mode"]; ok {
-		t.Errorf("legacy key left behind in the rewritten config: %v", cfg)
-	}
-	if _, ok := cfg["auto_sync"]; ok {
-		t.Errorf("legacy key left behind in the rewritten config: %v", cfg)
-	}
-
-	// The rewrite must not lose issues: the one created before init is still there.
+	// The legacy file still selects branch storage, so the issue is still there.
 	if listing := r.mustRun("list"); !strings.Contains(listing, "Issue under the legacy config") {
-		t.Errorf("issue lost across the config rewrite: %s", listing)
+		t.Errorf("issue lost across init: %s", listing)
+	}
+
+	// status reports it, which is the one surface that explains what to do.
+	status := r.mustRun("status")
+	if !strings.Contains(status, "legacy-config") {
+		t.Errorf("status should report the legacy config: %s", status)
 	}
 }

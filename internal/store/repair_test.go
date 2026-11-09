@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,12 +52,15 @@ func driftedBranchStore(t *testing.T) (*BranchStore, string) {
 	return reopened.(*BranchStore), repo
 }
 
-// TestBranchStoreRepairRoutine verifies the four routine repairs fix the drift
-// without touching issue data or moving refs.
+// TestBranchStoreRepairRoutine verifies the routine repairs fix the storage drift
+// without touching issue data, moving refs, or rewriting the config file. The
+// config finding is reported and declined: regenerating config.json would drop
+// every key this build does not know (ding-c191b8a7, ding-ed914abe).
 func TestBranchStoreRepairRoutine(t *testing.T) {
 	s, repo := driftedBranchStore(t)
 
 	before := s.branchTip(t, "issues")
+	legacy := `{"mode":"branch","issues_branch":"issues","auto_sync":false}`
 
 	report, err := s.Repair(RepairOptions{})
 	if err != nil {
@@ -67,16 +69,26 @@ func TestBranchStoreRepairRoutine(t *testing.T) {
 	if err := report.Failed(); err != nil {
 		t.Fatalf("a routine repair failed: %v", err)
 	}
-	if len(report.Results) != 4 {
-		t.Fatalf("expected 4 routine repairs, got %d: %+v", len(report.Results), report.Results)
-	}
+
+	applied, declined := 0, 0
 	for _, result := range report.Results {
-		if result.Skipped {
-			t.Errorf("%s was skipped but needs no flag: %+v", result.Code, result)
-		}
 		if result.Action == "" {
 			t.Errorf("%s reported no action", result.Code)
 		}
+		if result.Skipped {
+			if result.Code != FindingLegacyConfig {
+				t.Errorf("%s was skipped but needs no flag: %+v", result.Code, result)
+			}
+			declined++
+			continue
+		}
+		applied++
+	}
+	if applied != 3 {
+		t.Errorf("expected 3 applied repairs, got %d: %+v", applied, report.Results)
+	}
+	if declined != 1 {
+		t.Errorf("expected the config repair to be declined exactly once, got %d: %+v", declined, report.Results)
 	}
 
 	// The issue data is still on disk: the cache was untracked, not deleted.
@@ -96,28 +108,23 @@ func TestBranchStoreRepairRoutine(t *testing.T) {
 		t.Errorf("routine repair moved the storage branch: %s -> %s", before, after)
 	}
 
+	// The config file is byte-identical: a repair never regenerates it.
+	if data, err := os.ReadFile(s.configPath); err != nil || string(data) != legacy {
+		t.Fatalf("repair rewrote the config file: %v\n%s", err, data)
+	}
+
 	health, err := s.Health()
 	if err != nil {
 		t.Fatalf("Health failed: %v", err)
 	}
-	if !health.Healthy() {
-		t.Errorf("drift survived the repair: %+v", health.Findings)
+	findings := findingsByCode(health)
+	if len(findings) != 1 {
+		t.Errorf("only the config finding should survive the repair: %+v", health.Findings)
 	}
-
-	// The config is now the current schema, still on branch storage.
-	var cfg types.Config
-	data, err := os.ReadFile(s.configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("rewritten config is not valid: %v", err)
-	}
-	if cfg.SchemaVersion != types.CurrentSchemaVersion {
-		t.Errorf("schema_version = %d, want %d", cfg.SchemaVersion, types.CurrentSchemaVersion)
-	}
-	if cfg.StorageMode != types.ModeBranch {
-		t.Errorf("repair changed the storage mode to %q", cfg.StorageMode)
+	if finding, ok := findings[FindingLegacyConfig]; !ok {
+		t.Errorf("the config finding disappeared after a repair that must not touch it: %+v", health.Findings)
+	} else if finding.Severity != SeverityWarning {
+		t.Errorf("legacy config should stay a warning, got %q", finding.Severity)
 	}
 
 	// The .gitignore entries are in place.
@@ -131,13 +138,18 @@ func TestBranchStoreRepairRoutine(t *testing.T) {
 		}
 	}
 
-	// A second pass has nothing left to do.
+	// A second pass changes nothing at all.
 	second, err := s.Repair(RepairOptions{})
 	if err != nil {
 		t.Fatalf("second Repair failed: %v", err)
 	}
-	if !second.Empty() {
-		t.Errorf("repair is not idempotent, second pass did: %+v", second.Results)
+	for _, result := range second.Results {
+		if !result.Skipped {
+			t.Errorf("repair is not idempotent, second pass did: %+v", result)
+		}
+	}
+	if data, err := os.ReadFile(s.configPath); err != nil || string(data) != legacy {
+		t.Fatalf("second repair rewrote the config file: %v\n%s", err, data)
 	}
 }
 
@@ -282,10 +294,13 @@ func TestBranchStoreRepairTrimsBranchWithCode(t *testing.T) {
 // TestBranchStoreRepairNeverPushes verifies doctor's promise: a repair pass
 // leaves a configured remote byte-identical.
 func TestBranchStoreRepairNeverPushes(t *testing.T) {
+	// gitRepo is what skips git-backed tests when git is not installed, so it
+	// must come before any other git work in the test.
+	repo := gitRepo(t)
+
 	originDir := t.TempDir()
 	runGitIn(t, originDir, "init", "--bare", "-b", "main")
 
-	repo := gitRepo(t)
 	s, _ := newGitBackedStore(t, repo)
 	if _, err := s.CreateIssue("Stored issue", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, true); err != nil {
 		t.Fatalf("failed to create issue: %v", err)
