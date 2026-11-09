@@ -1,0 +1,16 @@
+{
+  "id": "ding-98ba97c9",
+  "title": "config: add schema_version and let init rewrite legacy configs",
+  "description": "## Problem\n\n`.dingles/config.json` may still be in the pre-2.1 shape\n(`{\"mode\":\"branch\",\"issues_branch\":\"issues\",\"auto_sync\":false}`). The loader\naccepts it indefinitely through `rawConfig` (`internal/types/config.go`), so a\nrepository can sit on an old config with no signal at all — the config in\n`~/Documents/Finances/Reinvestment` has done exactly that, and its behaviour\nchanged under it when the binary was upgraded (per `CHANGELOG.md`, branch mode\nwas \"only partly implemented\" before the isolated-storage change, so the same\nconfig silently meant something different afterwards).\n\nNothing in dingles can currently tell that a config predates the current\nformat, so future schema changes will repeat this.\n\n## Decision (agreed in review)\n\nAdd `\"schema_version\": 2` to `config.json`, written by `DocumentedJSON()` next\nto the `_documentation` block. A config with no `schema_version`, or one lower\nthan 2, is a finding for the health detector (the `Health()` ticket) and is what\nan operator sees once that lands.\n\n`dingles init` rewrites the file to the documented schema — it already calls\n`DocumentedJSON()` on every run, including when a config already exists (the\n`if cfg.StorageMode == types.ModeBranch` block in `cmd/dingles/main.go` runs for\nexisting configs too). No other command may rewrite `config.json`: reads stay\nreads, preserving the documented promise that a command never silently rewrites\nuser configuration.\n\nLegacy keys keep parsing forever (that compatibility is a feature); the version\nonly decides whether we *report* the file as old.\n\n## Acceptance criteria\n\n- `dingles init` on a fresh repo writes `schema_version: 2` and the existing\n  `_documentation` block.\n- `dingles init --mode branch` on a repo with a legacy `mode`/`auto_sync`\n  config rewrites it into the documented schema with `schema_version: 2`,\n  preserving effective values (branch mode, `issues_branch`, no auto\n  commit/fetch/push unless `auto_sync` was true).\n- A legacy config still loads and works unchanged before any `init`.\n- No command other than `init` writes `config.json`.\n- The legacy-config e2e test keeps passing.\n\n## Tests\n\n- Unit (`internal/types`): parse with missing/present/lower `schema_version`;\n  legacy keys map to the same effective config either way.\n- E2E: fresh `init` writes version 2; legacy config → `init --mode branch` →\n  file rewritten to documented schema; `create` on a legacy config leaves the\n  file byte-identical.\n\n## Docs\n\n`README.md` → Configuration / Config Options: document `schema_version` and say\nthat `init` is the only command that rewrites the file.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "tags": [
+    "config",
+    "storage"
+  ],
+  "created_at": "2026-11-09T01:43:26.392479274Z",
+  "updated_at": "2026-11-09T01:43:26.392479274Z",
+  "version": 1,
+  "hash": "d0235562ec672169ed205072fababbaccb016a0801f3ec5ffae0299030d37c2f"
+}
