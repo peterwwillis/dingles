@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.2.0 (2026-11-08)
+
+### Features
+
+- warn when config schema_version is newer than this build (ding-ed914abe) (2cae7fa)
+
 ## v2.1.0 (2026-11-08)
 
 ### Features
