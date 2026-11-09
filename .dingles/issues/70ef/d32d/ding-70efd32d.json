@@ -4,7 +4,8 @@
   "description": "## Problem\n\nStorage-branch commits use a compare-and-swap: `CommitToBranch` builds a tree and\ncalls `update-ref \u003cref\u003e \u003cnew\u003e \u003cexpected-old\u003e` (`internal/git/issuebranch.go`), so\ntwo agents committing concurrently cannot silently overwrite one another — the\nloser gets an error instead. Two problems follow:\n\n1. There is no retry, so losing the CAS fails a commit that would succeed a\n   moment later.\n2. `CLI.persist` downgrades that error to `warning: failed to commit` and the\n   command still exits 0, so the issue change stays uncommitted in the working\n   copy and nobody notices. That is the same class of silence as the storage\n   drift bug.\n\nThis is the piece that makes parallel subagents in one repository actually safe:\nwithout it, concurrent lanes lose issue updates with only a stderr line.\n\n## Decision (agreed in review)\n\n- On a lost CAS, retry up to **3 times**: re-read the storage branch tip, rebuild\n  the commit from the current working copy (dingles already refreshes before each\n  command, so nothing is lost), and `update-ref` again with the new expected\n  parent.\n- If all 3 attempts fail, return an error to the caller — and stop lying: when a\n  commit was requested (by `--commit`, `--sync`, or `auto_commit`), a command\n  that could not commit exits 1 with the reason. Warnings stay for genuinely\n  optional git work.\n- No jitter/sleep is required; the retry races a human-scale commit, and a short\n  bounded attempt count keeps a lock-free design honest.\n\n## Acceptance criteria\n\n- A commit that loses the CAS once succeeds on the retry, with the other agent's\n  commit preserved as the parent (no lost updates).\n- After 3 failures the command exits 1 and prints the conflict reason.\n- `auto_commit: true` behaves the same as `--commit` for failure semantics.\n- Public behaviour on the happy path is unchanged (same commit messages, same\n  ref updates).\n- Existing `CommitToBranch` idempotency test (`TestCommitToBranchIsIdempotent`)\n  keeps passing.\n\n## Tests\n\n- Unit (`internal/git`): simulate a concurrent ref move between tree build and\n  `update-ref`; assert retry succeeds and the resulting history contains both\n  commits; assert the 3-failure path returns an error.\n- E2E: two dingles processes committing at the same time produce two issues on\n  the storage branch, neither lost, both commands exit 0.\n\n## Docs\n\n`DESIGN.md` → storage branch section: state the CAS + retry contract. `README.md`\n→ Exit Codes: an explicitly requested commit that cannot be made is an error.",
   "type": "task",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "depends_on": [
     "ding-ede2988b"
   ],
@@ -12,8 +13,16 @@
     "concurrency",
     "storage"
   ],
+  "comments": [
+    {
+      "id": "cmt-6cfa5a4c",
+      "author": "peterw",
+      "body": "Starting: bounded retry on a lost compare-and-swap, and a requested commit that fails becomes an error instead of a warning.",
+      "created_at": "2026-11-09T02:27:55.211059032Z"
+    }
+  ],
   "created_at": "2026-11-09T01:43:26.815412205Z",
-  "updated_at": "2026-11-09T01:43:29.879332265Z",
-  "version": 2,
-  "hash": "6b922d31e892d771f17625e5be9937b3b8d7229ae00badad32d73e073a818854"
+  "updated_at": "2026-11-09T02:27:55.211059353Z",
+  "version": 3,
+  "hash": "4e2629f7300e32ef5a41b63bdb4d865427aaee1a56a77a5a7e4966c3af10f529"
 }
