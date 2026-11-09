@@ -110,9 +110,13 @@ func (s *BranchStore) loadConfig() error {
 	data, err := os.ReadFile(s.configPath)
 	if err != nil {
 		if os.IsNotExist(err) {
+			// A config created here is written by DocumentedJSON, so it is
+			// already the current schema: saying otherwise would make the
+			// health checks report a file that does not exist yet.
 			s.config = &types.Config{
-				StorageMode:  types.ModeBranch,
-				IssuesBranch: s.issuesBranch,
+				SchemaVersion: types.CurrentSchemaVersion,
+				StorageMode:   types.ModeBranch,
+				IssuesBranch:  s.issuesBranch,
 			}
 			return s.saveConfig()
 		}

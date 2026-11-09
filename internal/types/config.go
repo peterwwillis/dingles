@@ -10,6 +10,14 @@ import (
 // config does not name one.
 const DefaultIssuesBranch = "issues"
 
+// CurrentSchemaVersion is the config schema version written by DocumentedJSON.
+//
+// A config file with no schema_version, or with an older one, predates the
+// current format. It still loads — the pre-2.1 keys keep working — but only
+// `dingles init` rewrites it. Reads never write the file, so no command can
+// silently change the user's configuration.
+const CurrentSchemaVersion = 2
+
 // Mode is the storage mode: where issue files live in git.
 type Mode string
 
@@ -47,6 +55,9 @@ func ParseMode(s string) (Mode, error) {
 // live values next to a "_documentation" map that explains what each option
 // does and which alternative values exist.
 type Config struct {
+	// SchemaVersion is the format version this file was written with. Zero
+	// means the file predates the field: it is a pre-2.1 config.
+	SchemaVersion int `json:"schema_version"`
 	// StorageMode selects where issue files are stored: "current" (the
 	// branch you work on) or "branch" (the dedicated IssuesBranch).
 	StorageMode Mode `json:"storage_mode"`
@@ -66,8 +77,9 @@ type Config struct {
 // current branch, issue storage on "issues", and no automatic git work.
 func DefaultConfig() *Config {
 	return &Config{
-		StorageMode:  ModeCurrent,
-		IssuesBranch: DefaultIssuesBranch,
+		SchemaVersion: CurrentSchemaVersion,
+		StorageMode:   ModeCurrent,
+		IssuesBranch:  DefaultIssuesBranch,
 	}
 }
 
@@ -87,14 +99,27 @@ func (c *Config) Normalize() error {
 	return nil
 }
 
+// NeedsRewrite reports whether the config file this value was read from
+// predates the current schema, and so should be rewritten by `dingles init`.
+//
+// Normalize deliberately leaves SchemaVersion alone: only this method may turn
+// "the file on disk is old" into a decision, and only init acts on it.
+func (c *Config) NeedsRewrite() bool {
+	if c == nil {
+		return true
+	}
+	return c.SchemaVersion < CurrentSchemaVersion
+}
+
 // rawConfig mirrors config.json, including the pre-2.1 keys ("mode" and
 // "auto_sync") that older repositories still have on disk.
 type rawConfig struct {
-	StorageMode  string `json:"storage_mode"`
-	IssuesBranch string `json:"issues_branch"`
-	AutoCommit   *bool  `json:"auto_commit"`
-	AutoFetch    *bool  `json:"auto_fetch"`
-	AutoPush     *bool  `json:"auto_push"`
+	SchemaVersion int    `json:"schema_version"`
+	StorageMode   string `json:"storage_mode"`
+	IssuesBranch  string `json:"issues_branch"`
+	AutoCommit    *bool  `json:"auto_commit"`
+	AutoFetch     *bool  `json:"auto_fetch"`
+	AutoPush      *bool  `json:"auto_push"`
 
 	Mode     string `json:"mode"`
 	AutoSync *bool  `json:"auto_sync"`
@@ -140,6 +165,11 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		cfg.AutoCommit = true
 	}
 
+	// Record the version the file actually declared. An absent key stays 0 so
+	// callers can tell the file is old; Normalize never fills it in, and reads
+	// never rewrite the file.
+	cfg.SchemaVersion = raw.SchemaVersion
+
 	*c = *cfg
 	return nil
 }
@@ -147,6 +177,8 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 // configDocumentation explains every option in the config file itself, so the
 // live configuration and its documentation can never drift apart.
 var configDocumentation = map[string]string{
+	"schema_version": `Format version of this file (currently 2). A file without it predates ` +
+		`the current format: dingles still reads it, and only "dingles init" rewrites it.`,
 	"storage_mode": `"current" (default) keeps issue files on the branch you work on. ` +
 		`"branch" keeps them on the dedicated branch named by issues_branch, leaving the ` +
 		`working branch clean.`,
@@ -165,6 +197,7 @@ var configDocumentation = map[string]string{
 
 type documentedConfig struct {
 	Documentation map[string]string `json:"_documentation"`
+	SchemaVersion int               `json:"schema_version"`
 	StorageMode   Mode              `json:"storage_mode"`
 	IssuesBranch  string            `json:"issues_branch"`
 	AutoCommit    bool              `json:"auto_commit"`
@@ -183,6 +216,9 @@ func (c *Config) DocumentedJSON() ([]byte, error) {
 
 	doc := documentedConfig{
 		Documentation: configDocumentation,
+		// Writing always produces the current format, which is what makes
+		// `dingles init` the upgrade path for an old file.
+		SchemaVersion: CurrentSchemaVersion,
 		StorageMode:   cfg.StorageMode,
 		IssuesBranch:  cfg.IssuesBranch,
 		AutoCommit:    cfg.AutoCommit,

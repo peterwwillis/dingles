@@ -920,9 +920,14 @@ func cmdInit() error {
 
 	// An existing config is never clobbered: init is idempotent and --mode
 	// only takes effect when the user passes it explicitly.
+	//
+	// init is also the *only* command that rewrites config.json, so it is where
+	// a config written by an older version of dingles is upgraded in place.
 	cfg := types.DefaultConfig()
+	upgradedConfig := false
 	if existing, err := loadConfigFile(configFile); err == nil {
 		cfg = existing
+		upgradedConfig = cfg.NeedsRewrite()
 		if flagMode != "" {
 			cfg.StorageMode = mode
 		}
@@ -942,6 +947,9 @@ func cmdInit() error {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 	verbose("Config file written: %s", configFile)
+	if upgradedConfig {
+		info("Rewrote %s to schema_version %d", configFile, types.CurrentSchemaVersion)
+	}
 
 	issuesDir := filepath.Join(dinglesPath, "issues")
 	verbose("Creating issues directory at %s", issuesDir)

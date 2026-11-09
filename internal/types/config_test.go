@@ -150,7 +150,7 @@ func TestConfigDocumentedJSON(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing _documentation block: %s", data)
 	}
-	for _, key := range []string{"storage_mode", "issues_branch", "auto_commit", "auto_fetch", "auto_push"} {
+	for _, key := range []string{"schema_version", "storage_mode", "issues_branch", "auto_commit", "auto_fetch", "auto_push"} {
 		text, ok := docs[key].(string)
 		if !ok || strings.TrimSpace(text) == "" {
 			t.Errorf("option %q is not documented", key)
@@ -180,4 +180,105 @@ func TestConfigDocumentedJSONNormalizes(t *testing.T) {
 	if cfg.StorageMode != ModeCurrent || cfg.IssuesBranch != DefaultIssuesBranch {
 		t.Errorf("defaults not written: %+v", cfg)
 	}
+}
+
+// TestConfigSchemaVersion verifies the config file records the format version
+// it was written with, that a file without one is recognised as old, and that
+// nothing but DocumentedJSON (the init path) upgrades it (ding-98ba97c9).
+func TestConfigSchemaVersion(t *testing.T) {
+	t.Run("DefaultIsCurrentAndClean", func(t *testing.T) {
+		cfg := DefaultConfig()
+		if cfg.SchemaVersion != CurrentSchemaVersion {
+			t.Errorf("default schema_version = %d, want %d", cfg.SchemaVersion, CurrentSchemaVersion)
+		}
+		if cfg.NeedsRewrite() {
+			t.Error("a fresh config should not need a rewrite")
+		}
+	})
+
+	t.Run("AbsentVersionIsLegacy", func(t *testing.T) {
+		var cfg Config
+		if err := json.Unmarshal([]byte(`{"storage_mode":"branch","issues_branch":"issues"}`), &cfg); err != nil {
+			t.Fatalf("unmarshal failed: %v", err)
+		}
+		if cfg.SchemaVersion != 0 {
+			t.Errorf("absent schema_version = %d, want 0", cfg.SchemaVersion)
+		}
+		if !cfg.NeedsRewrite() {
+			t.Error("a config without schema_version should need a rewrite")
+		}
+		if cfg.StorageMode != ModeBranch || cfg.IssuesBranch != "issues" {
+			t.Errorf("current keys lost while reading a legacy file: %+v", cfg)
+		}
+	})
+
+	t.Run("PreLegacyKeysAreStillLegacy", func(t *testing.T) {
+		var cfg Config
+		if err := json.Unmarshal([]byte(`{"mode":"branch","auto_sync":true}`), &cfg); err != nil {
+			t.Fatalf("unmarshal failed: %v", err)
+		}
+		if !cfg.NeedsRewrite() {
+			t.Error("a pre-2.1 config should need a rewrite")
+		}
+		if cfg.StorageMode != ModeBranch || !cfg.AutoCommit {
+			t.Errorf("legacy keys not mapped: %+v", cfg)
+		}
+	})
+
+	t.Run("OlderVersionNeedsRewrite", func(t *testing.T) {
+		var cfg Config
+		if err := json.Unmarshal([]byte(`{"schema_version":1}`), &cfg); err != nil {
+			t.Fatalf("unmarshal failed: %v", err)
+		}
+		if !cfg.NeedsRewrite() {
+			t.Error("an older schema_version should need a rewrite")
+		}
+	})
+
+	t.Run("CurrentVersionDoesNot", func(t *testing.T) {
+		var cfg Config
+		if err := json.Unmarshal([]byte(`{"schema_version":2}`), &cfg); err != nil {
+			t.Fatalf("unmarshal failed: %v", err)
+		}
+		if cfg.NeedsRewrite() {
+			t.Error("the current schema_version must not need a rewrite")
+		}
+	})
+
+	t.Run("NormalizeLeavesTheVersionAlone", func(t *testing.T) {
+		cfg := &Config{}
+		if err := cfg.Normalize(); err != nil {
+			t.Fatalf("Normalize failed: %v", err)
+		}
+		if cfg.SchemaVersion != 0 {
+			t.Errorf("Normalize upgraded the version in memory to %d; only a rewrite may do that", cfg.SchemaVersion)
+		}
+		if !cfg.NeedsRewrite() {
+			t.Error("Normalize must not hide that the file is old")
+		}
+	})
+
+	t.Run("DocumentedJSONWritesCurrentVersion", func(t *testing.T) {
+		legacy := &Config{StorageMode: ModeBranch, IssuesBranch: "issues"}
+		data, err := legacy.DocumentedJSON()
+		if err != nil {
+			t.Fatalf("DocumentedJSON failed: %v", err)
+		}
+
+		var written map[string]any
+		if err := json.Unmarshal(data, &written); err != nil {
+			t.Fatalf("documented config is not valid JSON: %v", err)
+		}
+		if got := written["schema_version"]; got != float64(CurrentSchemaVersion) {
+			t.Errorf("written schema_version = %v, want %d", got, CurrentSchemaVersion)
+		}
+
+		var round Config
+		if err := json.Unmarshal(data, &round); err != nil {
+			t.Fatalf("written config failed to load: %v", err)
+		}
+		if round.NeedsRewrite() {
+			t.Error("a config just written by DocumentedJSON must not need a rewrite")
+		}
+	})
 }
