@@ -84,9 +84,7 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 		return nil, err
 	}
 
-	c.persist("dingles: create issue "+issue.ID, autoCommit)
-
-	return issue, nil
+	return issue, c.persist("dingles: create issue "+issue.ID, autoCommit)
 }
 
 func (c *CLI) List(status, issueType, format string, all bool) error {
@@ -174,9 +172,7 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 		return nil, err
 	}
 
-	c.persist("dingles: comment issue "+issue.ID, autoCommit)
-
-	return issue, nil
+	return issue, c.persist("dingles: comment issue "+issue.ID, autoCommit)
 }
 
 func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn []string, status, comment, author string, autoCommit, force bool) (*types.Issue, error) {
@@ -235,9 +231,7 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	if comment != "" {
 		action = "comment"
 	}
-	c.persist("dingles: "+action+" issue "+issue.ID, autoCommit)
-
-	return issue, nil
+	return issue, c.persist("dingles: "+action+" issue "+issue.ID, autoCommit)
 }
 
 func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, error) {
@@ -250,9 +244,7 @@ func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, er
 		return nil, err
 	}
 
-	c.persist("dingles: close issue "+issue.ID, autoCommit)
-
-	return issue, nil
+	return issue, c.persist("dingles: close issue "+issue.ID, autoCommit)
 }
 
 func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {
@@ -265,9 +257,7 @@ func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool
 		return nil, err
 	}
 
-	c.persist("dingles: claim issue "+issue.ID, autoCommit)
-
-	return issue, nil
+	return issue, c.persist("dingles: claim issue "+issue.ID, autoCommit)
 }
 
 func (c *CLI) Ready(format string) error {
@@ -495,9 +485,7 @@ func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
 		return err
 	}
 
-	c.persist("dingles: dep-add issue "+childID, autoCommit)
-
-	return nil
+	return c.persist("dingles: dep-add issue "+childID, autoCommit)
 }
 
 func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error {
@@ -505,9 +493,7 @@ func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error 
 		return err
 	}
 
-	c.persist("dingles: dep-remove issue "+childID, autoCommit)
-
-	return nil
+	return c.persist("dingles: dep-remove issue "+childID, autoCommit)
 }
 
 func (c *CLI) DepTree(id string, all bool) error {
@@ -614,9 +600,7 @@ func (c *CLI) Delete(id string, autoCommit, force bool) error {
 		return err
 	}
 
-	c.persist("dingles: delete issue "+id, autoCommit)
-
-	return nil
+	return c.persist("dingles: delete issue "+id, autoCommit)
 }
 
 func (c *CLI) Compact(autoCommit bool) error {
@@ -624,8 +608,7 @@ func (c *CLI) Compact(autoCommit bool) error {
 		return err
 	}
 
-	c.persist("dingles: compact issues", autoCommit)
-	return nil
+	return c.persist("dingles: compact issues", autoCommit)
 }
 
 // persist stores issue changes in git when the command asked for it with
@@ -633,29 +616,30 @@ func (c *CLI) Compact(autoCommit bool) error {
 //
 // The issue change itself is already stored, so a git failure is reported as a
 // warning: it must not turn a successful command into a failure.
-func (c *CLI) persist(message string, explicitCommit bool) {
+func (c *CLI) persist(message string, explicitCommit bool) error {
 	cfg, err := c.store.Config()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: failed to read config: %v\n", err)
-		return
+		return fmt.Errorf("issue change saved, but its git settings could not be read: %w", err)
 	}
 
 	commit := explicitCommit || cfg.AutoCommit
 	if !commit && !cfg.AutoPush {
-		return
+		return nil
 	}
 
 	if commit {
 		if err := c.store.Commit(message); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to commit: %v\n", err)
-			return
+			return fmt.Errorf("issue change saved locally but not committed: %w", err)
 		}
 	}
 	if cfg.AutoPush {
+		// The commit it would have sent already landed locally, so a failed
+		// push stays a warning.
 		if err := c.store.Push(); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: failed to push: %v\n", err)
 		}
 	}
+	return nil
 }
 
 // SyncIssues commits pending issue changes and pushes them to the remote. It
@@ -746,7 +730,9 @@ func (c *CLI) Merge(sourceBranch string, dryRun, autoCommit bool) (int, int, err
 		return merged, skipped, err
 	}
 	if !dryRun {
-		c.persist("dingles: merge issues from "+sourceBranch, autoCommit)
+		if err := c.persist("dingles: merge issues from "+sourceBranch, autoCommit); err != nil {
+			return merged, skipped, err
+		}
 	}
 	return merged, skipped, nil
 }

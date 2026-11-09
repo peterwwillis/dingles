@@ -158,35 +158,75 @@ func (g *Git) CommitToBranch(branch, message string, paths []string) error {
 		return fmt.Errorf("no paths to commit")
 	}
 
-	ref := "refs/heads/" + branch
-	parent, parentErr := g.ResolveCommit(ref)
-	hasParent := parentErr == nil
-
-	indexPath, cleanup, err := tempIndexPath()
+	tree, err := g.treeForPaths(branch, paths)
 	if err != nil {
 		return err
+	}
+
+	// The write is a compare-and-swap, so losing the race against another
+	// process loses nothing: rebuild on the new tip and try again.
+	var lastErr error
+	for attempt := 1; attempt <= commitAttempts; attempt++ {
+		lastErr = g.commitTreeOnBranch(branch, message, tree)
+		if lastErr == nil {
+			return nil
+		}
+		if !errors.Is(lastErr, errBranchMoved) {
+			return lastErr
+		}
+	}
+	return fmt.Errorf("failed to commit to %s after %d attempts: %w (another process kept moving the branch; re-run the command)",
+		branch, commitAttempts, lastErr)
+}
+
+// commitAttempts bounds the retry loop. Three is enough for a race with a
+// human-scale commit and keeps a lock-free design honest: a branch that keeps
+// moving is a real problem the caller should hear about.
+const commitAttempts = 3
+
+// errBranchMoved marks a commit that lost the compare-and-swap because another
+// process moved the branch between reading its tip and writing the commit.
+var errBranchMoved = errors.New("branch moved during commit")
+
+// treeForPaths writes a tree containing exactly paths, using a throwaway index
+// so the real index is never touched.
+func (g *Git) treeForPaths(branch string, paths []string) (string, error) {
+	indexPath, cleanup, err := tempIndexPath()
+	if err != nil {
+		return "", err
 	}
 	defer cleanup()
 
 	env := append(os.Environ(), "GIT_INDEX_FILE="+indexPath)
 
-	// Start from an empty tree so the branch holds issue files only.
-	if err := g.runEnv(env, "read-tree", "--empty"); err != nil {
-		return fmt.Errorf("failed to create empty index for %s: %w", branch, err)
+	// Start from an empty tree so the branch holds issue files only. Both
+	// plumbing calls capture their stderr, so a failure is reported through the
+	// error instead of leaking git noise into the command's output.
+	if _, err := g.outputEnv(env, "read-tree", "--empty"); err != nil {
+		return "", fmt.Errorf("failed to create empty index for %s: %w", branch, err)
 	}
 
 	// -f because issue storage is gitignored on the working branch; -A so
 	// deletions (closed issues removed by compact) are recorded too.
 	addArgs := append([]string{"add", "-f", "-A", "--"}, paths...)
-	if err := g.runEnv(env, addArgs...); err != nil {
-		return fmt.Errorf("failed to add %s to %s: %w", strings.Join(paths, ", "), branch, err)
+	if _, err := g.outputEnv(env, addArgs...); err != nil {
+		return "", fmt.Errorf("failed to add %s to %s: %w", strings.Join(paths, ", "), branch, err)
 	}
 
 	tree, err := g.outputEnv(env, "write-tree")
 	if err != nil {
-		return fmt.Errorf("failed to write tree for %s: %w", branch, err)
+		return "", fmt.Errorf("failed to write tree for %s: %w", branch, err)
 	}
-	tree = strings.TrimSpace(tree)
+	return strings.TrimSpace(tree), nil
+}
+
+// commitTreeOnBranch commits a prepared tree on top of the branch's current
+// tip. A lost compare-and-swap comes back as errBranchMoved; an unchanged tree
+// is not a failure, it simply has nothing to record.
+func (g *Git) commitTreeOnBranch(branch, message, tree string) error {
+	ref := "refs/heads/" + branch
+	parent, parentErr := g.ResolveCommit(ref)
+	hasParent := parentErr == nil
 
 	if hasParent {
 		parentTree, err := g.output("rev-parse", parent+"^{tree}")
@@ -215,8 +255,8 @@ func (g *Git) CommitToBranch(branch, message string, paths []string) error {
 	if hasParent {
 		expected = parent
 	}
-	if err := g.run("update-ref", ref, commit, expected); err != nil {
-		return fmt.Errorf("failed to update %s: %w", ref, err)
+	if _, err := g.output("update-ref", ref, commit, expected); err != nil {
+		return fmt.Errorf("%w: %v", errBranchMoved, err)
 	}
 	return nil
 }

@@ -768,3 +768,38 @@ func TestCLI_ExpectVersion(t *testing.T) {
 		t.Fatalf("the matching version should be accepted: %v", err)
 	}
 }
+
+// TestCLI_RequestedCommitFailureIsAnError verifies the command no longer
+// downgrades a requested commit to a warning: it exits with an error and says
+// the change is stored locally only (ding-70efd32d).
+func TestCLI_RequestedCommitFailureIsAnError(t *testing.T) {
+	cli := newTestCLI(t) // branch store without git: committing cannot work
+
+	_, err := cli.Create("Uncommittable", "", string(types.TypeTask), "", "", 2, nil, nil, true, false)
+	if err == nil {
+		t.Fatal("a requested commit that failed must be an error")
+	}
+	if !strings.Contains(err.Error(), "not committed") {
+		t.Errorf("error should say the change was not committed: %v", err)
+	}
+
+	// The issue itself was still written: the failure is about its git home.
+	var listErr error
+	out := captureStdout(func() { listErr = cli.List("", "", "json", false) })
+	if listErr != nil {
+		t.Fatalf("list failed: %v", listErr)
+	}
+	if !strings.Contains(out, "Uncommittable") {
+		t.Errorf("the issue should have been stored locally:\n%s", out)
+	}
+}
+
+// TestCLI_NoCommitMeansNoGitWork verifies the default path stays quiet when
+// nothing asked for a commit.
+func TestCLI_NoCommitMeansNoGitWork(t *testing.T) {
+	cli := newTestCLI(t)
+
+	if _, err := cli.Create("Local only", "", string(types.TypeTask), "", "", 2, nil, nil, false, false); err != nil {
+		t.Fatalf("a create without --commit must not touch git: %v", err)
+	}
+}
