@@ -4,7 +4,7 @@
   "description": "## Problem\n\nThere is no cheap way to ask \"is this repository's issue storage healthy?\".\nDiagnosing the Reinvestment drift took a dozen git commands by hand\n(`git ls-tree` per branch, `git diff` against the storage branch, `.gitignore`\ninspection, `state.json` comparison). Neither an agent nor CI has a single\ncommand that answers it.\n\n## Decision (agreed in review)\n\n`dingles status` is the **read-only checker**. It renders the store-owned\n`Health()` findings and nothing else; it never mutates anything.\n\nDivision of labour, agreed explicitly: `status` checks, `doctor` repairs. `status`\nmust not grow `--fix`, and `doctor` must not grow its own checks.\n\nOutput: storage mode, storage branch, every finding with its message and repair\nhint, pending (uncommitted) issue changes, ahead/behind the remote when one\nexists. `--format json` for agents, table for humans (matching `list`).\n\nExit codes follow the repository-wide rule and nothing more: **0 when the report\nwas produced, 1 only if the command itself failed** (git unavailable, not a\nrepository, unreadable config). Findings never change the exit code.\n\n## Acceptance criteria\n\n- `status` on a healthy repo prints mode + branch + \"no problems found\" and\n  exits 0.\n- `status` on a drifted repo lists each finding with its repair hint and still\n  exits 0.\n- `status --format json` emits a stable, documented shape.\n- `status` writes nothing: no files, no refs, no index changes (assert with a\n  clean `git status` and unchanged branch tips before/after).\n\n## Tests\n\n- Unit: renderer over synthetic findings (table + JSON), no git needed.\n- E2E: healthy repo, drifted repo (tracked cache + missing ignore entry), and a\n  `--format json` shape assertion; plus an assertion that the working tree and\n  every branch tip are byte-identical before and after `status`.\n\n## Docs\n\n`README.md` → Commands: `status` with its options and exit-code note.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "depends_on": [
     "ding-04413c9f"
@@ -22,7 +22,9 @@
     }
   ],
   "created_at": "2026-11-09T01:43:26.581402561Z",
-  "updated_at": "2026-11-09T02:12:38.542455471Z",
-  "version": 3,
-  "hash": "bdb8a7772a0cf2d35bb72364c058ff6d45ac00c148ce306ddbed6d39534d716a"
+  "updated_at": "2026-11-09T02:14:35.162180621Z",
+  "closed_at": "2026-11-09T02:14:35.162180621Z",
+  "closed_reason": "Read-only status rendering Health(): table and --format json with a stable published shape, repairs named per finding, exit 0 whenever the report is produced. getCLI's warning is suppressed for commands that render findings themselves. Verified against this repo (reports its legacy config, tracked event log and 21 unpushed issue commits) and proven non-mutating by an e2e before/after snapshot of git status and every ref.",
+  "version": 4,
+  "hash": "f9616a29fde7173d2febcdc86498977684fa40a5ca05ee7c3920148ba4789f45"
 }
