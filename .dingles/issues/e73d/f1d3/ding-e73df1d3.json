@@ -1,0 +1,16 @@
+{
+  "id": "ding-e73df1d3",
+  "title": "tests: commit vs push failure surfaces, status error path and -q",
+  "description": "## Problem\n\nThe rule \"a requested commit that cannot be made is an error, a failed push is a\nwarning\" was implemented in one place (`CLI.persist`) and tested only on one of\nits four paths:\n\n- **`--sync` push failure.** Untested. The required behaviour: the commit lands\n  on the storage branch, the push failure is a warning on stderr, and the command\n  exits 0 — because the commit it was asked to make did happen.\n- **`auto_commit: true` from config.** Untested. Only `--commit` (the explicit\n  flag) is covered at CLI level; the config path must fail identically, exit 1\n  with \"issue change saved locally but not committed\".\n- **`status` reporting failure.** Untested. `status` must exit 1 when it cannot\n  produce a report (store/config unreadable), which is the only documented reason\n  it may ever exit non-zero.\n- **`-q`.** Registered as a shorthand for `--quiet` in the global parser and\n  nowhere tested; a typo in the flag case would be invisible.\n\n## Scope\n\n- E2E: a local bare origin whose `issues` branch is made unpushable (e.g. a\n  pre-receive hook that rejects, or a remote URL pointing at a directory with no\n  write permission) → `create --commit --sync` exits 0, the issue is on the\n  storage branch, and stderr carries the push warning.\n- E2E: `auto_commit: true` with git unavailable (`--no-git`) → command exits 1\n  with the \"saved locally but not committed\" message; the issue is still listed.\n- E2E: `status` with an unreadable `config.json` (chmod 000) or with\n  `config.json` replaced by a directory → exits 1, message names the problem.\n- E2E: a drifted repository (the `driftStorage` fixture) with `-q` instead of\n  `--quiet` → no drift warning, command output intact.\n\n## Acceptance criteria\n\n- No test mocks git: every failure is produced by a real repository state.\n- The `auto_commit` case asserts exit code *and* that the issue exists, so the\n  \"change landed, commit did not\" distinction is proven, not assumed.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "tags": [
+    "tests",
+    "git"
+  ],
+  "created_at": "2026-11-09T02:56:21.323987715Z",
+  "updated_at": "2026-11-09T02:56:21.323987715Z",
+  "version": 1,
+  "hash": "18f1641ba7c87aa804b4d53461121269e2d5ff891d6d812e1d85b82eda9dec2a"
+}
