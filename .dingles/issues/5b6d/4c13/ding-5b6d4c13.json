@@ -4,7 +4,7 @@
   "description": "## Problem\n\nAfter the storage-health work lands, the documentation will describe the old\nworld: README's command list has no `status`/`doctor`, its exit-code section is\njust \"0 success / 1 error\", the config options have no `schema_version`, and\nneither README nor `DESIGN.md` states the invariant that made the Reinvestment\nbug possible — that `.dingles/issues/` is a *cache* of the storage branch and\nmust never be committed to a code branch.\n\nThe injected agent template (`getAgentsTemplate` in `cmd/dingles/main.go`, the\nblock written into a consumer's `AGENTS.md` by `init --agents`) is the text\nagents actually read, and it currently says nothing about the cache.\n\n## Decision (agreed in review)\n\nOne docs ticket, landing last, describing what actually shipped.\n\n- `README.md`: Commands menu gains `status` and `doctor` with their options;\n  Configuration/Config Options gains `schema_version`; Exit Codes restated as\n  \"0 = the command did its job, 1 = the command errored\" with the note that\n  findings never change the exit code; Git Hooks section gains the warning that\n  `dingles hooks` installs inert stubs and, with `--shared`, sets\n  `core.hooksPath`, bypassing a repository's own hooks — use it only in repos\n  without their own hooks.\n- `DESIGN.md`: new \"Storage invariants and health\" section — the working copy is\n  a cache, the eight drift conditions, which are warning-only, which\n  `doctor --fix` repairs and which need `--fix-branches`, and the backup-ref\n  contract.\n- `getAgentsTemplate`: one line stating that `.dingles/issues/` is a cache and\n  must never be committed; if it shows up in `git status`, the ignore entries are\n  missing and `dingles doctor` fixes it.\n- `CHANGELOG.md`: entries accumulate per ticket as they land; this ticket only\n  verifies the section reads coherently before the single release.\n\n## Acceptance criteria\n\n- `dingles --help` output and README's command list agree (same commands, same\n  flags), including `--quiet`.\n- Every flag added by the preceding tickets is documented exactly once, with the\n  same wording as `--help`.\n- Exit-code documentation matches observed behaviour for `status`, `doctor` and\n  an explicitly requested failing commit.\n- `init --agents` in a scratch repo writes the cache line into `AGENTS.md`, and\n  re-running it does not duplicate the block (marker-based update).\n- `go vet ./...` and `go test ./...` still pass; docs contain no stale flag.\n\n## Tests\n\n- E2E: `init --agents` twice in a temp repo → the AGENTS block appears once and\n  contains the cache line.\n- Manual/scripted cross-check: parse `--help` for each command and assert every\n  documented flag appears in README (a small table test is enough).\n\n## Docs\n\nThis ticket *is* the docs. It also carries the final consistency pass before the\nsingle release.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "depends_on": [
     "ding-70efd32d"
@@ -21,7 +21,9 @@
     }
   ],
   "created_at": "2026-11-09T01:43:26.887578826Z",
-  "updated_at": "2026-11-09T02:38:19.735711202Z",
-  "version": 3,
-  "hash": "d24d0c5160cc29eb7abb1407713f9fa811a04040ce2202176cabc5e98cec60b7"
+  "updated_at": "2026-11-09T02:40:39.553502109Z",
+  "closed_at": "2026-11-09T02:40:39.553502109Z",
+  "closed_reason": "README documents status/doctor, --quiet/--mode, the claim guard flags, schema_version, storage health and the real exit-code contract; DESIGN.md gains the invariants section with all eight finding codes and the repair/backup-ref split; the injected AGENTS template states the cache rule. Cross-checked by an e2e test asserting every new flag appears in both --help and README, plus init --agents idempotency.",
+  "version": 4,
+  "hash": "f7d3582554471653989e36168bcfda731bf8a22df0a48be6640ceda94c67c4a0"
 }
