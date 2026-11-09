@@ -5,13 +5,16 @@
   "type": "task",
   "priority": 1,
   "status": "open",
+  "depends_on": [
+    "ding-98ba97c9"
+  ],
   "tags": [
     "storage",
     "health",
     "cli"
   ],
   "created_at": "2026-11-09T01:43:26.503723467Z",
-  "updated_at": "2026-11-09T01:43:26.503723467Z",
-  "version": 1,
-  "hash": "f618143ecd4f90c7ee017b20c98644328c104faf13988382699117f64afb7815"
+  "updated_at": "2026-11-09T01:43:29.577452171Z",
+  "version": 2,
+  "hash": "fde0a9d20d0d653c1fc4221623b2b88497ef9c2b20631fcdbe3df927c9aff493"
 }
