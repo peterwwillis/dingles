@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.1.0 (2026-11-08)
+
+### Features
+
+- dingles doctor repairs storage drift (ding-c191b8a7) (72dc990)
+- dingles status reports storage health read-only (ding-ab9ffdb9) (6965fe8)
+- storage health checks and a per-command drift warning (ding-04413c9f) (7654c64)
+- config schema_version with init as the only rewrite path (ding-98ba97c9) (c2a7f44)
+
+### Fixes
+
+- retry a lost compare-and-swap, and fail a commit that was asked for (ding-70efd32d) (e4dbfac)
+- refuse to claim, start or close a ticket another assignee holds (ding-ede2988b) (aa91f68)
+- release script dirty-tree check, exact changelog match, checksums, curl -fsSL (1f938b6)
+- release.sh builds and publishes from the tagged commit (5853788)
+- release.sh publishes only versions already pushed to origin; never pushes (7588fab)
+
+### Other changes
+
+- storage health, status/doctor, schema_version and exit codes (ding-5b6d4c13) (282bbda)
+- describe checksum artifacts and self-loaded token in release docs (8ed34c6)
+- Fix release (2ffa6d0)
+- Load .env (ef95ac2)
+- Reuse token if passed (7335321)
+
 ## v2.0.1 (2026-11-06)
 
 ### Fixes
