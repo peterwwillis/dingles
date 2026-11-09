@@ -51,10 +51,26 @@ func TestDinglesE2E_AgentsTemplateRules(t *testing.T) {
 	for _, want := range []string{
 		"NEVER read, grep, or parse the `.dingles/` store directly",
 		"`dingles update --status <open|in_progress|closed>`",
+		"`.dingles/issues/` and",
+		"`dingles doctor --fix`",
 	} {
 		if !strings.Contains(agentsText, want) {
 			t.Errorf("AGENTS.md missing rule: %q\n---\n%s", want, agentsText)
 		}
+	}
+
+	// Re-running init --agents must update the block in place, not stack copies.
+	again := exec.Command(dinglesBin, "init", "--agents")
+	again.Dir = tmpDir
+	if out, err := again.CombinedOutput(); err != nil {
+		t.Fatalf("second init --agents failed: %v\n%s", err, out)
+	}
+	second, err := os.ReadFile(filepath.Join(tmpDir, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(second), "<!-- BEGIN DINGLES INTEGRATION -->"); got != 1 {
+		t.Errorf("AGENTS.md holds %d dingles blocks, want 1:\n%s", got, second)
 	}
 
 	readme, err := os.ReadFile(filepath.Join(tmpDir, ".dingles", "README.md"))

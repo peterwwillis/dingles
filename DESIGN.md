@@ -103,7 +103,8 @@ JSON.
 
 ```json
 {
-  "_documentation": { "storage_mode": "...", "issues_branch": "...", "auto_commit": "...", "auto_fetch": "...", "auto_push": "..." },
+  "_documentation": { "schema_version": "...", "storage_mode": "...", "issues_branch": "...", "auto_commit": "...", "auto_fetch": "...", "auto_push": "..." },
+  "schema_version": 2,
   "storage_mode": "current",
   "issues_branch": "issues",
   "auto_commit": false,
@@ -114,6 +115,7 @@ JSON.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
+| `schema_version` | `2` | Format version of the file. A file without it predates the current format; `init` is the only command that rewrites it |
 | `storage_mode` | `current` | `current` or `branch` |
 | `issues_branch` | `issues` | Branch used in branch mode (any name) |
 | `auto_commit` | `false` | Commit after every mutating command |
@@ -326,6 +328,64 @@ Dingles includes shell scripts for git hooks that ensure issues stay synced. Hoo
 - **post-merge**: nothing to do — the next command refreshes the issue working copy
 
 Hooks can be installed locally (`.git/hooks/`) or shared (`.dingles-hooks/` with `core.hooksPath`).
+
+## Storage Invariants And Health
+
+Branch mode rests on one invariant: **`.dingles/issues/` is a cache of the
+storage branch, not data of its own.** Everything else follows from it — the
+working copy is ignored by git, never committed to a code branch, and refreshed
+from the branch before each command.
+
+Eight conditions can break that invariant, and they can do it silently: one real
+repository ran for months with branch mode active, the storage branch correct,
+and 115 issue files committed to code branches with nothing in `.gitignore` to
+stop the next `git add -A`. The CLI said nothing, because nothing checked.
+
+So the store owns one detector, `Health()`, and the three ways findings surface
+are renderers over it: the per-command warning, `dingles status`, and
+`dingles doctor`. They cannot disagree about what is wrong, because there is
+only one answer.
+
+| Code | Severity | Meaning |
+|------|----------|---------|
+| `tracked-issue-cache` | warning | `.dingles/issues` or `.dingles/state.json` tracked on the working branch |
+| `missing-ignore-entries` | warning | no ignore rule covers the working copy, so `git add -A` stages it |
+| `legacy-config` | warning | `config.json` predates `schema_version: 2` |
+| `missing-storage-branch` | warning | branch mode configured, storage branch absent: issues exist only locally |
+| `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
+| `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
+| `pending-issue-changes` | info | the working copy has changes not on the storage branch |
+| `remote-divergence` | info | the storage branch is ahead of or behind `origin/<branch>` |
+
+Severity decides who says what. The per-command warning prints the **warnings**
+once per process on stderr and never changes the exit code; `status` prints every
+finding and exits successfully whenever it produced the report; `doctor` repairs.
+
+### Repairs
+
+`doctor --fix` performs the repairs that touch only the index, `.gitignore` and
+`config.json`:
+
+- append the ignore entries, then untrack the cache (`git rm -r --cached`); the
+  files stay on disk because they *are* the cache
+- rewrite an old `config.json` in the documented current format
+- remove a leftover `events.jsonl`, untracking it first when git tracks it
+
+`doctor --fix --fix-branches` adds the ref surgery, behind an explicit flag
+because a moved ref is shared with every clone that fetches it:
+
+- create a missing storage branch by committing the working copy to it
+- trim a storage branch that still carries code, with a normal commit on top of
+  the old tip — history is preserved — and the old tip saved as
+  `refs/dingles/backup/<branch>-<timestamp>`
+
+`doctor` never pushes. Sharing issues stays an explicit `--sync` / `auto_push`
+decision; a health check that moves a remote ref is not a health check.
+
+Both `status` and `doctor` are read-only when they are not repairing, by
+construction: they use git queries only (`ls-files`, `check-ignore`, `ls-tree`,
+`rev-list`) and never refresh, commit or write, so running `status` from an agent
+loop is a handful of git calls.
 
 ## Workflow
 

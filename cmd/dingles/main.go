@@ -1186,7 +1186,13 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 		"**State changes:** `claim` moves an issue to in_progress, `close` closes it,\n" +
 		"and every other transition — including reopening — is\n" +
 		"`dingles update --status <open|in_progress|closed>`. Set priority with\n" +
-		"`dingles update --priority`, reassign with `dingles claim --assignee`.\n\n" +
+		"`dingles update --priority`, reassign with `dingles claim --assignee`.\n" +
+		"A ticket another assignee holds is refused, not silently taken over: use\n" +
+		"`--force` to take it over deliberately.\n\n" +
+		"**The issue working copy is a cache.** `.dingles/issues/` and\n" +
+		"`.dingles/state.json` mirror the storage branch; never commit them. If they\n" +
+		"appear in `git status`, the ignore entries are missing — `dingles doctor --fix`\n" +
+		"repairs it, and `dingles status` reports it.\n\n" +
 		"<!-- END DINGLES INTEGRATION -->\n"
 }
 

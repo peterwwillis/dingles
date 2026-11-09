@@ -60,6 +60,8 @@ dingles update --status open ding-abc123
 | `dingles close <id>` | Close an issue |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
 | `dingles ready` | List issues with no blockers |
+| `dingles status [--format json]` | Report issue-storage health (read-only) |
+| `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
 | `dingles stats` | Show statistics |
 | `dingles dep add/remove` | Manage dependencies |
 | `dingles tree [id]` | Show dependency tree |
@@ -75,8 +77,10 @@ dingles update --status open ding-abc123
 
 - `--help` - Show help
 - `--verbose` - Show verbose messages
-- `--debug` - Show debug messages
+- `--debug` - Show debug messages (implies `--verbose`)
+- `--quiet` - Suppress storage warnings and non-essential messages
 - `--no-git` - Disable git integration
+- `--mode current|branch` - Override the configured storage mode for one command
 
 ### Init Options
 
@@ -139,10 +143,46 @@ Options:
   --comment string      Add a progress comment
   --comment-file string Read comment from a file ('-' for stdin)
   --author string       Comment author (defaults to $USER)
+  --if-unassigned       Refuse if the issue already has an assignee
+  --expect-version int  Refuse unless the issue is at this version
   --commit              Auto-commit changes
-  --force               Force operation (override conflicts)
+  --force               Take the issue over even if someone else holds it
   --edit                Open editor to edit full issue
 ```
+
+### Claim Options
+
+```bash
+dingles claim [options] <issue-id>
+
+Options:
+  --assignee string      Who to assign it to (default: $USER)
+  --comment string       Add a comment with the claim
+  --comment-file string  Read comment from file ('-' for stdin)
+  --from-file string     Same as --comment-file for claim
+  --author string        Comment author (defaults to $USER)
+  --if-unassigned        Refuse if the issue already has an assignee
+  --expect-version int   Refuse unless the issue is at this version
+  --commit               Auto-commit changes
+  --sync                 Commit and push changes
+  --force                Take the issue over even if someone else holds it
+```
+
+#### Ownership
+
+A ticket someone else holds is never silently taken over. `claim`,
+`update --status in_progress` and `close` refuse when the issue's assignee is
+set and differs from the acting identity (`--assignee` when given, otherwise
+`$USER`), naming the current holder. `--force` is the deliberate override.
+
+- `--if-unassigned` refuses an issue that already has *any* assignee, even you —
+  what a loop wants when it should only pick up free work.
+- `--expect-version N` refuses unless the issue is still at version `N`, so a
+  read, a decision and a write cannot straddle somebody else's change. `--force`
+  does not relax it: the version is an assertion about state, not a claim of
+  ownership.
+- An ordinary field update (title, priority, a comment) is not a takeover and is
+  not guarded.
 
 ### Close Options
 
@@ -150,11 +190,13 @@ Options:
 dingles close [options] <issue-id>
 
 Options:
-  --reason string       Reason for closing
-  --from-file string    Read the close reason from file ('-' for stdin)
-  --commit              Auto-commit changes
-  --sync                Commit and push changes
-  --force               Force operation (override conflicts)
+  --reason string         Reason for closing
+  --from-file string      Read the close reason from file ('-' for stdin)
+  --if-unassigned         Refuse if the issue already has an assignee
+  --expect-version int    Refuse unless the issue is at this version
+  --commit                Auto-commit changes
+  --sync                  Commit and push changes
+  --force                 Close it even if someone else holds it
 ```
 
 ### Long Text from a File
@@ -371,6 +413,14 @@ dingles hooks --shared
 
 The `--shared` option is useful for teams because the hooks are stored in `.dingles-hooks/` which can be committed to the repository, ensuring all team members have the same hooks.
 
+**If the repository already has hooks** — a pre-commit that runs your test or
+docs gates, say — `dingles hooks` moves the existing file aside to
+`<hook>.backup-<timestamp>` and installs its own, and `--shared` goes further by
+setting `core.hooksPath`, which bypasses `.git/hooks` entirely. Dingles' own
+hooks are inert by design (`exit 0`, except the current-mode pre-push check),
+because dingles writes and commits issue changes itself — so in a repository
+with its own hooks, the usual answer is not to install these at all.
+
 ### Hook Behavior
 
 The hooks are deliberately small, because dingles writes issue changes as
@@ -396,12 +446,14 @@ up.
 ```json
 {
   "_documentation": {
+    "schema_version": "Format version of this file (currently 2). …",
     "storage_mode": "\"current\" (default) keeps issue files on the branch you work on. …",
     "issues_branch": "Branch that stores issue files when storage_mode is \"branch\" (default \"issues\"). …",
     "auto_commit": "true commits issue changes to their git home after every command …",
     "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files …",
     "auto_push": "true pushes issue commits to the remote …"
   },
+  "schema_version": 2,
   "storage_mode": "current",
   "issues_branch": "issues",
   "auto_commit": false,
@@ -414,6 +466,7 @@ up.
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `schema_version` | `2` | Format version of the file. A file without it predates the current format; `dingles init` rewrites it, and no other command writes `config.json` |
 | `storage_mode` | `current` | `current`: issue files live on the branch you work on. `branch`: they live on a dedicated branch |
 | `issues_branch` | `issues` | Branch that stores issue files when `storage_mode` is `branch` |
 | `auto_commit` | `false` | Commit issue changes after every command that changes an issue |
@@ -423,7 +476,10 @@ up.
 `dingles init` never resets an existing config; pass `--mode current` or
 `--mode branch` to switch modes. `--mode jsonl` is accepted as an alias for
 `current`, and config files from before 2.1 (`mode` / `auto_sync`) are still
-read correctly — `auto_sync: true` maps onto `auto_commit`.
+read correctly — `auto_sync: true` maps onto `auto_commit`. Such a file is
+reported by `dingles status` as `legacy-config`, and `dingles init` (or
+`dingles doctor --fix`) rewrites it in the documented format; running a normal
+command never rewrites your configuration.
 
 ### Storage Modes
 
@@ -438,6 +494,29 @@ from the storage branch and commits back to it. Clones hydrate automatically —
 no `git checkout issues` needed, ever.
 
 See [DESIGN.md](DESIGN.md) for the details.
+
+### Storage Health
+
+Because the issue working copy is a cache of the storage branch, dingles checks
+that it is treated like one. A real repository had branch mode active, the
+storage branch correct, and 115 issue files committed to code branches with
+nothing in `.gitignore` — silently, for months. Now:
+
+```bash
+dingles status             # read-only: mode, branch, every finding with its fix
+dingles status --format json
+dingles doctor             # the findings as a repair plan; changes nothing
+dingles doctor --fix       # untrack the cache, add the .gitignore entries, rewrite
+                           # an old config.json, remove a leftover events.jsonl
+dingles doctor --fix --fix-branches
+                           # also create/trim the storage branch; the old tip is
+                           # kept as refs/dingles/backup/<branch>-<timestamp>
+```
+
+Ordinary commands warn once on stderr when a finding that can pollute the
+repository is present, and `--quiet` silences that warning. `doctor` never
+pushes. See [DESIGN.md](DESIGN.md#storage-invariants-and-health) for the full
+list of findings and repairs.
 
 ### Sync Behavior
 
@@ -460,8 +539,15 @@ not touched, and `auto_fetch` additionally fetches from the remote first.
 
 ## Exit Codes
 
-- `0` - Success
-- `1` - Error
+- `0` - The command did what it was asked to do
+- `1` - The command errored
+
+Findings are not errors. `status` exits 0 whenever it produced its report, even
+when there is plenty to report, and the storage warning on stderr never changes
+the exit code of a command that succeeded. What *is* an error is a commit the
+command was asked to make (`--commit`, `--sync` or `auto_commit`) that could not
+be made: the change is stored locally, the branch does not have it, and the
+command says so instead of warning and exiting 0.
 
 ## Help
 
