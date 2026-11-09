@@ -5,11 +5,14 @@
   "type": "task",
   "priority": 2,
   "status": "open",
+  "depends_on": [
+    "ding-70efd32d"
+  ],
   "tags": [
     "docs"
   ],
   "created_at": "2026-11-09T01:43:26.887578826Z",
-  "updated_at": "2026-11-09T01:43:26.887578826Z",
-  "version": 1,
-  "hash": "892db42186ac20989896bc5604d48b24b94b5da88a8e407f0f83cf3792db1aec"
+  "updated_at": "2026-11-09T01:43:29.952953737Z",
+  "version": 2,
+  "hash": "a232ef1c33f06fa18b9a8ac9d33de5f46af9d8d820718865268653a21eba7190"
 }
