@@ -4,7 +4,8 @@
   "description": "## Problem\n\nDetecting drift is only half of it: the repair is a sequence of git commands that\nan operator (or an agent) has to get right, and getting it wrong loses work. The\nrepairs needed for the Reinvestment case were: append two `.gitignore` entries,\n`git rm -r --cached` three paths, and rewrite a legacy config — per code branch.\n\n## Decision (agreed in review)\n\n`dingles doctor` is the **repair** entry point; it holds no checks of its own and\nrenders/remediates the store-owned `Health()` findings.\n\n- `doctor` (no flag): reports each finding and the repair it would perform. Read\n  only. Exit 0 when the report was produced.\n- `doctor --fix`: performs the **routine** repairs — append the missing\n  `.gitignore` entries (`.dingles/issues/`, `.dingles/state.json`), untrack the\n  cache paths (`.dingles/issues`, `.dingles/state.json`, `.dingles/events.jsonl`)\n  with `git rm -r --cached` so the files stay on disk, rewrite `config.json` to\n  the documented schema with `schema_version: 2`. No refs are touched.\n- `doctor --fix --fix-branches`: additionally performs **ref surgery** — create\n  the storage branch as an issues-only orphan when it is missing, and trim a\n  storage branch whose tip carries non-issue files by pointing the ref at a new\n  issues-only commit built from the working copy. The previous tip is preserved\n  as `refs/dingles/backup/\u003cbranch\u003e-\u003ctimestamp\u003e` before the ref is moved.\n\nSafety rules, all agreed: `--fix-branches` is required for anything that moves a\nref (ref surgery is never implied by `--fix`); dingles **never pushes** from\n`doctor`; the backup ref is written before the update; re-running is idempotent\nand reports \"nothing to repair\" once clean.\n\nExit codes, per the repository rule and nothing more: 0 when every requested\nrepair succeeded, 1 when a repair errored (with the reason printed). A finding\nthat simply could not be repaired automatically is reported, not turned into a\nfailure.\n\n## Acceptance criteria\n\n- On a healthy repo: `doctor` prints nothing to repair, exits 0; `--fix` is a\n  no-op and leaves every ref and file untouched.\n- On a drifted repo: `--fix` appends the ignore entries, untracks the cache\n  (files remain on disk), rewrites the config, and a following `status` is clean.\n- `--fix-branches` creates a missing storage branch as an orphan (parentless,\n  issues-only tree) and trims a code-carrying branch, leaving\n  `refs/dingles/backup/\u003cbranch\u003e-\u003ctimestamp\u003e` pointing at the old tip.\n- No repair ever pushes: a bare `origin` is byte-identical afterwards.\n- Second run is a no-op.\n\n## Tests\n\n- Unit: each repair function on a temp repo, including the backup-ref name and\n  the \"tip unchanged\" assertion.\n- E2E: tracked-cache repo → `--fix` → `status` clean and `git status` shows only\n  the untracking; code-carrying `issues` branch → `--fix-branches` → storage tip\n  is issues-only, backup ref exists, working branch untouched; missing branch →\n  created as orphan with no parent.\n\n## Docs\n\n`README.md` → Commands: `doctor`, `--fix`, `--fix-branches`, and the backup-ref\nnote. `DESIGN.md` → health section links each finding to its repair path.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "depends_on": [
     "ding-ab9ffdb9"
   ],
@@ -12,8 +13,16 @@
     "cli",
     "repair"
   ],
+  "comments": [
+    {
+      "id": "cmt-8d141319",
+      "author": "peterw",
+      "body": "Starting: doctor plan/fix, bounded --fix (ignore entries, untrack cache, config rewrite, stray event log) and --fix-branches (create/trim storage branch behind a backup ref), never pushing.",
+      "created_at": "2026-11-09T02:14:50.548180412Z"
+    }
+  ],
   "created_at": "2026-11-09T01:43:26.656382902Z",
-  "updated_at": "2026-11-09T01:43:29.726658102Z",
-  "version": 2,
-  "hash": "022b8c595764408bce5270887b3f6182d1f1e0fca8b59f52d74ff7347d45d9ac"
+  "updated_at": "2026-11-09T02:14:50.548186924Z",
+  "version": 3,
+  "hash": "001c941f5b99c365a1bf8547ceb9591d9ad0e111b797dd4208b48f77ef8d5e4b"
 }
