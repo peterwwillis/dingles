@@ -1,0 +1,16 @@
+{
+  "id": "ding-ed914abe",
+  "title": "feat: warn when config schema_version is newer than this build",
+  "description": "## Problem\n\n`schema_version` was added so dingles can tell that a config predates the current\nformat. It only looks backwards: `Config.NeedsRewrite` is\n`SchemaVersion \u003c CurrentSchemaVersion`, so a file written by a **newer** dingles\n(`\"schema_version\": 3`) is treated as current — no finding, no warning, no note\nin `status` or `doctor`.\n\nThat is the dangerous direction. A user who ran a newer dingles on the same\nrepository and then downgraded (two machines, an older binary on PATH, a\n`go install` from a branch) gets a config this build does not fully understand,\nand nothing says so. Today the only visible symptom would be a key silently\nignored.\n\nThis is a behaviour gap, not just a missing test: there is no `schema-ahead`\nfinding to test yet. It was found while reviewing test coverage for this batch.\n\n## Proposed behaviour (confirm before implementing)\n\n- New finding `schema-ahead`, `SeverityWarning` (the file may carry options this\n  build ignores), message naming both versions, repair: \"upgrade dingles, or\n  `dingles doctor` will not rewrite a newer file\".\n- `doctor --fix` must **never** rewrite a file whose `schema_version` is newer\n  than this build: downgrading someone's config is worse than leaving it.\n- `NeedsRewrite` keeps its meaning (\"older than me\") and a new\n  `SchemaAhead()` (or a three-way comparison) carries the new case, so the two\n  cannot be confused.\n- Warning text must appear in the per-command warning too, once, like the other\n  findings.\n\n## Scope\n\n- `internal/types`: three-way schema comparison with tests for older / current /\n  newer / absent.\n- `internal/store`: `schema-ahead` finding for both stores.\n- `internal/commands`: `doctor --fix` declines the newer file (reports it, exit 0,\n  file byte-identical).\n- E2E: write `\"schema_version\": 99`, run a normal command (warning on stderr),\n  `status` (finding present), `doctor --fix` (file unchanged, message explains\n  why).\n- Docs: one line in the README config section and the DESIGN.md invariants table.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "tags": [
+    "config",
+    "health"
+  ],
+  "created_at": "2026-11-09T02:56:21.396724282Z",
+  "updated_at": "2026-11-09T02:56:21.396724282Z",
+  "version": 1,
+  "hash": "79dfe6d0a4f92f4c81323f3cbc95fc8f082a595fdb5a257121b2f8f180ac4814"
+}
