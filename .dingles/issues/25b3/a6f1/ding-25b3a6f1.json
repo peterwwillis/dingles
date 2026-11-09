@@ -1,0 +1,16 @@
+{
+  "id": "ding-25b3a6f1",
+  "title": "tests: cover the remote-divergence finding, current mode, and --no-git",
+  "description": "## Problem\n\nThe storage-health detector shipped with eight finding codes, but one of them\nhas never been produced by any test:\n\n- **`remote-divergence`** appears only in `internal/store/health.go` and\n  `DESIGN.md`. Neither `git.RemoteDivergence` nor the finding has a test, so the\n  `ahead`/`behind` mapping (`rev-list --left-right --count remote...local`) and\n  the \"no remote / never fetched ⇒ no finding\" rule are unverified.\n\nAlso unverified is the *current storage mode* side of the commands that render\nthe detector: `JSONLStore.Health` is unit-tested for its mode field, but\n`dingles status` and `dingles doctor` have never been run against a\n`storage_mode: current` repository, so the output shape for that mode (mode line,\nno storage-branch line, \"No problems found.\" / \"Nothing to repair.\") is untested.\n\nFinally, the `--no-git` path: with no git client the store must skip the\ngit-backed checks instead of failing.\n\n## Scope\n\n- Unit: `git.RemoteDivergence` against a bare origin — local ahead by N, behind\n  by M, both, and equal; no remote configured ⇒ 0/0; remote branch never fetched\n  ⇒ 0/0 (this is the documented \"never a finding by itself\" rule).\n- Store: a divergent storage branch produces `remote-divergence` with\n  `SeverityInfo`, and `HealthReport.Warnings()` stays empty for it (the\n  per-command warning must not nag about unpushed commits).\n- E2E: `status` and `doctor` in `storage_mode: current` — mode line is\n  `current`, there is no storage-branch line, healthy output is \"No problems\n  found.\" / \"Nothing to repair.\", and `status --format json` reports\n  `\"storage_branch\"` absent.\n- E2E: branch mode with `--no-git` — `status` still exits 0 and produces a\n  report instead of erroring.\n\n## Acceptance criteria\n\n- Each new test fails if the corresponding code is reverted (verify by\n  temporarily breaking the `ahead`/`behind` swap, the current-mode branch-line\n  guard, and the `s.git == nil` early return).\n- No test depends on timing or the network: the remote cases use a local bare\n  repository.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "tests",
+    "health"
+  ],
+  "created_at": "2026-11-09T02:56:21.095123842Z",
+  "updated_at": "2026-11-09T02:56:21.095123842Z",
+  "version": 1,
+  "hash": "574349061adf4cddc062b169a2917c5f8eb09be6b49fd5fb020730c01007326a"
+}
