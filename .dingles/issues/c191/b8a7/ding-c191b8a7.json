@@ -5,12 +5,15 @@
   "type": "task",
   "priority": 1,
   "status": "open",
+  "depends_on": [
+    "ding-ab9ffdb9"
+  ],
   "tags": [
     "cli",
     "repair"
   ],
   "created_at": "2026-11-09T01:43:26.656382902Z",
-  "updated_at": "2026-11-09T01:43:26.656382902Z",
-  "version": 1,
-  "hash": "752582dbfacda63abb99c46b2ad042f57347d2137e614d60ffe17799e7e47faf"
+  "updated_at": "2026-11-09T01:43:29.726658102Z",
+  "version": 2,
+  "hash": "022b8c595764408bce5270887b3f6182d1f1e0fca8b59f52d74ff7347d45d9ac"
 }
