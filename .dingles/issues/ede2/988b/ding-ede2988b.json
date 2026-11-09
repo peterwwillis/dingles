@@ -5,12 +5,15 @@
   "type": "task",
   "priority": 2,
   "status": "open",
+  "depends_on": [
+    "ding-c191b8a7"
+  ],
   "tags": [
     "concurrency",
     "cli"
   ],
   "created_at": "2026-11-09T01:43:26.736761701Z",
-  "updated_at": "2026-11-09T01:43:26.736761701Z",
-  "version": 1,
-  "hash": "019fe98aa43858d625edc82be9803fd75d615e244acb31078a4e0ac78dedcb34"
+  "updated_at": "2026-11-09T01:43:29.800030264Z",
+  "version": 2,
+  "hash": "776ffb3b1f1f90d4229258824b2ff203e3d715982e0e3744980deaf25891b8c4"
 }
