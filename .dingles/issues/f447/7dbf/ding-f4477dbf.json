@@ -1,0 +1,12 @@
+{
+  "id": "ding-f4477dbf",
+  "title": "assign: new command and unassign alias",
+  "description": "Decision 14. assign \u003cid\u003e = self, assign \u003cid\u003e \u003cuser\u003e = that user, assign --none \u003cid\u003e and unassign \u003cid\u003e unassign. claim becomes assign-to-self plus update --status in_progress.",
+  "type": "feature",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:31.1774409Z",
+  "updated_at": "2026-11-12T18:03:31.1774409Z",
+  "version": 1,
+  "hash": "d53fdf4dec1d782877d0c193ed57da7d65d5be5db39dff9e060712a3799119ef"
+}
