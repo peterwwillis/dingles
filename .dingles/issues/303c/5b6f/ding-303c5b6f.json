@@ -1,0 +1,12 @@
+{
+  "id": "ding-303c5b6f",
+  "title": "delete and compact: reference discipline flags",
+  "description": "Decisions 22 and 23. delete/compact demand --update-deps for referenced tickets, --allow-dangling-refs to leave broken refs, --allow-orphans for children; --force overrides none of it.",
+  "type": "feature",
+  "priority": 3,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:31.635825434Z",
+  "updated_at": "2026-11-12T18:03:31.635825434Z",
+  "version": 1,
+  "hash": "a7113a640a47283d2b0f867887a700b41da59c807aae3ac469afe51ba3dd64a7"
+}
