@@ -1,0 +1,12 @@
+{
+  "id": "ding-bb0d0bb9",
+  "title": "ready: exclude other assignees and report dangling blockers",
+  "description": "Decisions 20 and 29. Unresolvable dependencies disqualify the ticket with a warning naming the command that lists them and the one that removes the missing dependency; tickets claimed by others are not ready; add the assignee option.",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:31.405369299Z",
+  "updated_at": "2026-11-12T18:03:31.405369299Z",
+  "version": 1,
+  "hash": "42544a5f32a3ffeacf9c01c1c5a53506a2e60df791cd0c9161140a94ad2ded2a"
+}
