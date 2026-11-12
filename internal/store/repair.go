@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"peterw.io/dingles/internal/git"
+	"peterw.io/dingles/internal/types"
 )
 
 // RepairOptions selects what a repair pass is allowed to change.
@@ -60,6 +61,7 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 		return report, err
 	}
 
+	referencesRepaired := false
 	for _, finding := range health.Findings {
 		switch finding.Code {
 		case FindingTrackedIssueCache:
@@ -89,6 +91,13 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 				continue
 			}
 			report.Results = append(report.Results, s.repairMissingBranch())
+		case FindingDanglingDependency, FindingUnknownParent:
+			// Only added once, even though each dangling edge is its own
+			// finding: one pass clears every unresolvable reference.
+			if !referencesRepaired {
+				referencesRepaired = true
+				report.Results = append(report.Results, s.repairUnresolvableReferences())
+			}
 		case FindingStorageBranchHasCode:
 			if !opts.Branches {
 				report.Results = append(report.Results, RepairResult{
@@ -239,15 +248,39 @@ func (s *JSONLStore) Repair(opts RepairOptions) (RepairReport, error) {
 	if err != nil {
 		return report, err
 	}
+	referencesRepaired := false
 	for _, finding := range health.Findings {
-		if finding.Code != FindingLegacyConfig && finding.Code != FindingSchemaAhead {
-			continue
+		switch finding.Code {
+		case FindingLegacyConfig, FindingSchemaAhead:
+			report.Results = append(report.Results, RepairResult{
+				Code:    finding.Code,
+				Action:  "not repaired: dingles never rewrites an existing config (see CONFIG_REPAIRS.md)",
+				Skipped: true,
+			})
+		case FindingDanglingDependency, FindingUnknownParent:
+			if !referencesRepaired {
+				referencesRepaired = true
+				report.Results = append(report.Results, s.repairUnresolvableReferences())
+			}
 		}
-		report.Results = append(report.Results, RepairResult{
-			Code:    finding.Code,
-			Action:  "not repaired: dingles never rewrites an existing config (see CONFIG_REPAIRS.md)",
-			Skipped: true,
-		})
 	}
 	return report, nil
+}
+
+// repairUnresolvableReferences clears dependency edges and parent pointers that
+// name issues which do not exist. Every change is an ordinary update event, so
+// the removal is part of the log rather than a silent rewrite.
+func (s *JSONLStore) repairUnresolvableReferences() RepairResult {
+	result := RepairResult{Code: FindingDanglingDependency}
+	issues, err := s.ListIssues()
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	cleared, err := clearUnresolvableReferences(issues, func(issue *types.Issue) error {
+		return s.appendEvent("update", issue, nil)
+	})
+	result.Action = summarizeClear(cleared)
+	result.Err = err
+	return result
 }

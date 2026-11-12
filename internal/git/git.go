@@ -108,6 +108,18 @@ func (g *Git) Branch() (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
+// Identity returns the configured commit identity. Empty strings mean git
+// would refuse to commit, which dingles can predict instead of failing later.
+func (g *Git) Identity() (name, email string) {
+	if out, err := g.output("config", "user.name"); err == nil {
+		name = strings.TrimSpace(out)
+	}
+	if out, err := g.output("config", "user.email"); err == nil {
+		email = strings.TrimSpace(out)
+	}
+	return name, email
+}
+
 func (g *Git) HasRemote() bool {
 	args := []string{"-C", g.repoPath, "remote"}
 	cmd := exec.Command("git", args...)

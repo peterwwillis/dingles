@@ -115,6 +115,14 @@ func (s *BranchStore) Health() (HealthReport, error) {
 		return report, err
 	}
 	report.Findings = append(report.Findings, s.remoteFindings(cfg)...)
+	report.Findings = append(report.Findings, identityFindings(s.git)...)
+
+	issues, err := s.listIssuesNoRefresh()
+	if err != nil {
+		return report, err
+	}
+	report.Findings = append(report.Findings, dataFindings(s.Problems())...)
+	report.Findings = append(report.Findings, issueFindings(issues)...)
 	return report, nil
 }
 
@@ -248,6 +256,16 @@ func (s *JSONLStore) Health() (HealthReport, error) {
 
 	report := HealthReport{Mode: types.ModeCurrent}
 	report.Findings = append(report.Findings, configFindings(cfg, s.configPath)...)
+	if s.git != nil {
+		report.Findings = append(report.Findings, identityFindings(s.git)...)
+	}
+
+	issues, err := s.ListIssues()
+	if err != nil {
+		return report, err
+	}
+	report.Findings = append(report.Findings, dataFindings(s.Problems())...)
+	report.Findings = append(report.Findings, issueFindings(issues)...)
 	return report, nil
 }
 

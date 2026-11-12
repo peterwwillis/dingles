@@ -587,7 +587,12 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 	if err := s.refresh(); err != nil {
 		return nil, err
 	}
+	return s.listIssuesNoRefresh()
+}
 
+// listIssuesNoRefresh scans the working copy without syncing it first. Health
+// uses it so a read-only check cannot move the working copy.
+func (s *BranchStore) listIssuesNoRefresh() ([]*types.Issue, error) {
 	var issues []*types.Issue
 	s.problems = nil
 
