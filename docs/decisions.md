@@ -1,0 +1,160 @@
+# Design decisions
+
+The settled answers from the design review of this codebase, recorded so the
+decisions survive their discussion. Each entry states the decision as settled,
+not as a proposal. Where a decision has landed in code, the section says where.
+
+Rule numbers refer to nothing; the order is the order they were settled.
+
+## Cross-cutting rules
+
+1. **Exit codes are uniform.** Every command exits non-zero when that command
+   fails and zero when it succeeds. Success and failure are defined per
+   command: a command that managed to do what it is for succeeded, even if the
+   data it reported is unhealthy. `status` therefore exits 0 on a bad report;
+   `--strict` exists for CI that wants a non-zero exit on findings. There is no
+   "exit non-zero because the storage looks bad" mode outside `--strict`.
+2. **Reads never fail on bad data** where the data can still be read: `list`,
+   `show`, `tree` and `ready` render what they have and *warn* about missing
+   dependencies. An operation on an ID that does not exist is a fatal error.
+3. **UTF-8 is a correctness requirement.** No truncation by bytes; every
+   string function that can cut a value must cut on rune boundaries. Long-title
+   shortening was a UTF-8 bug, not a presentation preference.
+4. **Storage data is loaded through a schema.** If a ticket loads through the
+   schema without error, `list` lists it. `list` is not responsible for
+   validating the world; other commands own dependency checks.
+
+## Editor (`--edit`) semantics
+
+5. **Section markers with a random per-session seed.** The form is rendered
+   with explicit markers that embed a random seed, so text dumped into the
+   description or a comment cannot be mistaken for a real marker.
+   *(Implemented: `internal/editor`, `parseIssueFromEditor`.)*
+6. **The editor is a diff, not a form.** A section omitted from the file means
+   "leave that field alone". A section whose body changed applies the new
+   value; a section that had content and is now empty means "clear this
+   field"; a section that was empty before and is empty after means "no
+   change".
+7. **`--edit` composes with field flags by pre-populating them.** Flags given
+   alongside `--edit` seed the editor form rather than fighting it.
+8. **A no-op `--edit` on `update` succeeds.** The update was already complete;
+   nothing needed changing is not a failure. (`update` currently prints
+   `No changes to issue <id>`.)
+9. **On `create --edit`, only the title is required.** An empty comment or
+   description section means the user entered nothing; a ticket with a title
+   still counts, and an entered comment must never be discarded.
+
+## Lifecycle
+
+10. **`update` is the single core write path.** `close` and `open` are aliases
+    that call it with the right status; they accept the options `update`
+    accepts. `reopen` is not an alias; `open` is. An alias must not be given a
+    conflicting `--status` (`close --status open` is an error), and `close
+    --edit` must enforce the closed status.
+11. **A close reason is optional.** `--reason` belongs to `update`, not only to
+    `close`, and both record it identically. (`applyStatusFields` takes a reason
+    that both store paths currently pass as `""` — the plumbing exists, the flag
+    does not.)
+12. **Closing an already-closed ticket via the `close` alias failing is fine.**
+    Aliases are allowed to refuse what they cannot do.
+13. **Ownership is enforced almost everywhere.** Every operation on a ticket is
+    restricted to its owner, with two exceptions: operations that change
+    ownership (`assign`, `claim`), and anything that genuinely cannot be
+    attributed. Commenting on someone else's ticket is **not** an exception.
+14. **`assign` is its own command.**
+    `dingles assign <id>` → self; `dingles assign <id> <user>` → that user;
+    `dingles assign --none <id>` → unassigned; `dingles unassign <id>` is an
+    alias for the last form. `claim` = assign-to-self + `update --status
+    in_progress`.
+
+## Flags
+
+15. **Clearing is explicit.** Field flags cannot express "set to empty" without
+    ambiguity, so the tool grew explicit clearing rather than sentinel
+    semantics. `--clear-assignee`, `--clear-description`, `--clear-parent`,
+    `--clear-depends-on`, `--clear-tags` mirror the editor's clear-by-emptying.
+    *(Pending: `--tags ""` still cannot clear despite its help text; the editor's
+    cleared-tags path is dropped by the no-change guard.)*
+16. **`--format` is always validated.** An unknown format is an error, never a
+    silent fallback to the table renderer.
+
+## Dependencies and referential integrity
+
+17. **Dangling dependencies are validated at write time.** Adding or changing
+    dependencies or a parent verifies the referenced tickets exist, and fails
+    with a named missing ID unless `--force` is passed or the config option
+    `allow_dangling_refs` (validation off) is set — the option exists for
+    workflows that keep tickets on separate branches or remotes.
+18. **Reads warn, writes validate.** Existing inconsistent data prints warnings
+    from `list`, `show`, `tree` and `ready` and is repairable with `dingles
+    doctor --fix`.
+19. **`doctor --fix` prunes dangling edges**, except when the dangling-refs
+    config option is enabled: there the user already expects references it
+    cannot resolve, so nothing is pruned.
+20. **`ready` excludes what cannot be worked.** An unresolvable dependency
+    disqualifies that ticket (it is not shown) and the command prints a warning
+    saying tickets were hidden, naming the command that lists them and the
+    command that removes the missing dependency. Tickets claimed by somebody
+    else are not ready for you. `ready` takes an assignee option so readiness
+    can be checked for a specific person. *(Pending.)*
+21. **`dep add` / `dep remove` validate and stay idempotent.** `dep add`
+    verifies the parent exists (fails unless `--force`), catches
+    self-dependency explicitly, and checks ownership; `dep remove` is
+    idempotent. Closed tickets may still be edited and updated — closed is a
+    state, not a lock. *(Pending.)*
+22. **`delete` demands explicit intent about references.**
+    - a ticket that others depend on → error telling the user to rerun with
+      `--update-deps`, which rewrites the dependents so they no longer point at
+      it;
+    - `--allow-dangling-refs` permits deleting anyway, leaving broken refs;
+    - a parent with children must be deleted with `--allow-orphans`, and
+      `--update-deps` when children reference the parent;
+    - `--force` does not override any of this.
+23. **`compact` follows the same reference discipline** (`--update-deps`,
+    `--allow-dangling-refs`, `--allow-orphans`) and supports `--dry-run`.
+24. **`merge` consolidates across storage modes.** It reads every event the
+    two storage modes hold, determines the configured storage mode, and merges
+    every issue it can find into it — the tool for tickets created in a
+    different mode than the one now configured.
+
+## Views
+
+25. **`list` lists.** It validates `--format`, loads through the schema, and
+    does not verify dependencies or print metadata. *(Pending: `--format` still
+    falls back to the table renderer on an unknown value.)*
+26. **`show` shows everything the ticket has**, including the fields it does not
+    print today and comment IDs, and validates dependencies: missing ones appear
+    as an additional warning entry naming the missing ID. Showing an issue with
+    missing dependencies is still success.
+27. **`tree` lists every non-closed ticket**, with `--closed` available to
+    include closed ones. Open parents appear with their open dependencies
+    nested beneath them; nothing is excluded except closed tickets; a tree on a
+    non-existent ticket is a fatal error. Drawing **B**: children nested,
+    dependencies nested below, an issue drawn once at its first position and
+    later references shown as `→ ding-x (see above)`.
+28. **`stats` reports four numbers** — total, open, in progress, closed — with
+    `--format json`.
+29. **`ready --format` is validated**; empty output still prints
+    `No ready issues` unless `--quiet`; JSON stays a plain array.
+
+## Hooks and init
+
+30. **The pre-push policy lives in Go.** `dingles hook <name>` decides; the
+    installed hook is a shim that execs it, so the hook and the tool cannot read
+    the configuration differently. A missing binary warns and allows the push.
+    *(Implemented.)*
+31. **Hooks are installed through one shared path into the real hooks
+    directory** (`git rev-parse --git-path hooks`), refresh only hooks carrying
+    the dingles marker, and never clobber a foreign hook. `dingles init --hooks`
+    runs `dingles hooks`. *(Implemented.)*
+32. **`init` does not silently skip work.** Switching storage modes warns the
+    user to run `dingles doctor --fix` to move tickets that are stranded in the
+    other mode. `init` outside a git repository is fine, and later commands must
+    not fail merely because there is no git repository when the mode is
+    `current`.
+
+## Review findings
+
+The full review report (design analysis, 25 numbered findings, verified
+regressions) is the source of the work items; findings A and C1 were in scope
+for immediate fixing, category B was deliberately parked.
