@@ -1,0 +1,12 @@
+{
+  "id": "ding-34e79668",
+  "title": "list: validate --format instead of falling back to the table",
+  "description": "Decision 16 and 25 in docs/decisions.md: an unknown --format value must be an error, in every command that takes one (list, show, tree, stats, ready, status, doctor). Today an unknown value silently renders a table.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:30.481132397Z",
+  "updated_at": "2026-11-12T18:03:30.481132397Z",
+  "version": 1,
+  "hash": "1e06e39103e9c8fda88205d09c66343111badc19ac7ee124a15c7d9d437cd1a1"
+}
