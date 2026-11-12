@@ -10,7 +10,7 @@ import (
 
 // TestDinglesE2E_EditorWithArguments verifies that $EDITOR values containing
 // arguments are honored by --edit instead of being exec'd as a single path
-// (ding-7015b039). EDITOR="sed -i 's/^priority: 2$/priority: 3/'" must work:
+// (ding-7015b039). EDITOR="sed -i 's/^2$/3/'" must work:
 // the first word is the program, the rest is argv.
 func TestDinglesE2E_EditorWithArguments(t *testing.T) {
 	projectRoot := findProjectRoot(t)
@@ -69,7 +69,7 @@ func TestDinglesE2E_EditorWithArguments(t *testing.T) {
 	}
 
 	// EDITOR with arguments: sed rewrites the priority line in the template.
-	sedEditor := "sed -i 's/^priority: 2$/priority: 3/'"
+	sedEditor := "sed -i 's/^2$/3/'"
 	t.Run("EDITORWithArgumentsWorks", func(t *testing.T) {
 		r := run([]string{"EDITOR=" + sedEditor}, "update", id, "--edit")
 		if r.code != 0 {

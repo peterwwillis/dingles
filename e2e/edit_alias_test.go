@@ -69,7 +69,7 @@ func TestDinglesE2E_EditAlias(t *testing.T) {
 
 	t.Run("EditCommandRewritesFields", func(t *testing.T) {
 		// P1 -> P3 via a sed EDITOR, proving the editor round-trip ran.
-		r := run([]string{"EDITOR=sed -i 's/^priority: 1$/priority: 3/'"}, "edit", id)
+		r := run([]string{"EDITOR=sed -i 's/^1$/3/'"}, "edit", id)
 		if r.code != 0 {
 			t.Fatalf("edit failed: %s", r.out)
 		}

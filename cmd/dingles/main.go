@@ -1,6 +1,8 @@
 package main
 
 import (
+	crand "crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -193,133 +196,213 @@ func editInEditor(content string) (string, error) {
 	return string(edited), nil
 }
 
-func parseIssueFromEditor(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string) (string, string, string, string, string, int, []string, []string, string, error) {
-	descPlaceholder := description
-	if descPlaceholder == "" {
-		descPlaceholder = "<enter description>"
+// currentAuthor is the identity recorded on comments: $USER, or "unknown"
+// when the environment does not say.
+func currentAuthor() string {
+	if user := os.Getenv("USER"); user != "" {
+		return user
 	}
-	template := fmt.Sprintf(`# Edit issue below. Lines starting with '#' are comments.
-# Delete a line to leave that field unchanged/empty.
+	return "unknown"
+}
 
-title: %s
+// Editor form sections.
+//
+// Each editing session renders a form whose sections are delimited by markers
+// that embed a random seed, for example:
+//
+//	<<<DINGLES 9f3c1a77:title>>>
+//
+// The seed makes markers unforgeable within a session: text pasted into a
+// section (a stack trace containing "comment:", say) can never be mistaken
+// for the start of the next section. The previous parser searched the whole
+// buffer for substrings like "comment:", which meant every untouched
+// `create --edit` stored the entire remainder of the form as the description.
+const (
+	editorMarkerPrefix = "<<<DINGLES "
+	editorMarkerSuffix = ">>>"
+)
 
-type: %s
+// editorSections lists the sections a form may contain, in render order.
+var editorSections = []string{
+	"title", "type", "priority", "assignee", "parent",
+	"depends_on", "tags", "description", "comment",
+}
 
-priority: %d
+func isEditorSection(name string) bool {
+	for _, known := range editorSections {
+		if known == name {
+			return true
+		}
+	}
+	return false
+}
 
-assignee: %s
+func newEditorSeed() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := crand.Read(buf); err != nil {
+		return "", fmt.Errorf("failed to generate editor marker: %w", err)
+	}
+	return hex.EncodeToString(buf), nil
+}
 
-parent: %s
+func editorMarker(seed, section string) string {
+	return editorMarkerPrefix + seed + ":" + section + editorMarkerSuffix
+}
 
-depends_on: %s
+// renderEditorForm builds the editable text. Every section is always present;
+// the caller prepopulates values from flags or from the issue being updated,
+// so the form always shows the state an edit would produce.
+func renderEditorForm(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string, seed string) string {
+	var b strings.Builder
+	b.WriteString("# Editing a dingles issue.\n")
+	b.WriteString("# Each section begins with a <<<DINGLES ...>>> marker line. Leave the markers alone.\n")
+	b.WriteString("# To clear a section, delete its contents but keep its marker.\n")
+	b.WriteString("# To leave a field unchanged, delete the whole section, marker included.\n")
+	b.WriteString("# Lines starting with '#' above the first marker are ignored.\n\n")
 
-tags: %s
+	section := func(name, value string) {
+		b.WriteString(editorMarker(seed, name))
+		b.WriteString("\n")
+		b.WriteString(value)
+		b.WriteString("\n\n")
+	}
 
-description: |
-%s
+	section("title", title)
+	section("type", issueType)
+	section("priority", strconv.Itoa(priority))
+	section("assignee", assignee)
+	section("parent", parent)
+	section("depends_on", strings.Join(dependsOn, ", "))
+	section("tags", strings.Join(tags, ", "))
+	section("description", description)
+	section("comment", "")
 
-comment:
-<enter comment>
-`, title, issueType, priority, assignee, parent, strings.Join(dependsOn, ", "), strings.Join(tags, ", "), descPlaceholder)
+	return b.String()
+}
+
+// parseEditorSections splits edited text into section bodies. A section is
+// present as soon as its own marker line appears; its body is every line up to
+// the next marker. Text before the first marker is ignored.
+func parseEditorSections(content, seed string) map[string]string {
+	sections := make(map[string]string)
+	prefix := editorMarkerPrefix + seed + ":"
+	current := ""
+	var body []string
+
+	flush := func() {
+		if current == "" {
+			return
+		}
+		value := strings.Join(body, "\n")
+		value = strings.TrimRight(value, "\r\n")
+		value = strings.TrimPrefix(value, "\r\n")
+		sections[current] = value
+	}
+
+	for _, raw := range strings.Split(content, "\n") {
+		line := strings.TrimRight(raw, "\r")
+		if strings.HasPrefix(line, prefix) && strings.HasSuffix(line, editorMarkerSuffix) {
+			name := strings.TrimSuffix(strings.TrimPrefix(line, prefix), editorMarkerSuffix)
+			if isEditorSection(name) {
+				flush()
+				current = name
+				body = nil
+				continue
+			}
+		}
+		if current != "" {
+			body = append(body, line)
+		}
+	}
+	flush()
+
+	return sections
+}
+
+// splitCSV splits a comma-separated section value into trimmed, non-empty
+// entries. An empty value yields no entries, which is how a cleared
+// depends_on or tags section is expressed.
+func splitCSV(value string) []string {
+	// The result is never nil: callers rely on "present but empty" to mean
+	// "clear this list", which nil cannot express.
+	out := []string{}
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func parseIssueFromEditor(title, description, issueType, assignee, parent string, priority int, dependsOn, tags []string) (string, string, string, string, string, int, []string, []string, string, error) {
+	seed, err := newEditorSeed()
+	if err != nil {
+		return "", "", "", "", "", 0, nil, nil, "", err
+	}
+
+	template := renderEditorForm(title, description, issueType, assignee, parent, priority, dependsOn, tags, seed)
 
 	content, err := editInEditor(template)
 	if err != nil {
 		return "", "", "", "", "", 0, nil, nil, "", err
 	}
 
+	sections := parseEditorSections(content, seed)
+
 	newTitle := title
-	newType := issueType
-	newPriority := priority
-	newAssignee := assignee
-	newParent := parent
-	newDependsOn := dependsOn
-	newTags := tags
-	newDescription := description
-	if newDescription == "<enter description>" {
-		newDescription = ""
+	if value, ok := sections["title"]; ok {
+		newTitle = strings.TrimSpace(value)
 	}
+
+	newType := issueType
+	if value, ok := sections["type"]; ok && strings.TrimSpace(value) != "" {
+		newType = strings.TrimSpace(value)
+	}
+	if !types.IssueType(newType).IsValid() {
+		return "", "", "", "", "", 0, nil, nil, "", fmt.Errorf("invalid type %q (valid values: task, bug, epic)", newType)
+	}
+
+	newPriority := priority
+	if value, ok := sections["priority"]; ok && strings.TrimSpace(value) != "" {
+		parsed, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return "", "", "", "", "", 0, nil, nil, "", fmt.Errorf("invalid priority %q: expected a number from 0 to 4", value)
+		}
+		if parsed < int(types.PriorityP0) || parsed > int(types.PriorityP4) {
+			return "", "", "", "", "", 0, nil, nil, "", fmt.Errorf("invalid priority %d: expected a number from 0 to 4", parsed)
+		}
+		newPriority = parsed
+	}
+
+	newAssignee := assignee
+	if value, ok := sections["assignee"]; ok {
+		newAssignee = strings.TrimSpace(value)
+	}
+
+	newParent := parent
+	if value, ok := sections["parent"]; ok {
+		newParent = strings.TrimSpace(value)
+	}
+
+	newDependsOn := dependsOn
+	if value, ok := sections["depends_on"]; ok {
+		newDependsOn = splitCSV(value)
+	}
+
+	newTags := tags
+	if value, ok := sections["tags"]; ok {
+		newTags = splitCSV(value)
+	}
+
+	newDescription := description
+	if value, ok := sections["description"]; ok {
+		newDescription = value
+	}
+
 	newComment := ""
-
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") || line == "" {
-			continue
-		}
-
-		if strings.HasPrefix(line, "title:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "title:"))
-			if val != "" {
-				newTitle = val
-			}
-		} else if strings.HasPrefix(line, "type:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "type:"))
-			if val != "" {
-				newType = val
-			}
-		} else if strings.HasPrefix(line, "priority:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "priority:"))
-			if val != "" {
-				if p, err := strconv.Atoi(val); err == nil {
-					newPriority = p
-				}
-			}
-		} else if strings.HasPrefix(line, "assignee:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "assignee:"))
-			newAssignee = val
-		} else if strings.HasPrefix(line, "parent:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "parent:"))
-			newParent = val
-		} else if strings.HasPrefix(line, "depends_on:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "depends_on:"))
-			if val != "" {
-				var deps []string
-				for _, d := range strings.Split(val, ",") {
-					d = strings.TrimSpace(d)
-					if d != "" {
-						deps = append(deps, d)
-					}
-				}
-				newDependsOn = deps
-			} else {
-				newDependsOn = nil
-			}
-		} else if strings.HasPrefix(line, "tags:") {
-			val := strings.TrimSpace(strings.TrimPrefix(line, "tags:"))
-			if val != "" {
-				var tgs []string
-				for _, t := range strings.Split(val, ",") {
-					t = strings.TrimSpace(t)
-					if t != "" {
-						tgs = append(tgs, t)
-					}
-				}
-				newTags = tgs
-			} else {
-				newTags = nil
-			}
-		} else if strings.HasPrefix(line, "description:") {
-			descStart := strings.Index(content, "description: |")
-			if descStart == -1 {
-				descStart = strings.Index(content, "description:|")
-			}
-			if descStart != -1 {
-				descContent := content[descStart+len("description: |"):]
-				newDescription = strings.TrimRight(descContent, " \n")
-				newDescription = strings.TrimLeft(newDescription, "\n")
-			}
-		} else if strings.HasPrefix(line, "comment:") {
-			cmtStart := strings.Index(content, "comment:")
-			if cmtStart != -1 {
-				cmtContent := content[cmtStart+len("comment:"):]
-				cmtContent = strings.TrimSpace(cmtContent)
-				if strings.HasPrefix(cmtContent, "|") {
-					cmtContent = strings.TrimSpace(cmtContent[1:])
-				}
-				if cmtContent != "" && cmtContent != "<enter comment>" {
-					newComment = cmtContent
-				}
-			}
-		}
+	if value, ok := sections["comment"]; ok {
+		newComment = strings.TrimSpace(value)
 	}
 
 	return newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, newComment, nil
@@ -1548,8 +1631,9 @@ func cmdCreate() error {
 		}
 	}
 
+	editComment := ""
 	if flagEdit {
-		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, _, err := parseIssueFromEditor(
+		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, newTags, newComment, err := parseIssueFromEditor(
 			title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags,
 		)
 		if err != nil {
@@ -1563,6 +1647,7 @@ func cmdCreate() error {
 		flagPriority = newPriority
 		dependsOn = newDependsOn
 		tags = newTags
+		editComment = newComment
 
 		if title == "" {
 			return fmt.Errorf("title cannot be empty")
@@ -1580,6 +1665,14 @@ func cmdCreate() error {
 	issue, err := cli.Create(title, flagDescription, flagType, flagAssignee, flagParent, flagPriority, dependsOn, tags, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
+	}
+
+	// A comment typed into the create form is attached after the issue
+	// exists, since a comment needs an issue to belong to.
+	if editComment != "" {
+		if _, err := cli.AddComment(issue.ID, currentAuthor(), editComment, flagAutoCommit, flagForce); err != nil {
+			return err
+		}
 	}
 
 	info("Created issue %s", issue.ID)
@@ -1667,6 +1760,7 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagParent, "parent", "", "New parent issue ID")
 	flagUpdate.StringVar(&flagStatus, "status", "", "New status (open, in_progress, closed)")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
+	flagUpdate.StringVar(&flagTags, "tags", "", "Comma-separated tags (empty string clears)")
 	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
 	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
@@ -1689,6 +1783,7 @@ func cmdUpdate() error {
 		fmt.Println("  --parent string         New parent issue ID")
 		fmt.Println("  --status string         New status (open, in_progress, closed)")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
+		fmt.Println("  --tags string           Comma-separated tags (empty string clears)")
 		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
 		fmt.Println("  --comment-file string   Read comment from file ('-' for stdin)")
 		fmt.Println("  --author string         Comment author (defaults to $USER)")
@@ -1706,6 +1801,7 @@ func cmdUpdate() error {
 	flagPriority = -1
 	flagType = ""
 	flagStatus = ""
+	flagTags = ""
 	parseCommandArgs(flagUpdate, os.Args[2:])
 
 	if err := requirePositionals(flagUpdate, 1, "exactly one issue ID"); err != nil {
@@ -1754,10 +1850,7 @@ func cmdUpdate() error {
 
 	author := flagAuthor
 	if author == "" {
-		author = os.Getenv("USER")
-		if author == "" {
-			author = "unknown"
-		}
+		author = currentAuthor()
 	}
 
 	// --assignee is the identity when given (the caller is acting as them);
@@ -1770,39 +1863,68 @@ func cmdUpdate() error {
 			return err
 		}
 
-		newTitle, newType, newAssignee, newParent, newDescription, newPriority, newDependsOn, _, editComment, err := parseIssueFromEditor(
+		// The form starts as the issue's current state, so a field is only
+		// sent when it actually differs. An untouched form is therefore a
+		// no-op rather than a version bump with identical content.
+		title, issueType, assignee, parent, description, priority, deps, tags2, editComment, err := parseIssueFromEditor(
 			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, int(existing.Priority), existing.DependsOn, existing.Tags,
 		)
 		if err != nil {
 			return err
 		}
 
-		flagType = newType
-		flagAssignee = newAssignee
-		flagParent = newParent
-		flagDescription = newDescription
-		flagPriority = newPriority
-		if flagPriority >= 0 {
+		if title != existing.Title {
+			flagTitle = title
+		}
+		if description != existing.Description {
+			flagDescription = description
+		}
+		if assignee != existing.Assignee {
+			flagAssignee = assignee
+		}
+		if parent != existing.Parent {
+			flagParent = parent
+		}
+		if issueType != string(existing.Type) {
+			flagType = issueType
+		}
+		if priority != int(existing.Priority) {
+			flagPriority = priority
 			priorityPtr = &flagPriority
 		}
-		if flagDependsOn == "" && newDependsOn != nil {
-			dependsOn = newDependsOn
+		if !slices.Equal(deps, existing.DependsOn) {
+			// An empty (but non-nil) slice clears the dependency list.
+			dependsOn = deps
+			if dependsOn == nil {
+				dependsOn = []string{}
+			}
 		}
-		if editComment != "" {
+		if !slices.Equal(tags2, existing.Tags) {
+			flagTags = strings.Join(tags2, ",")
+		}
+		if editComment != "" && commentBody == "" {
 			commentBody = editComment
 		}
-		if _, err := cli.Update(id, newTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, flagStatus, commentBody, author, flagAutoCommit, flagForce); err != nil {
-			return err
-		}
-		info("Updated issue %s", id)
-		finishChange(cli)
-		return nil
 	}
 
 	debug("Updating issue: %s", id)
 	verbose("Updating issue: %s", id)
 
-	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, flagStatus, commentBody, author, flagAutoCommit, flagForce)
+	var updateTags []string
+	if flagTags != "" {
+		updateTags = splitCSV(flagTags)
+	}
+
+	// An --edit session that changed nothing is a successful no-op, not an
+	// error: the user opened the form, looked, and saved it unchanged.
+	if flagTitle == "" && flagDescription == "" && flagAssignee == "" && flagParent == "" &&
+		flagType == "" && priorityPtr == nil && dependsOn == nil && updateTags == nil &&
+		flagStatus == "" && commentBody == "" {
+		info("No changes to issue %s", id)
+		return nil
+	}
+
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, updateTags, flagStatus, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}
@@ -1936,10 +2058,7 @@ func cmdClaim() error {
 
 	author := flagAuthor
 	if author == "" {
-		author = os.Getenv("USER")
-		if author == "" {
-			author = "unknown"
-		}
+		author = currentAuthor()
 	}
 
 	applyOwnershipGuard(cli, assignee)
@@ -2171,11 +2290,13 @@ func cmdDelete() error {
 	flagDelete := flag.NewFlagSet("delete", flag.ExitOnError)
 	flagDelete.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDelete.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagDelete.BoolVar(&flagSync, "sync", false, "Commit and push changes")
 
 	flagDelete.Usage = func() {
 		fmt.Println("Usage: dingles delete [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --commit   Auto-commit changes")
+		fmt.Println("  --sync     Commit and push changes")
 		fmt.Println("  --force    Force operation (override conflicts)")
 	}
 	parseCommandArgs(flagDelete, os.Args[2:])
@@ -2198,6 +2319,9 @@ func cmdDelete() error {
 	}
 
 	info("Deleted issue %s", issueID)
+
+	finishChange(cli)
+
 	return nil
 }
 

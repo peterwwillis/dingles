@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"peterw.io/dingles/internal/store"
 	"peterw.io/dingles/internal/types"
@@ -148,10 +149,10 @@ func (c *CLI) Show(id, format string) error {
 	if len(issue.Tags) > 0 {
 		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(issue.Tags, ", "))
 	}
-	fmt.Fprintf(w, "Created:\t%s\n", issue.CreatedAt.Format("2006-01-02 15:04:05 MST"))
-	fmt.Fprintf(w, "Updated:\t%s\n", issue.UpdatedAt.Format("2006-01-02 15:04:05 MST"))
+	fmt.Fprintf(w, "Created:\t%s\n", formatTime(issue.CreatedAt))
+	fmt.Fprintf(w, "Updated:\t%s\n", formatTime(issue.UpdatedAt))
 	if issue.ClosedAt != nil {
-		fmt.Fprintf(w, "Closed:\t%s\n", issue.ClosedAt.Format("2006-01-02 15:04:05 MST"))
+		fmt.Fprintf(w, "Closed:\t%s\n", formatTime(*issue.ClosedAt))
 		fmt.Fprintf(w, "Closed Reason:\t%s\n", issue.ClosedReason)
 	}
 	if issue.Description != "" {
@@ -160,7 +161,7 @@ func (c *CLI) Show(id, format string) error {
 	if len(issue.Comments) > 0 {
 		fmt.Fprintf(w, "\nComments:\n")
 		for _, cmt := range issue.Comments {
-			fmt.Fprintf(w, "  [%s] %s: %s\n", cmt.CreatedAt.Format("2006-01-02 15:04:05 MST"), cmt.Author, cmt.Body)
+			fmt.Fprintf(w, "  [%s] %s: %s\n", formatTime(cmt.CreatedAt), cmt.Author, cmt.Body)
 		}
 	}
 	return w.Flush()
@@ -175,8 +176,8 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 	return issue, c.persist("dingles: comment issue "+issue.ID, autoCommit)
 }
 
-func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn []string, status, comment, author string, autoCommit, force bool) (*types.Issue, error) {
-	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil || status != ""
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn, tags []string, status, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil || tags != nil || status != ""
 	if !hasChanges && comment == "" {
 		return nil, fmt.Errorf("no changes provided")
 	}
@@ -216,7 +217,7 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	if hasChanges {
 		// Fields and comment (if any) land in a single store write so the
 		// update is all-or-nothing.
-		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, st, comment, author, force)
+		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, tags, st, comment, author, force)
 		if err != nil {
 			return nil, err
 		}
@@ -700,11 +701,27 @@ func validStatuses() []string {
 	}
 }
 
+// formatTime renders a timestamp in UTC so output does not depend on the
+// timezone of the machine that wrote the issue.
+func formatTime(t time.Time) string {
+	return t.UTC().Format("2006-01-02 15:04:05 UTC")
+}
+
+// truncate shortens s to at most max characters. It counts runes, not bytes:
+// slicing a UTF-8 string at a byte offset splits multi-byte characters and
+// produces mojibake.
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	if max <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= max {
 		return s
 	}
-	return s[:max-3] + "..."
+	if max <= 3 {
+		return string(runes[:max])
+	}
+	return string(runes[:max-3]) + "..."
 }
 
 func (c *CLI) Init(path string) error {

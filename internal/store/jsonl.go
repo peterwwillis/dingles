@@ -31,6 +31,21 @@ type JSONLStore struct {
 	configPath string
 	git        *git.Git
 	config     *types.Config
+
+	// problems collects integrity findings from the most recent replay:
+	// unparseable lines, unknown event types, and issues whose stored hash
+	// does not match their content. They are reported through Problems() and
+	// surfaced by status/doctor rather than silently dropped.
+	problems []string
+}
+
+// Problems returns the integrity findings from the most recent replay.
+func (s *JSONLStore) Problems() []string {
+	return s.problems
+}
+
+func (s *JSONLStore) recordProblem(format string, args ...interface{}) {
+	s.problems = append(s.problems, fmt.Sprintf(format, args...))
 }
 
 func newJSONLStore(basePath string, gitClient *git.Git) (*JSONLStore, error) {
@@ -214,6 +229,9 @@ func (s *JSONLStore) CreateIssue(title, description string, issueType types.Issu
 }
 
 func (s *JSONLStore) GetIssue(id string) (*types.Issue, error) {
+	if err := types.ValidateID(id); err != nil {
+		return nil, err
+	}
 	issues, err := s.ListIssues()
 	if err != nil {
 		return nil, err
@@ -240,8 +258,12 @@ func (s *JSONLStore) ListIssues() ([]*types.Issue, error) {
 
 	issueMap := make(map[string]*types.Issue)
 	var events []eventLine
+	s.problems = nil
 
 	scanner := bufio.NewScanner(file)
+	// Event snapshots can be large (long descriptions and comment threads),
+	// so the default 64K line limit is raised.
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	lineNum := 0
 	for scanner.Scan() {
 		lineNum++
@@ -250,41 +272,59 @@ func (s *JSONLStore) ListIssues() ([]*types.Issue, error) {
 			continue
 		}
 
-		var ev struct {
-			Type      string          `json:"type"`
-			IssueID   string          `json:"issue_id,omitempty"`
-			Issue     *types.Issue    `json:"issue,omitempty"`
-			Data      json.RawMessage `json:"data,omitempty"`
-			Timestamp time.Time       `json:"timestamp"`
-		}
-
+		var ev types.IssueEvent
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			s.recordProblem("events.jsonl line %d is not valid JSON; the event was ignored", lineNum)
 			continue
 		}
+		if ev.Issue != nil {
+			ev.Issue.NormalizeTimes()
+		}
 
-		events = append(events, eventLine{Type: ev.Type, IssueID: ev.IssueID, Issue: ev.Issue, Data: ev.Data})
+		events = append(events, eventLine{
+			Type:      ev.Type,
+			IssueID:   ev.IssueID,
+			Issue:     ev.Issue,
+			Data:      ev.Data,
+			Timestamp: ev.Timestamp,
+			Line:      lineNum,
+		})
 	}
 
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("failed to scan events file: %w", err)
 	}
 
+	// Replay in timestamp order rather than file order: once a log has been
+	// merged, concatenated, or compacted, the physical order of lines is no
+	// longer the causal order. SliceStable keeps file order for equal
+	// timestamps (a single writer appends with a monotonic clock).
+	sort.SliceStable(events, func(i, j int) bool {
+		return events[i].Timestamp.Before(events[j].Timestamp)
+	})
+
 	for _, ev := range events {
 		switch ev.Type {
-		case "create":
-			if ev.Issue != nil {
-				ev.Issue.Hash = ev.Issue.CalculateHash()
-				issueMap[ev.Issue.ID] = ev.Issue
+		case "create", "update":
+			if ev.Issue == nil {
+				s.recordProblem("events.jsonl line %d: %q event without an issue payload", ev.Line, ev.Type)
+				continue
 			}
-		case "update":
-			if ev.Issue != nil {
-				ev.Issue.Hash = ev.Issue.CalculateHash()
-				issueMap[ev.Issue.ID] = ev.Issue
+			if ev.Issue.Hash != "" {
+				if got := ev.Issue.CalculateHash(); got != ev.Issue.Hash {
+					s.recordProblem("events.jsonl line %d: stored hash for %s does not match its content", ev.Line, ev.Issue.ID)
+				}
 			}
+			// The hash is recomputed on load so that a repaired or normalised
+			// issue still carries a correct one.
+			ev.Issue.Hash = ev.Issue.CalculateHash()
+			issueMap[ev.Issue.ID] = ev.Issue
 		case "delete":
 			if ev.IssueID != "" {
 				delete(issueMap, ev.IssueID)
 			}
+		default:
+			s.recordProblem("events.jsonl line %d: unknown event type %q", ev.Line, ev.Type)
 		}
 	}
 
@@ -304,46 +344,16 @@ func (s *JSONLStore) ListIssues() ([]*types.Issue, error) {
 }
 
 type eventLine struct {
-	Type    string
-	IssueID string
-	Issue   *types.Issue
-	Data    json.RawMessage
+	Type      string
+	IssueID   string
+	Issue     *types.Issue
+	Data      json.RawMessage
+	Timestamp time.Time
+	Line      int
 }
 
-func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, force bool) (*types.Issue, error) {
-	issue, err := s.GetIssue(id)
-	if err != nil {
-		return nil, err
-	}
-
-	// An explicit status is the sanctioned way out of the closed state, so
-	// it bypasses the "cannot modify closed issue" guard.
-	if status == nil && !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot modify closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
-	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
-	applyStatusFields(issue, status, "")
-	if dependsOn != nil {
-		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
-			return nil, err
-		}
-		issue.DependsOn = dependsOn
-	}
-	issue.UpdatedAt = time.Now().UTC()
-	issue.Version++
-	issue.Hash = issue.CalculateHash()
-
-	if err := s.appendEvent("update", issue, nil); err != nil {
-		return nil, err
-	}
-
-	return issue, nil
+func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, force bool) (*types.Issue, error) {
+	return s.UpdateIssueWithComment(id, title, description, assignee, parent, issueType, priority, dependsOn, tags, status, "", "", force)
 }
 
 func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
@@ -378,7 +388,7 @@ func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, er
 
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
-func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
+func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
@@ -401,7 +411,7 @@ func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, pa
 		}
 	}
 
-	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
+	applyIssueFields(issue, title, description, assignee, parent, issueType, priority, tags)
 	applyStatusFields(issue, status, "")
 	if dependsOn != nil {
 		issue.DependsOn = dependsOn
@@ -656,7 +666,16 @@ func (s *JSONLStore) Compact() error {
 	defer f.Close()
 
 	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	lineNum := 0
+	writeLine := func(line string) error {
+		if _, err := f.WriteString(line + "\n"); err != nil {
+			return fmt.Errorf("failed to write compacted events: %w", err)
+		}
+		return nil
+	}
 	for scanner.Scan() {
+		lineNum++
 		line := scanner.Text()
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -669,19 +688,30 @@ func (s *JSONLStore) Compact() error {
 		}
 
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			// A line compact cannot parse is kept verbatim rather than
+			// discarded: compact must never be the step that destroys evidence
+			// of a torn or hand-edited log.
+			s.recordProblem("events.jsonl line %d is not valid JSON; compact kept it unchanged", lineNum)
+			if err := writeLine(line); err != nil {
+				return err
+			}
 			continue
 		}
 
 		if ev.Type == "delete" && ev.IssueID != "" {
 			if !closedIssueIDs[ev.IssueID] {
-				f.WriteString(line + "\n")
+				if err := writeLine(line); err != nil {
+					return err
+				}
 			}
 			continue
 		}
 
 		if ev.Issue != nil && ev.Issue.ID != "" {
 			if !closedIssueIDs[ev.Issue.ID] {
-				f.WriteString(line + "\n")
+				if err := writeLine(line); err != nil {
+					return err
+				}
 			}
 		}
 	}

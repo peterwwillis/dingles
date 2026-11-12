@@ -50,7 +50,7 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("GetIssue_NotFound", func(t *testing.T) {
-		_, err := s.GetIssue("nonexistent")
+		_, err := s.GetIssue("ding-ffffffff")
 		if err != ErrIssueNotFound {
 			t.Errorf("expected ErrIssueNotFound, got %v", err)
 		}
@@ -72,7 +72,7 @@ func TestStore(t *testing.T) {
 	t.Run("UpdateIssue", func(t *testing.T) {
 		created, _ := s.CreateIssue("Update Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", "", "", nil, nil, nil, false)
+		updated, err := s.UpdateIssue(created.ID, "Updated Title", "New description", "newuser", "", "", nil, nil, nil, nil, false)
 		if err != nil {
 			t.Fatalf("failed to update issue: %v", err)
 		}
@@ -481,7 +481,7 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("AddComment_Nonexistent", func(t *testing.T) {
-		_, err := s.AddComment("nonexistent", "alice", "body", false)
+		_, err := s.AddComment("ding-ffffffff", "alice", "body", false)
 		if err != ErrIssueNotFound {
 			t.Errorf("expected ErrIssueNotFound, got %v", err)
 		}
@@ -575,7 +575,7 @@ func TestJSONLStore_UpdateStatus(t *testing.T) {
 	// open -> in_progress -> open: no close metadata is involved, and the
 	// transition back to open must work without --force (ding-dc18dec7).
 	inProgress := types.StatusInProgress
-	moved, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &inProgress, false)
+	moved, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, nil, &inProgress, false)
 	if err != nil {
 		t.Fatalf("failed to move issue to in_progress: %v", err)
 	}
@@ -584,7 +584,7 @@ func TestJSONLStore_UpdateStatus(t *testing.T) {
 	}
 
 	open := types.StatusOpen
-	backToOpen, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &open, false)
+	backToOpen, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, nil, &open, false)
 	if err != nil {
 		t.Fatalf("failed to move in_progress issue back to open: %v", err)
 	}
@@ -594,7 +594,7 @@ func TestJSONLStore_UpdateStatus(t *testing.T) {
 
 	// open -> closed via update stamps the close metadata...
 	closedStatus := types.StatusClosed
-	closed, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &closedStatus, false)
+	closed, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, nil, &closedStatus, false)
 	if err != nil {
 		t.Fatalf("failed to close via update: %v", err)
 	}
@@ -606,7 +606,7 @@ func TestJSONLStore_UpdateStatus(t *testing.T) {
 	}
 
 	// ...and closed -> open clears it, again without --force.
-	reopened, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, &open, false)
+	reopened, err := s.UpdateIssue(created.ID, "", "", "", "", "", nil, nil, nil, &open, false)
 	if err != nil {
 		t.Fatalf("failed to reopen closed issue: %v", err)
 	}

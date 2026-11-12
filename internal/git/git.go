@@ -1,7 +1,9 @@
 package git
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,15 +76,19 @@ func (g *Git) add(files []string) error {
 func (g *Git) commit(message string) error {
 	args := []string{"-C", g.repoPath, "commit", "-m", message}
 
+	// exitErr.Stderr is only populated by os/exec when the command's own
+	// Stderr is nil, so the "nothing to commit" check has to read a buffer we
+	// fill ourselves. Without this, a commit with nothing staged reports a
+	// failure that did not happen.
+	var stderr bytes.Buffer
 	cmd := exec.Command("git", args...)
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
 
 	if err := cmd.Run(); err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			if exitErr.ExitCode() == 1 && strings.Contains(string(exitErr.Stderr), "nothing to commit") {
-				return nil
-			}
+		out := stderr.String()
+		if strings.Contains(out, "nothing to commit") || strings.Contains(out, "no changes added to commit") {
+			return nil
 		}
 		return fmt.Errorf("git commit failed: %w", err)
 	}
@@ -110,14 +116,6 @@ func (g *Git) HasRemote() bool {
 		return false
 	}
 	return len(strings.TrimSpace(string(output))) > 0
-}
-
-func (g *Git) Push(branchName string) error {
-	args := []string{"-C", g.repoPath, "push", "-u", "origin", branchName}
-	cmd := exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
 }
 
 func FindRepoRoot(startPath string) (string, error) {

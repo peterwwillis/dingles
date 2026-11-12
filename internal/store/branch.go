@@ -38,6 +38,21 @@ type BranchStore struct {
 	// first refresh tell "nothing here yet" apart from "the user deleted
 	// every issue file locally".
 	freshWorkingCopy bool
+
+	// problems collects integrity findings from the most recent scan:
+	// unreadable or unparseable issue files. They are reported through
+	// Problems() and surfaced by status/doctor instead of being skipped
+	// silently, which used to hide corruption from every read command.
+	problems []string
+}
+
+// Problems returns the integrity findings from the most recent scan.
+func (s *BranchStore) Problems() []string {
+	return s.problems
+}
+
+func (s *BranchStore) recordProblem(format string, args ...interface{}) {
+	s.problems = append(s.problems, fmt.Sprintf(format, args...))
 }
 
 // branchState records which storage-branch commit the working copy was last
@@ -543,6 +558,9 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 }
 
 func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
+	if err := types.ValidateID(id); err != nil {
+		return nil, err
+	}
 	if err := s.refresh(); err != nil {
 		return nil, err
 	}
@@ -560,6 +578,7 @@ func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
 	if err := json.Unmarshal(data, &issue); err != nil {
 		return nil, fmt.Errorf("failed to parse issue file: %w", err)
 	}
+	issue.NormalizeTimes()
 
 	return &issue, nil
 }
@@ -570,6 +589,7 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 	}
 
 	var issues []*types.Issue
+	s.problems = nil
 
 	err := filepath.Walk(s.issuesPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -584,13 +604,20 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 
 		data, err := os.ReadFile(path)
 		if err != nil {
+			s.recordProblem("%s could not be read; the issue was skipped", path)
 			return nil
 		}
 
 		var issue types.Issue
 		if err := json.Unmarshal(data, &issue); err != nil {
+			s.recordProblem("%s is not a valid issue file; the issue was skipped", path)
 			return nil
 		}
+		if err := types.ValidateID(issue.ID); err != nil {
+			s.recordProblem("%s has an invalid issue ID; the issue was skipped", path)
+			return nil
+		}
+		issue.NormalizeTimes()
 
 		issues = append(issues, &issue)
 		return nil
@@ -610,44 +637,8 @@ func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
 	return issues, nil
 }
 
-func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
-		return nil, err
-	}
-
-	issue, err := s.getIssueNoRefresh(id)
-	if err != nil {
-		return nil, err
-	}
-
-	// An explicit status is the sanctioned way out of the closed state, so
-	// it bypasses the "cannot modify closed issue" guard.
-	if status == nil && !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot modify closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
-	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
-	applyStatusFields(issue, status, "")
-	if dependsOn != nil {
-		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
-			return nil, err
-		}
-		issue.DependsOn = dependsOn
-	}
-	issue.UpdatedAt = time.Now().UTC()
-	issue.Version++
-	issue.Hash = issue.CalculateHash()
-
-	if err := s.writeIssue(issue); err != nil {
-		return nil, err
-	}
-
-	return issue, nil
+func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, force bool) (*types.Issue, error) {
+	return s.UpdateIssueWithComment(id, title, description, assignee, parent, issueType, priority, dependsOn, tags, status, "", "", force)
 }
 
 func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
@@ -686,7 +677,7 @@ func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, e
 
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
-func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
+func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
 	if err := s.refresh(); err != nil {
 		return nil, err
 	}
@@ -713,7 +704,7 @@ func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, p
 		}
 	}
 
-	applyIssueFields(issue, title, description, assignee, parent, issueType, priority)
+	applyIssueFields(issue, title, description, assignee, parent, issueType, priority, tags)
 	applyStatusFields(issue, status, "")
 	if dependsOn != nil {
 		issue.DependsOn = dependsOn
@@ -1058,6 +1049,9 @@ func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, in
 // getIssueNoRefresh reads an issue without consulting git; callers refresh
 // once up front so a mutation does not pay for several snapshots.
 func (s *BranchStore) getIssueNoRefresh(id string) (*types.Issue, error) {
+	if err := types.ValidateID(id); err != nil {
+		return nil, err
+	}
 	path := s.issuePath(id)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -1071,10 +1065,15 @@ func (s *BranchStore) getIssueNoRefresh(id string) (*types.Issue, error) {
 	if err := json.Unmarshal(data, &issue); err != nil {
 		return nil, fmt.Errorf("failed to parse issue file: %w", err)
 	}
+	issue.NormalizeTimes()
 	return &issue, nil
 }
 
 func (s *BranchStore) writeIssue(issue *types.Issue) error {
+	if err := types.ValidateID(issue.ID); err != nil {
+		return err
+	}
+	issue.NormalizeTimes()
 	path := s.issuePath(issue.ID)
 	data, err := json.MarshalIndent(issue, "", "  ")
 	if err != nil {

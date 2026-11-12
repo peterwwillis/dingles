@@ -5,9 +5,24 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"time"
 )
+
+// issueIDPattern is the only shape an issue ID may take. IDs are used to
+// build file paths and git ref names, so anything else must be rejected
+// before it reaches the filesystem: without this check a value such as
+// "../../.git/hooks/pre-commit" would escape the issues directory.
+var issueIDPattern = regexp.MustCompile(`^[a-z]+-[0-9a-f]{8}$`)
+
+// ValidateID reports whether id is a well-formed dingles issue ID.
+func ValidateID(id string) error {
+	if issueIDPattern.MatchString(id) {
+		return nil
+	}
+	return fmt.Errorf("invalid issue ID %q: expected a value like ding-1a2b3c4d", id)
+}
 
 type Status string
 
@@ -71,6 +86,26 @@ type Issue struct {
 	ClosedReason string     `json:"closed_reason,omitempty"`
 	Version      int        `json:"version"`
 	Hash         string     `json:"hash"`
+}
+
+// NormalizeTimes coerces every timestamp to UTC. JSON (and therefore every
+// stored issue) keeps whatever offset it was written with, so two copies of
+// the same instant can compare equal while serialising differently. Doing
+// this once at the load boundary keeps rendering, hashing, and event ordering
+// independent of the writer's timezone.
+func (i *Issue) NormalizeTimes() {
+	if i == nil {
+		return
+	}
+	i.CreatedAt = i.CreatedAt.UTC()
+	i.UpdatedAt = i.UpdatedAt.UTC()
+	if i.ClosedAt != nil {
+		closed := i.ClosedAt.UTC()
+		i.ClosedAt = &closed
+	}
+	for idx := range i.Comments {
+		i.Comments[idx].CreatedAt = i.Comments[idx].CreatedAt.UTC()
+	}
 }
 
 func (i *Issue) Clone() *Issue {
