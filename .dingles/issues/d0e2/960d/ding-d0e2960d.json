@@ -1,0 +1,12 @@
+{
+  "id": "ding-d0e2960d",
+  "title": "close/open as documented aliases of update",
+  "description": "Decisions 10 and 12. close and open call the update path with a preset status, accept update's options, reject a conflicting --status, enforce closed status under --edit, and close --force stops restamping closed_at unless the reason differs.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:30.951557877Z",
+  "updated_at": "2026-11-12T18:03:30.951557877Z",
+  "version": 1,
+  "hash": "911308f993dfaf463e700d09f02181bbc4148d244fc8f0878ad395dd9f8a9305"
+}
