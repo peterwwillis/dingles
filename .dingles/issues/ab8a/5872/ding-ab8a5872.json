@@ -1,0 +1,12 @@
+{
+  "id": "ding-ab8a5872",
+  "title": "dep add/remove: validate existence, catch self-dependency, stay idempotent",
+  "description": "Decision 21. dep add verifies the target exists unless --force or the dangling-refs config option is on, rejects self-dependency by name, checks ownership; dep remove is idempotent; closed tickets stay editable.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:31.519055845Z",
+  "updated_at": "2026-11-12T18:03:31.519055845Z",
+  "version": 1,
+  "hash": "c45115c150ccd7d29343fc98c9253d3f89ce6a2db9aeea064beed8e07dad120e"
+}
