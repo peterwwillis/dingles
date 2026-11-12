@@ -1,0 +1,12 @@
+{
+  "id": "ding-f93f4ab6",
+  "title": "merge: consolidate issues from both storage modes into the configured mode",
+  "description": "Decision 24. Read events from current-mode storage and branch storage, determine the configured mode, merge every issue found into it.",
+  "type": "feature",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:31.756999278Z",
+  "updated_at": "2026-11-12T18:03:31.756999278Z",
+  "version": 1,
+  "hash": "fc95a0440830f9e85f9cf053e591bcd9638dcef262aeca785ac1689f7ea3b06d"
+}
