@@ -1,0 +1,12 @@
+{
+  "id": "ding-f08d45b1",
+  "title": "ownership: guard every operation, comments included",
+  "description": "Decisions 13 and 28. Only ownership-changing operations (assign, claim) are exempt. Commenting on someone else's ticket currently succeeds without --force.",
+  "type": "bug",
+  "priority": 1,
+  "status": "open",
+  "created_at": "2026-11-12T18:03:31.291326411Z",
+  "updated_at": "2026-11-12T18:03:31.291326411Z",
+  "version": 1,
+  "hash": "b143674b093b80299fae224b2530dbc4cd01d0f37c20c3dfd3e9059f8f98c3d8"
+}
