@@ -89,6 +89,11 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 }
 
 func (c *CLI) List(status, issueType, format string, all bool) error {
+	format, err := parseFormat(format)
+	if err != nil {
+		return err
+	}
+
 	issues, err := c.store.ListIssues()
 	if err != nil {
 		return err
@@ -115,21 +120,24 @@ func (c *CLI) List(status, issueType, format string, all bool) error {
 		return filtered[i].CreatedAt.Before(filtered[j].CreatedAt)
 	})
 
-	switch format {
-	case "json":
+	if format == FormatJSON {
 		return c.printJSON(filtered)
-	default:
-		return c.printTable(filtered)
 	}
+	return c.printTable(filtered)
 }
 
 func (c *CLI) Show(id, format string) error {
+	format, err := parseFormat(format)
+	if err != nil {
+		return err
+	}
+
 	issue, err := c.store.GetIssue(id)
 	if err != nil {
 		return err
 	}
 
-	if format == "json" {
+	if format == FormatJSON {
 		return c.printJSON([]*types.Issue{issue})
 	}
 
@@ -262,6 +270,11 @@ func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool
 }
 
 func (c *CLI) Ready(format string) error {
+	format, err := parseFormat(format)
+	if err != nil {
+		return err
+	}
+
 	issues, err := c.store.GetReadyIssues()
 	if err != nil {
 		return err
@@ -274,12 +287,10 @@ func (c *CLI) Ready(format string) error {
 		return nil
 	}
 
-	switch format {
-	case "json":
+	if format == FormatJSON {
 		return c.printJSON(issues)
-	default:
-		return c.printTable(issues)
 	}
+	return c.printTable(issues)
 }
 
 // statusFinding is the machine-readable form of one storage-health finding.
@@ -325,24 +336,26 @@ func newStatusDocument(report store.HealthReport) statusDocument {
 // findings still exits successfully, because the command did its job. Only a
 // failure to produce the report is an error. Repairs are `dingles doctor`'s job.
 func (c *CLI) Status(format string) error {
+	format, err := parseFormat(format)
+	if err != nil {
+		return err
+	}
+
 	report, err := c.store.Health()
 	if err != nil {
 		return err
 	}
 
-	switch format {
-	case "", "table":
+	if format != FormatJSON {
 		return c.printStatus(report)
-	case "json":
-		data, err := json.MarshalIndent(newStatusDocument(report), "", "  ")
-		if err != nil {
-			return fmt.Errorf("failed to marshal JSON: %w", err)
-		}
-		fmt.Println(string(data))
-		return nil
-	default:
-		return fmt.Errorf("unknown format %q (use table or json)", format)
 	}
+
+	data, err := json.MarshalIndent(newStatusDocument(report), "", "  ")
+	if err != nil {
+		return fmt.Errorf("failed to marshal JSON: %w", err)
+	}
+	fmt.Println(string(data))
+	return nil
 }
 
 // printStatus renders the human-readable report.

@@ -1,0 +1,7 @@
+{
+    "enabled": true,
+    "compress": {
+       "maxContextLimit": "55%",
+       "nudgeGrowthTokens": 100000
+     }
+}
