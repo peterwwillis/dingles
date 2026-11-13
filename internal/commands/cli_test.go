@@ -442,6 +442,69 @@ func TestCLI_DepTree(t *testing.T) {
 	}
 }
 
+// TestCLI_DepTreeDrawingB covers decision 27's drawing: children nested beneath
+// their parent, blocked tickets nested beneath their blocker, an issue drawn
+// once and later references pointing at it, and only closed tickets excluded.
+func TestCLI_DepTreeDrawingB(t *testing.T) {
+	cli := newTestCLI(t)
+
+	epic, _ := cli.Create("Epic", "", string(types.TypeEpic), "", "", 0, nil, nil, false, false)
+	first, _ := cli.Create("First child", "", string(types.TypeTask), "", epic.ID, 0, nil, nil, false, false)
+	second, _ := cli.Create("Second child", "", string(types.TypeTask), "", epic.ID, 0, nil, nil, false, false)
+	blocker, _ := cli.Create("Blocker", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	finished, _ := cli.Create("Finished", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	for _, child := range []string{first.ID, second.ID} {
+		if err := cli.DepAdd(child, blocker.ID, false, false); err != nil {
+			t.Fatalf("dep add %s -> %s failed: %v", child, blocker.ID, err)
+		}
+	}
+	if _, err := cli.Close(finished.ID, "done", false, false); err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+
+	out := captureStdout(func() { _ = cli.DepTree("", false) })
+	for _, id := range []string{epic.ID, first.ID, second.ID, blocker.ID} {
+		if !strings.Contains(out, id) {
+			t.Errorf("tree should draw %s:\n%s", id, out)
+		}
+	}
+	if strings.Contains(out, finished.ID) {
+		t.Errorf("tree should leave closed tickets out:\n%s", out)
+	}
+	if !strings.Contains(out, "→ "+second.ID+" (see above)") {
+		t.Errorf("a repeated reference should point at the first drawing:\n%s", out)
+	}
+	if drawn := strings.Count(out, second.ID+"  Second child"); drawn != 1 {
+		t.Errorf("second child should be drawn once, got %d:\n%s", drawn, out)
+	}
+
+	withClosed := captureStdout(func() { _ = cli.DepTree("", true) })
+	if !strings.Contains(withClosed, finished.ID) {
+		t.Errorf("--closed should include closed tickets:\n%s", withClosed)
+	}
+
+	// A closed ticket can still be asked about explicitly.
+	explicit := captureStdout(func() { _ = cli.DepTree(finished.ID, false) })
+	if !strings.Contains(explicit, finished.ID) {
+		t.Errorf("tree <closed-id> should draw the ticket asked about:\n%s", explicit)
+	}
+}
+
+// TestCLI_DepTreeMissingIssue verifies decision 27's fatal case: asking for the
+// tree of a ticket that does not exist fails instead of printing nothing.
+func TestCLI_DepTreeMissingIssue(t *testing.T) {
+	cli := newTestCLI(t)
+
+	err := cli.DepTree("ding-00000000", false)
+	if err == nil {
+		t.Fatal("expected an error for a non-existent ticket")
+	}
+	if !strings.Contains(err.Error(), "ding-00000000") {
+		t.Errorf("the error should name the ticket: %v", err)
+	}
+}
+
 func TestCLI_ListAndShow(t *testing.T) {
 	cli := newTestCLI(t)
 	issue, _ := cli.Create("Issue One", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)

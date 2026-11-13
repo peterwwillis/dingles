@@ -615,21 +615,56 @@ func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error 
 	return c.persist("dingles: dep-remove issue "+childID, autoCommit)
 }
 
-func (c *CLI) DepTree(id string, all bool) error {
+// DepTree draws the ticket forest, drawing B of decision 27: containment (a
+// ticket's Parent) and dependencies (what a ticket is blocked by) are both
+// drawn as nesting, an issue is drawn once at its first position and every
+// later reference becomes `→ ding-x (see above)`. Nothing is excluded except
+// closed tickets, which `--closed` (or its old alias `--all`) brings back.
+//
+// Naming follows `dep add <child> <parent>`: the parent is the ticket others
+// are blocked by, so open parents appear with their dependents nested beneath
+// them. Children nest first, then dependents; both are ordered by creation so
+// the drawing is stable.
+func (c *CLI) DepTree(id string, includeClosed bool) error {
 	issues, err := c.store.ListIssues()
 	if err != nil {
 		return err
 	}
 
-	issueMap := make(map[string]*types.Issue)
+	issueMap := make(map[string]*types.Issue, len(issues))
 	for _, issue := range issues {
 		issueMap[issue.ID] = issue
 	}
 
+	if id != "" {
+		if _, ok := issueMap[id]; !ok {
+			return fmt.Errorf("%w: %s", store.ErrIssueNotFound, id)
+		}
+	}
+
+	// included reports whether a ticket appears in the drawing. The ticket
+	// named on the command line always appears, so `tree ding-x` on a closed
+	// ticket still answers what was asked.
+	included := func(issue *types.Issue) bool {
+		return includeClosed || issue.Status != types.StatusClosed || issue.ID == id
+	}
+
 	children := make(map[string][]*types.Issue)
+	dependents := make(map[string][]*types.Issue)
+	nested := make(map[string]bool)
 	for _, issue := range issues {
+		if !included(issue) {
+			continue
+		}
+		if parent, ok := issueMap[issue.Parent]; ok && issue.Parent != "" && included(parent) {
+			children[issue.Parent] = append(children[issue.Parent], issue)
+			nested[issue.ID] = true
+		}
 		for _, depID := range issue.DependsOn {
-			children[depID] = append(children[depID], issue)
+			if dep, ok := issueMap[depID]; ok && included(dep) {
+				dependents[depID] = append(dependents[depID], issue)
+				nested[issue.ID] = true
+			}
 		}
 	}
 
@@ -645,27 +680,14 @@ func (c *CLI) DepTree(id string, all bool) error {
 	}
 
 	indent := "  "
-	showClosedRoot := id != ""
-	var printTree func(issueID string, depth int, visited map[string]bool)
-	printTree = func(issueID string, depth int, visited map[string]bool) {
-		if visited[issueID] {
-			fmt.Printf("%s%s (circular)\n", strings.Repeat(indent, depth), issueID)
+	drawn := make(map[string]bool, len(issues))
+	var printTree func(issue *types.Issue, depth int)
+	printTree = func(issue *types.Issue, depth int) {
+		if drawn[issue.ID] {
+			fmt.Printf("%s→ %s (see above)\n", strings.Repeat(indent, depth), issue.ID)
 			return
 		}
-		visited[issueID] = true
-
-		issue, ok := issueMap[issueID]
-		if !ok {
-			return
-		}
-		if !all {
-			if depth == 0 && !showClosedRoot && issue.Status == types.StatusClosed {
-				return
-			}
-			if depth > 0 && issue.Status == types.StatusClosed {
-				return
-			}
-		}
+		drawn[issue.ID] = true
 
 		fmt.Printf("%s[%s] %s  %s (%s, P%d)\n",
 			strings.Repeat(indent, depth),
@@ -676,22 +698,31 @@ func (c *CLI) DepTree(id string, all bool) error {
 			issue.Priority,
 		)
 
-		kids := children[issueID]
+		kids := append([]*types.Issue(nil), children[issue.ID]...)
 		sort.Slice(kids, func(i, j int) bool {
 			return kids[i].CreatedAt.Before(kids[j].CreatedAt)
 		})
 		for _, child := range kids {
-			printTree(child.ID, depth+1, visited)
+			printTree(child, depth+1)
+		}
+
+		blocked := append([]*types.Issue(nil), dependents[issue.ID]...)
+		sort.Slice(blocked, func(i, j int) bool {
+			return blocked[i].CreatedAt.Before(blocked[j].CreatedAt)
+		})
+		for _, dependent := range blocked {
+			printTree(dependent, depth+1)
 		}
 	}
 
 	if id != "" {
-		printTree(id, 0, make(map[string]bool))
+		printTree(issueMap[id], 0)
 	} else {
 		for _, issue := range issues {
-			if issue.Parent == "" && len(issue.DependsOn) == 0 {
-				printTree(issue.ID, 0, make(map[string]bool))
+			if !included(issue) || nested[issue.ID] {
+				continue
 			}
+			printTree(issue, 0)
 		}
 	}
 

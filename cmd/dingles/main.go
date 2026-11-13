@@ -734,11 +734,20 @@ Example:
 	case "tree":
 		fmt.Print(`Usage: dingles tree [options] [issue-id]
 
-Show dependency tree. If issue-id is provided, shows the tree starting
-from that issue. Otherwise, shows all top-level issues.
+Show the ticket tree: children nested beneath their parent, then the tickets a
+parent blocks, each drawn once with later references shown as "→ ding-x (see
+above)". Closed tickets are left out unless --closed is given.
+
+With an issue-id, the tree starts from that issue; a non-existent one is an
+error.
+
+Options:
+  --closed   Include closed issues in the tree
+  --all      Alias for --closed
 
 Example:
   dingles tree
+  dingles tree --closed
   dingles tree ding-abc123
 `)
 	case "delete":
@@ -2264,12 +2273,14 @@ func cmdDepRemove() error {
 
 func cmdTree() error {
 	flagTree := flag.NewFlagSet("tree", flag.ExitOnError)
-	allFlag := flagTree.Bool("all", false, "Include closed items in tree")
+	closedFlag := flagTree.Bool("closed", false, "Include closed issues in the tree")
+	allFlag := flagTree.Bool("all", false, "Alias for --closed")
 
 	flagTree.Usage = func() {
 		fmt.Println("Usage: dingles tree [options] [issue-id]")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --all   Include closed items in tree")
+		fmt.Println("  --closed   Include closed issues in the tree")
+		fmt.Println("  --all      Alias for --closed")
 	}
 	parseCommandArgs(flagTree, os.Args[2:])
 
@@ -2282,7 +2293,7 @@ func cmdTree() error {
 		id = flagTree.Arg(0)
 	}
 
-	all := *allFlag
+	includeClosed := *closedFlag || *allFlag
 
 	cli, err := getCLI()
 	if err != nil {
@@ -2297,7 +2308,7 @@ func cmdTree() error {
 		verbose("Showing dependency tree")
 	}
 
-	return cli.DepTree(id, all)
+	return cli.DepTree(id, includeClosed)
 }
 
 func cmdDelete() error {

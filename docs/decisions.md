@@ -136,7 +136,11 @@ Rule numbers refer to nothing; the order is the order they were settled.
     nested beneath them; nothing is excluded except closed tickets; a tree on a
     non-existent ticket is a fatal error. Drawing **B**: children nested,
     dependencies nested below, an issue drawn once at its first position and
-    later references shown as `→ ding-x (see above)`.
+    later references shown as `→ ding-x (see above)`. *(Settled: `Parent`
+    edges nest as children first, then `DependsOn` edges nest the blocked
+    tickets beneath the blocker they name — "parent" in `dep add child parent`
+    terms; roots are tickets nested nowhere; `--all` stays as the documented
+    alias of `--closed`.)*
 28. **`stats` reports four numbers** — total, open, in progress, closed — with
     `--format json`.
 29. **`ready --format` is validated**; empty output still prints

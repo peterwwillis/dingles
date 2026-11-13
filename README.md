@@ -64,7 +64,7 @@ dingles update --status open ding-abc123
 | `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
 | `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
 | `dingles dep add/remove` | Manage dependencies |
-| `dingles tree [id]` | Show dependency tree |
+| `dingles tree [--closed] [id]` | Show the ticket tree: children and blocked tickets nested, closed left out unless `--closed` |
 | `dingles delete <id>` | Delete an issue |
 | `dingles compact` | Remove closed issues from history |
 | `dingles init --mode branch` | Store issues on a dedicated branch |
@@ -274,6 +274,20 @@ dingles update --comment "Fixed by adding input validation" ding-abc123
 
 # Close when done
 dingles close ding-abc123 --reason "Implemented feature X"
+```
+
+### Trees
+
+```bash
+# Every open ticket, with children and blocked tickets nested beneath
+# their parent; a ticket drawn twice becomes "→ ding-x (see above)"
+dingles tree
+
+# Include closed tickets (--all is the old alias)
+dingles tree --closed
+
+# One ticket's corner of the forest; a non-existent id is an error
+dingles tree ding-abc123
 ```
 
 ### Filter and Format
