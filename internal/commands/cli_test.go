@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -28,6 +29,18 @@ func captureStdout(fn func()) string {
 	fn()
 	w.Close()
 	os.Stdout = old
+	out, _ := io.ReadAll(r)
+	return string(out)
+}
+
+// captureStderr mirrors captureStdout for the warnings show sends to stderr.
+func captureStderr(fn func()) string {
+	old := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+	fn()
+	w.Close()
+	os.Stderr = old
 	out, _ := io.ReadAll(r)
 	return string(out)
 }
@@ -446,6 +459,71 @@ func TestCLI_ListAndShow(t *testing.T) {
 	}
 	if err := cli.Show(issue.ID, "json"); err != nil {
 		t.Errorf("show json failed: %v", err)
+	}
+}
+
+// TestCLI_ShowRendersEveryField verifies decision 26: show prints the fields it
+// used to omit (version, content hash) and identifies comments by ID.
+func TestCLI_ShowRendersEveryField(t *testing.T) {
+	cli := newTestCLI(t)
+	parent, _ := cli.Create("Blocker", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	issue, err := cli.Create("Everything", "the body", string(types.TypeBug), "alice", "", 2, []string{parent.ID}, []string{"ui", "api"}, false, false)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	commented, err := cli.AddComment(issue.ID, "bob", "needs a test", false, false)
+	if err != nil {
+		t.Fatalf("AddComment failed: %v", err)
+	}
+	commentID := commented.Comments[0].ID
+
+	out := captureStdout(func() { _ = cli.Show(issue.ID, "table") })
+	for _, want := range []string{
+		"ID:", "Title:", "Type:", "Priority:", "Status:", "Assignee:",
+		"Parent:", "Depends On:", "Tags:", "Created:", "Updated:",
+		"Version:", "Hash:",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("show should render %q, got:\n%s", want, out)
+		}
+	}
+	if !regexp.MustCompile(`Version:\s+2`).MatchString(out) {
+		t.Errorf("show should print the version, got:\n%s", out)
+	}
+	if !strings.Contains(out, commentID) {
+		t.Errorf("show should identify the comment by ID %q, got:\n%s", commentID, out)
+	}
+}
+
+// TestCLI_ShowWarnsOnMissingDependency verifies decision 26's dependency check:
+// a dangling dependency shows up as a warning entry naming the missing ID, on
+// stderr, and show still succeeds.
+func TestCLI_ShowWarnsOnMissingDependency(t *testing.T) {
+	cli := newTestCLI(t)
+	blocker, err := cli.Create("Blocker", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	if err != nil {
+		t.Fatalf("create blocker failed: %v", err)
+	}
+	dependent, err := cli.Create("Dependent", "", string(types.TypeTask), "", "", 1, []string{blocker.ID}, nil, false, false)
+	if err != nil {
+		t.Fatalf("create dependent failed: %v", err)
+	}
+	// A missing dependency is a store defect; force past the reference check to
+	// leave one behind.
+	if err := cli.Delete(blocker.ID, false, true); err != nil {
+		t.Fatalf("delete blocker failed: %v", err)
+	}
+
+	var showErr error
+	stderr := captureStderr(func() { showErr = cli.Show(dependent.ID, "table") })
+	if showErr != nil {
+		t.Fatalf("showing a ticket with a missing dependency must succeed: %v", showErr)
+	}
+	if !strings.Contains(stderr, "missing issue "+blocker.ID) {
+		t.Errorf("warning should name the missing dependency, got: %s", stderr)
+	}
+	if !strings.Contains(stderr, "missing-dependency") {
+		t.Errorf("warning should carry its code, got: %s", stderr)
 	}
 }
 

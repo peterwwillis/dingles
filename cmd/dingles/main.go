@@ -545,13 +545,18 @@ Example:
 	case "show":
 		fmt.Print(`Usage: dingles show [options] <issue-id>
 
-Show detailed information about an issue.
+Show detailed information about an issue: every field it holds, including the
+version, the content hash and the comment IDs.
+
+A dependency that no longer exists is reported as a warning on stderr and does
+not fail the command: the ticket still prints.
 
 Options:
   --format string   Output format (table, json) (default "table")
 
 Example:
   dingles show ding-abc123
+  dingles show --format json ding-abc123
 `)
 	case "edit":
 		fmt.Print(`Usage: dingles edit [options] <issue-id>

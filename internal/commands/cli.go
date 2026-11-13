@@ -126,6 +126,23 @@ func (c *CLI) List(status, issueType, format string, all bool) error {
 	return c.printTable(filtered)
 }
 
+// showWarning is one warning entry printed by `show`. It deliberately reuses
+// doctor's entry shape (severity, code, message) so storage problems read the
+// same in both commands (decision 26).
+type showWarning struct {
+	Severity string `json:"severity"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+}
+
+// Show prints everything the ticket holds (decision 26): every field, including
+// the version, the content hash and comment IDs, plus a warning entry for each
+// dependency that does not exist. Missing dependencies are a warning, not a
+// failure: the ticket did print, so show still succeeds.
+//
+// Warnings always go to stderr, in both formats, mirrored from doctor's
+// warnings-as-stderr rule: stdout must stay exactly what the format promises,
+// so `show --format json` remains parseable no matter what the store holds.
 func (c *CLI) Show(id, format string) error {
 	format, err := parseFormat(format)
 	if err != nil {
@@ -137,8 +154,19 @@ func (c *CLI) Show(id, format string) error {
 		return err
 	}
 
+	warnings, err := c.missingDependencyWarnings(issue)
+	if err != nil {
+		return err
+	}
+
 	if format == FormatJSON {
-		return c.printJSON([]*types.Issue{issue})
+		// The JSON body already carries comment IDs and every field through
+		// types.Issue's tags, so the array shape stays as published.
+		if err := c.printJSON([]*types.Issue{issue}); err != nil {
+			return err
+		}
+		printShowWarnings(warnings)
+		return nil
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -148,31 +176,80 @@ func (c *CLI) Show(id, format string) error {
 	fmt.Fprintf(w, "Priority:\tP%d\n", issue.Priority)
 	fmt.Fprintf(w, "Status:\t%s\n", issue.Status)
 	fmt.Fprintf(w, "Assignee:\t%s\n", issue.Assignee)
-	if issue.Parent != "" {
-		fmt.Fprintf(w, "Parent:\t%s\n", issue.Parent)
-	}
-	if len(issue.DependsOn) > 0 {
-		fmt.Fprintf(w, "Depends On:\t%s\n", strings.Join(issue.DependsOn, ", "))
-	}
-	if len(issue.Tags) > 0 {
-		fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(issue.Tags, ", "))
-	}
+	// Parent, dependencies and tags render even when empty: show is the
+	// complete view of a ticket, so a missing relation reads as "none", not as
+	// a fact the reader has to infer from an absent line.
+	fmt.Fprintf(w, "Parent:\t%s\n", issue.Parent)
+	fmt.Fprintf(w, "Depends On:\t%s\n", strings.Join(issue.DependsOn, ", "))
+	fmt.Fprintf(w, "Tags:\t%s\n", strings.Join(issue.Tags, ", "))
 	fmt.Fprintf(w, "Created:\t%s\n", formatTime(issue.CreatedAt))
 	fmt.Fprintf(w, "Updated:\t%s\n", formatTime(issue.UpdatedAt))
 	if issue.ClosedAt != nil {
 		fmt.Fprintf(w, "Closed:\t%s\n", formatTime(*issue.ClosedAt))
 		fmt.Fprintf(w, "Closed Reason:\t%s\n", issue.ClosedReason)
 	}
+	fmt.Fprintf(w, "Version:\t%d\n", issue.Version)
+	fmt.Fprintf(w, "Hash:\t%s\n", issue.Hash)
 	if issue.Description != "" {
 		fmt.Fprintf(w, "\nDescription:\n%s\n", issue.Description)
 	}
 	if len(issue.Comments) > 0 {
 		fmt.Fprintf(w, "\nComments:\n")
 		for _, cmt := range issue.Comments {
+			// Comments written before IDs existed have none; don't print a
+			// double space where the ID would be.
+			if cmt.ID != "" {
+				fmt.Fprintf(w, "  [%s] %s %s: %s\n", formatTime(cmt.CreatedAt), cmt.ID, cmt.Author, cmt.Body)
+				continue
+			}
 			fmt.Fprintf(w, "  [%s] %s: %s\n", formatTime(cmt.CreatedAt), cmt.Author, cmt.Body)
 		}
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+
+	printShowWarnings(warnings)
+	return nil
+}
+
+// missingDependencyWarnings reports one warning per dependency that does not
+// exist in the store. A dependency is missing only when no issue holds that ID;
+// a closed dependency is present and fine.
+func (c *CLI) missingDependencyWarnings(issue *types.Issue) ([]showWarning, error) {
+	if len(issue.DependsOn) == 0 {
+		return nil, nil
+	}
+
+	issues, err := c.store.ListIssues()
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]struct{}, len(issues))
+	for _, other := range issues {
+		known[other.ID] = struct{}{}
+	}
+
+	var warnings []showWarning
+	for _, depID := range issue.DependsOn {
+		if _, ok := known[depID]; ok {
+			continue
+		}
+		warnings = append(warnings, showWarning{
+			Severity: "warning",
+			Code:     "missing-dependency",
+			Message:  fmt.Sprintf("%s depends on missing issue %s", issue.ID, depID),
+		})
+	}
+	return warnings, nil
+}
+
+// printShowWarnings renders show's warnings on stderr, in doctor's shape.
+func printShowWarnings(warnings []showWarning) {
+	for _, warning := range warnings {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", warning.Severity, warning.Message)
+		fmt.Fprintf(os.Stderr, "  code: %s\n", warning.Code)
+	}
 }
 
 func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*types.Issue, error) {

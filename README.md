@@ -54,7 +54,7 @@ dingles update --status open ding-abc123
 | `dingles init [--agents]` | Initialize dingles (use --agents for AI setup) |
 | `dingles create <title>` | Create a new issue |
 | `dingles list` | List all issues |
-| `dingles show <id>` | Show issue details |
+| `dingles show [--format json] <id>` | Show every field, plus comment IDs and missing-dependency warnings |
 | `dingles update <id>` | Update an issue (fields, comments, `--status`) |
 | `dingles edit <id>` | Edit an issue in $EDITOR (alias of `update --edit`) |
 | `dingles close <id>` | Close an issue |
@@ -287,6 +287,13 @@ dingles list --format json
 
 # Show verbose output
 dingles --verbose list
+
+# One ticket, every field, with comment IDs
+dingles show ding-abc123
+
+# A ticket whose dependency was deleted: the ticket still prints, and the
+# missing dependency is a warning on stderr (exit code stays 0)
+dingles show ding-abc123
 ```
 
 ## File Structure
