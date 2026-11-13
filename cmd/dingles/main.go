@@ -699,12 +699,16 @@ Example:
   dingles status --strict
 `)
 	case "stats":
-		fmt.Print(`Usage: dingles stats
+		fmt.Print(`Usage: dingles stats [options]
 
-Show statistics about issues (total, open, closed).
+Show statistics about issues: total, open, in progress and closed.
+
+Options:
+  --format string   Output format (table, json) (default "table")
 
 Example:
   dingles stats
+  dingles stats --format json
 `)
 	case "dep":
 		fmt.Print(`Usage: dingles dep <add|remove> <child-id> <parent-id> [options]
@@ -2149,8 +2153,11 @@ func cmdDoctor() error {
 
 func cmdStats() error {
 	flagStats := flag.NewFlagSet("stats", flag.ExitOnError)
+	format := flagStats.String("format", "table", "Output format: table or json")
 	flagStats.Usage = func() {
-		fmt.Println("Usage: dingles stats")
+		fmt.Println("Usage: dingles stats [--format table|json]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --format string   Output format: table or json (default \"table\")")
 	}
 	parseCommandArgs(flagStats, os.Args[2:])
 
@@ -2166,7 +2173,7 @@ func cmdStats() error {
 	debug("Fetching issue statistics")
 	verbose("Counting issues by status")
 
-	return cli.Stats()
+	return cli.Stats(*format)
 }
 
 func cmdDep() error {

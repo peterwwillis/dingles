@@ -361,21 +361,56 @@ func TestCLI_Ready(t *testing.T) {
 	}
 }
 
+// TestCLI_Stats verifies decision 28: four lifecycle numbers, including the
+// in-progress count the table used to omit. The old signature ran a query with
+// no total behind it; now the states always add up to the total.
 func TestCLI_Stats(t *testing.T) {
 	cli := newTestCLI(t)
 	cli.Create("Open1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	claimed, _ := cli.Create("Claimed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	_, _ = cli.Claim(claimed.ID, "alice", "", "", false, false)
 	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	cli.Close(closed.ID, "done", false, false)
 
-	out := captureStdout(func() { _ = cli.Stats() })
-	if !strings.Contains(out, "Total Issues:  2") {
-		t.Errorf("stats total missing, got:\n%s", out)
+	out := captureStdout(func() { _ = cli.Stats("table") })
+	for _, want := range []string{
+		"Total Issues:  3",
+		"Open:          1",
+		"In Progress:   1",
+		"Closed:        1",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stats table missing %q, got:\n%s", want, out)
+		}
 	}
-	if !strings.Contains(out, "Open:          1") {
-		t.Errorf("stats open missing, got:\n%s", out)
+}
+
+// TestCLI_StatsJSON verifies the published JSON shape: the four counts under
+// their documented keys, as one object.
+func TestCLI_StatsJSON(t *testing.T) {
+	cli := newTestCLI(t)
+	cli.Create("Open1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	claimed, _ := cli.Create("Claimed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	_, _ = cli.Claim(claimed.ID, "alice", "", "", false, false)
+	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	cli.Close(closed.ID, "done", false, false)
+
+	out := captureStdout(func() { _ = cli.Stats("json") })
+
+	var doc struct {
+		Total      int `json:"total"`
+		Open       int `json:"open"`
+		InProgress int `json:"in_progress"`
+		Closed     int `json:"closed"`
 	}
-	if !strings.Contains(out, "Closed:        1") {
-		t.Errorf("stats closed missing, got:\n%s", out)
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("stats --format json is not valid JSON: %v\n%s", err, out)
+	}
+	if doc.Total != 3 || doc.Open != 1 || doc.InProgress != 1 || doc.Closed != 1 {
+		t.Errorf("unexpected counts: %+v (raw: %s)", doc, out)
+	}
+	if doc.Open+doc.InProgress+doc.Closed != doc.Total {
+		t.Errorf("state counts must add up to the total: %+v", doc)
 	}
 }
 

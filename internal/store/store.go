@@ -27,7 +27,7 @@ type Store interface {
 	ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error)
 
 	GetReadyIssues() ([]*types.Issue, error)
-	GetStats() (total, open, closed int, err error)
+	GetStats() (IssueStats, error)
 
 	AddDependency(childID, parentID string, force bool) error
 	RemoveDependency(childID, parentID string, force bool) error
@@ -62,6 +62,33 @@ type Store interface {
 	// outcome; the returned error means the repair pass itself could not run.
 	// It never pushes.
 	Repair(opts RepairOptions) (RepairReport, error)
+}
+
+// IssueStats counts issues by lifecycle state. Total is every issue the store
+// holds, so the three state counts add up to it. The JSON tags are the contract
+// `dingles stats --format json` publishes (decision 28).
+type IssueStats struct {
+	Total      int `json:"total"`
+	Open       int `json:"open"`
+	InProgress int `json:"in_progress"`
+	Closed     int `json:"closed"`
+}
+
+// countIssues tallies the lifecycle states of issues. Both stores share it so
+// the two storage modes can never count differently.
+func countIssues(issues []*types.Issue) IssueStats {
+	stats := IssueStats{Total: len(issues)}
+	for _, issue := range issues {
+		switch issue.Status {
+		case types.StatusClosed:
+			stats.Closed++
+		case types.StatusInProgress:
+			stats.InProgress++
+		case types.StatusOpen:
+			stats.Open++
+		}
+	}
+	return stats
 }
 
 // New opens the store for a repository's .dingles directory.

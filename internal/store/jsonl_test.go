@@ -333,17 +333,19 @@ func TestStore(t *testing.T) {
 		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		s.CloseIssue(closedIssue.ID, "Done", false)
 
-		total, open, closedCount, err := s.GetStats()
+		stats, err := s.GetStats()
 		if err != nil {
 			t.Fatalf("failed to get stats: %v", err)
 		}
-		if total < 2 {
-			t.Errorf("expected at least 2 total issues, got %d", total)
+		if stats.Total < 2 {
+			t.Errorf("expected at least 2 total issues, got %d", stats.Total)
 		}
-		if closedCount < 1 {
-			t.Errorf("expected at least 1 closed issue, got %d", closedCount)
+		if stats.Closed < 1 {
+			t.Errorf("expected at least 1 closed issue, got %d", stats.Closed)
 		}
-		_ = open
+		if stats.Open+stats.InProgress+stats.Closed != stats.Total {
+			t.Errorf("state counts do not add up to the total: %+v", stats)
+		}
 	})
 
 	t.Run("Compact", func(t *testing.T) {

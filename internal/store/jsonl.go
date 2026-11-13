@@ -513,23 +513,13 @@ func (s *JSONLStore) GetReadyIssues() ([]*types.Issue, error) {
 	return ready, nil
 }
 
-func (s *JSONLStore) GetStats() (total, open, closed int, err error) {
+func (s *JSONLStore) GetStats() (IssueStats, error) {
 	issues, err := s.ListIssues()
 	if err != nil {
-		return 0, 0, 0, err
+		return IssueStats{}, err
 	}
 
-	total = len(issues)
-	for _, issue := range issues {
-		switch issue.Status {
-		case types.StatusClosed:
-			closed++
-		case types.StatusOpen, types.StatusInProgress:
-			open++
-		}
-	}
-
-	return total, open, closed, nil
+	return countIssues(issues), nil
 }
 
 func (s *JSONLStore) appendEvent(eventType string, issue *types.Issue, issueID *string) error {

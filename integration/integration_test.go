@@ -98,18 +98,24 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 9. Stats
-	total, open, closed, err := s.GetStats()
+	stats, err := s.GetStats()
 	if err != nil {
 		t.Fatalf("stats failed: %v", err)
 	}
-	if total != 3 {
-		t.Errorf("total: got %d, want 3", total)
+	if stats.Total != 3 {
+		t.Errorf("total: got %d, want 3", stats.Total)
 	}
-	if open != 1 {
-		t.Errorf("open: got %d, want 1", open)
+	if stats.Open != 1 {
+		t.Errorf("open: got %d, want 1", stats.Open)
 	}
-	if closed != 2 {
-		t.Errorf("closed: got %d, want 2", closed)
+	if stats.InProgress != 0 {
+		t.Errorf("in progress: got %d, want 0 (the claimed issue was closed again)", stats.InProgress)
+	}
+	if stats.Closed != 2 {
+		t.Errorf("closed: got %d, want 2", stats.Closed)
+	}
+	if stats.Open+stats.InProgress+stats.Closed != stats.Total {
+		t.Errorf("state counts do not add up to the total: %+v", stats)
 	}
 
 	// 10. Compact

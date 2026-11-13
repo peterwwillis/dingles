@@ -819,23 +819,13 @@ func (s *BranchStore) GetReadyIssues() ([]*types.Issue, error) {
 	return ready, nil
 }
 
-func (s *BranchStore) GetStats() (total, open, closed int, err error) {
+func (s *BranchStore) GetStats() (IssueStats, error) {
 	issues, err := s.ListIssues()
 	if err != nil {
-		return 0, 0, 0, err
+		return IssueStats{}, err
 	}
 
-	total = len(issues)
-	for _, issue := range issues {
-		switch issue.Status {
-		case types.StatusClosed:
-			closed++
-		case types.StatusOpen, types.StatusInProgress:
-			open++
-		}
-	}
-
-	return total, open, closed, nil
+	return countIssues(issues), nil
 }
 
 func (s *BranchStore) AddDependency(childID, parentID string, force bool) error {

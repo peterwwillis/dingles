@@ -491,16 +491,34 @@ func printRepairLeftovers(report store.HealthReport) {
 	}
 }
 
-func (c *CLI) Stats() error {
-	total, open, closed, err := c.store.GetStats()
+// Stats reports the four lifecycle counts — total, open, in progress and
+// closed (decision 28). The JSON form is the same object the store counts, so
+// the published keys are total, open, in_progress and closed.
+func (c *CLI) Stats(format string) error {
+	format, err := parseFormat(format)
 	if err != nil {
 		return err
 	}
 
+	stats, err := c.store.GetStats()
+	if err != nil {
+		return err
+	}
+
+	if format == FormatJSON {
+		data, err := json.MarshalIndent(stats, "", "  ")
+		if err != nil {
+			return fmt.Errorf("failed to marshal JSON: %w", err)
+		}
+		fmt.Println(string(data))
+		return nil
+	}
+
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(w, "Total Issues:\t%d\n", total)
-	fmt.Fprintf(w, "Open:\t%d\n", open)
-	fmt.Fprintf(w, "Closed:\t%d\n", closed)
+	fmt.Fprintf(w, "Total Issues:\t%d\n", stats.Total)
+	fmt.Fprintf(w, "Open:\t%d\n", stats.Open)
+	fmt.Fprintf(w, "In Progress:\t%d\n", stats.InProgress)
+	fmt.Fprintf(w, "Closed:\t%d\n", stats.Closed)
 	return w.Flush()
 }
 

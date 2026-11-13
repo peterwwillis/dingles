@@ -62,7 +62,7 @@ dingles update --status open ding-abc123
 | `dingles ready` | List issues with no blockers |
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
 | `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
-| `dingles stats` | Show statistics |
+| `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
 | `dingles dep add/remove` | Manage dependencies |
 | `dingles tree [id]` | Show dependency tree |
 | `dingles delete <id>` | Delete an issue |

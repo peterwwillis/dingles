@@ -97,6 +97,12 @@ func TestDinglesE2E(t *testing.T) {
 	if !strings.Contains(statsOut, "Total Issues:") {
 		t.Fatalf("Stats failed: %s", statsOut)
 	}
+	// Every lifecycle state is reported, including in progress (decision 28).
+	for _, want := range []string{"Open:", "In Progress:", "Closed:"} {
+		if !strings.Contains(statsOut, want) {
+			t.Fatalf("Stats output missing %q: %s", want, statsOut)
+		}
+	}
 
 	t.Log("=== Finding ready issues ===")
 	readyOut := run("ready")
