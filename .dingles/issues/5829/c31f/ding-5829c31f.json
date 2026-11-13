@@ -4,12 +4,13 @@
   "description": "Decision 26 in docs/decisions.md.\n\n`show` must render everything the ticket has, including the fields it does not\nprint today and comment IDs, and it must validate dependencies: a missing\ndependency appears as an additional warning entry naming the missing ID.\nShowing an issue whose dependencies are missing is still success (exit 0).\n\nToday internal/commands/cli.go:126 `(*CLI).Show` prints ID, Title, Type,\nPriority, Status, Assignee, Parent, Depends On, Tags, Created, Updated, Closed,\nClosed Reason, Description and Comments (timestamp, author, body only) and never\ntouches the dependency graph.\n\nOpen questions to settle while implementing:\n- which types.Issue fields are currently omitted from the table renderer;\n- how the extra warning entry is formatted (doctor's warning shape?) and whether\n  it goes to stdout or stderr;\n- comment IDs in both table and json output.",
   "type": "task",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "tags": [
     "views"
   ],
   "created_at": "2026-11-13T23:08:39.025905505Z",
-  "updated_at": "2026-11-13T23:08:39.025905505Z",
-  "version": 1,
-  "hash": "c20f82d5c277958e87dc9f1e5c7607a79593664ded33c478322cf68651f9107f"
+  "updated_at": "2026-11-13T23:19:01.696577839Z",
+  "version": 2,
+  "hash": "e22ae7b7a4ec53d5ac51e99ea0ee1797ec5b39556da1f7189363379ef90170fe"
 }
