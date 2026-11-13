@@ -4,13 +4,22 @@
   "description": "Decision 27 in docs/decisions.md.\n\n`tree` lists every non-closed ticket, with `--closed` available to include\nclosed ones. Open parents appear with their open dependencies nested beneath\nthem; nothing is excluded except closed tickets; a tree on a non-existent\nticket is a fatal error. Drawing B: children nested, dependencies nested below,\nan issue drawn once at its first position and later references shown as\n`→ ding-x (see above)`.\n\nToday cmd/dingles/main.go:2246 `cmdTree` has `--all` (not `--closed`) and\ninternal/commands/cli.go DepTree draws the older shape. `--all` should keep\nworking (or be documented as the alias) while `--closed` becomes the documented\nflag.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "views"
   ],
+  "comments": [
+    {
+      "id": "cmt-232c9d2a",
+      "author": "peterw",
+      "body": "Landed in 2acb2dc. (*CLI).DepTree rewritten as drawing B of decision 27: containment edges (Parent) nest children first, then DependsOn edges nest blocked tickets beneath the blocker they name; roots are tickets nested nowhere, so only closed tickets are excluded (or included with --closed). One global drawn map gives draw-once + '→ ding-x (see above)' references; per-relation ordered by CreatedAt for stable output. cmdTree: --closed added, --all kept as alias, both feed includeClosed; missing id now returns fmt.Errorf(\"%w: %s\", store.ErrIssueNotFound, id) instead of printing nothing; tree \u003cclosed-id\u003e still draws that ticket. Tests: TestCLI_DepTreeDrawingB, TestCLI_DepTreeMissingIssue, e2e TreeExcludesClosed (--closed and --all), TreeNestsDependents (nesting + see-above), TreeMissingIssueIsFatal. Docs: README new Trees section + command row, decisions.md 27 settled note.",
+      "created_at": "2026-11-13T23:25:17.194360795Z"
+    }
+  ],
   "created_at": "2026-11-13T23:08:39.123065949Z",
-  "updated_at": "2026-11-13T23:22:10.178944078Z",
-  "version": 2,
-  "hash": "4479637ef31c1094f41b8ae539833deeffd9128b835e8c33d9988db4261e493a"
+  "updated_at": "2026-11-13T23:25:17.194361146Z",
+  "closed_at": "2026-11-13T23:25:17.194348642Z",
+  "version": 3,
+  "hash": "4029e7f42f2a2b159c44bae1a0a73889ded96faeb5b8ee11ad1f325c0364c2ef"
 }
