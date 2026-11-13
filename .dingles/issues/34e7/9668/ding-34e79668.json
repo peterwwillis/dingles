@@ -4,10 +4,19 @@
   "description": "Decision 16 and 25 in docs/decisions.md: an unknown --format value must be an error, in every command that takes one (list, show, tree, stats, ready, status, doctor). Today an unknown value silently renders a table.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
+  "comments": [
+    {
+      "id": "cmt-e5a1c961",
+      "author": "peterw",
+      "body": "Landed in 84be756. New internal/commands/format.go holds parseFormat, the single validator every format-taking command uses; list, show, ready and status now parse before doing any work, so an unknown value errors instead of rendering a table. ready validates before counting, so an empty list with a bad format fails rather than printing 'No ready issues'. Tests: internal/commands/format_test.go (parseFormat table + unknown rejection, per-command rejection, and no-output-on-reject). Note: tree, stats and doctor take no --format flag today, so there is nothing to validate there yet; stats gains --format json in ding-b8615fce, and tree/doctor would only need this if a format flag is added.",
+      "created_at": "2026-11-13T23:13:16.950274584Z"
+    }
+  ],
   "created_at": "2026-11-12T18:03:30.481132397Z",
-  "updated_at": "2026-11-13T23:11:25.030589492Z",
-  "version": 2,
-  "hash": "23496718602eb432ad8c59b13041de1128df5aa74d55a94bcbb7c9c65d11f34e"
+  "updated_at": "2026-11-13T23:13:16.950275055Z",
+  "closed_at": "2026-11-13T23:13:16.950266178Z",
+  "version": 3,
+  "hash": "c31c0b3b21546f75aada6fb94764c7455400b3e9dbd246371d57164a05593541"
 }
