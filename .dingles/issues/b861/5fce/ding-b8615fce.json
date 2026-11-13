@@ -4,13 +4,22 @@
   "description": "Decision 28 in docs/decisions.md.\n\n`stats` reports four numbers — total, open, in progress, closed — with\n`--format json`.\n\nToday cmd/dingles/main.go:2143 `cmdStats` takes no flags at all, and\ninternal/commands/cli.go:471 `(*CLI).Stats` prints only Total Issues, Open and\nClosed through store.GetStats(), which returns three numbers. Store.GetStats\nneeds an in-progress count (both the jsonl and branch stores), the CLI needs a\nfourth line, and `--format json` must emit a stable object shape.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "views"
   ],
+  "comments": [
+    {
+      "id": "cmt-a1ffdd29",
+      "author": "peterw",
+      "body": "Landed in c3379fd. store.GetStats now returns store.IssueStats{Total,Open,InProgress,Closed} (interface + both stores), with countIssues() shared so branch and jsonl can never count differently. Table gained the 'In Progress:' line it was missing; --format json publishes {total, open, in_progress, closed} via parseFormat, so an unknown format errors. Tests: TestCLI_Stats/TestCLI_StatsJSON (internal/commands), GetStats sum check in both store tests, integration step 9 now pins open=1/in_progress=0/closed=2, e2e TestDinglesE2E_StatsFourCounts, StatsJSON, StatsRejectsUnknownFormat plus the table-state assertions in e2e/main_test.go stats step.",
+      "created_at": "2026-11-13T23:19:01.622588125Z"
+    }
+  ],
   "created_at": "2026-11-13T23:08:39.210159091Z",
-  "updated_at": "2026-11-13T23:15:38.493234465Z",
-  "version": 2,
-  "hash": "1294f183b5eecce892271e9c2cd96214abbc4d2b1700571c4906ee8b0101253c"
+  "updated_at": "2026-11-13T23:19:01.622588516Z",
+  "closed_at": "2026-11-13T23:19:01.622570271Z",
+  "version": 3,
+  "hash": "d20deb6f6c54a66f62f4b73b964c18314a6e321a59f861c5f9396bbaff89f8fd"
 }
