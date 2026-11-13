@@ -335,7 +335,11 @@ func newStatusDocument(report store.HealthReport) statusDocument {
 // It is read-only, and it reports rather than judges: a repository with
 // findings still exits successfully, because the command did its job. Only a
 // failure to produce the report is an error. Repairs are `dingles doctor`'s job.
-func (c *CLI) Status(format string) error {
+//
+// strict is the one opt-in exception (--strict): it turns findings into a
+// non-zero exit for CI, after the full report has been printed. It is opt-in
+// because exit codes are otherwise uniform across commands (decision 1).
+func (c *CLI) Status(format string, strict bool) error {
 	format, err := parseFormat(format)
 	if err != nil {
 		return err
@@ -347,15 +351,21 @@ func (c *CLI) Status(format string) error {
 	}
 
 	if format != FormatJSON {
-		return c.printStatus(report)
+		if err := c.printStatus(report); err != nil {
+			return err
+		}
+	} else {
+		data, err := json.MarshalIndent(newStatusDocument(report), "", "  ")
+		if err != nil {
+			return fmt.Errorf("failed to marshal JSON: %w", err)
+		}
+		fmt.Println(string(data))
 	}
 
-	data, err := json.MarshalIndent(newStatusDocument(report), "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal JSON: %w", err)
+	if !strict || report.Healthy() {
+		return nil
 	}
-	fmt.Println(string(data))
-	return nil
+	return fmt.Errorf("storage is unhealthy: %d finding(s); run 'dingles doctor' for the repairs", len(report.Findings))
 }
 
 // printStatus renders the human-readable report.

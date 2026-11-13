@@ -686,14 +686,17 @@ problem found with the repair for it. Read-only: issues, refs and the working
 tree are never touched. For the repairs themselves, use 'dingles doctor'.
 
 Finding a problem is not a failure: status exits 0 whenever it produced the
-report, and 1 only when it could not.
+report, and 1 only when it could not. Pass --strict to make findings a
+non-zero exit, which is what CI usually wants.
 
 Options:
   --format string   Output format (table, json) (default "table")
+  --strict         Exit non-zero when the report has findings
 
 Example:
   dingles status
   dingles status --format json
+  dingles status --strict
 `)
 	case "stats":
 		fmt.Print(`Usage: dingles stats
@@ -2102,8 +2105,12 @@ func cmdReady() error {
 func cmdStatus() error {
 	flagStatus := flag.NewFlagSet("status", flag.ExitOnError)
 	format := flagStatus.String("format", "table", "Output format: table or json")
+	strict := flagStatus.Bool("strict", false, "Exit non-zero when the report has findings")
 	flagStatus.Usage = func() {
-		fmt.Println("Usage: dingles status [--format table|json]")
+		fmt.Println("Usage: dingles status [--format table|json] [--strict]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --format string   Output format: table or json (default \"table\")")
+		fmt.Println("  --strict          Exit non-zero when the report has findings (for CI)")
 	}
 	parseCommandArgs(flagStatus, os.Args[2:])
 
@@ -2116,7 +2123,7 @@ func cmdStatus() error {
 		return err
 	}
 
-	return cli.Status(*format)
+	return cli.Status(*format, *strict)
 }
 
 func cmdDoctor() error {

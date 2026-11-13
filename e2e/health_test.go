@@ -269,6 +269,74 @@ func TestDinglesE2E_StatusWritesNothing(t *testing.T) {
 	}
 }
 
+// TestDinglesE2E_StatusStrictExitsNonZeroOnFindings verifies decision 1: status
+// reports rather than judges and exits 0 on findings, while --strict is the
+// opt-in CI exception. Strict still prints the whole report first, because the
+// exit code is a signal, not the output.
+func TestDinglesE2E_StatusStrictExitsNonZeroOnFindings(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	if _, _, code := r.runSplit("status"); code != 0 {
+		t.Fatalf("plain status must exit 0 on findings, got %d", code)
+	}
+
+	stdout, stderr, code := r.runSplit("status", "--strict")
+	if code == 0 {
+		t.Fatalf("status --strict should exit non-zero on findings: stdout=%s", stdout)
+	}
+	for _, want := range []string{"Storage mode:", "tracked-issue-cache"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("strict status should still print the report, missing %q in:\n%s", want, stdout)
+		}
+	}
+	if !strings.Contains(stderr, "unhealthy") || !strings.Contains(stderr, "dingles doctor") {
+		t.Errorf("the strict failure should name the problem and its repair: %s", stderr)
+	}
+}
+
+// TestDinglesE2E_StatusStrictJSONStaysParseable verifies --strict keeps stdout
+// machine-readable: the report is JSON, and only the exit code (plus stderr)
+// carries the failure.
+func TestDinglesE2E_StatusStrictJSONStaysParseable(t *testing.T) {
+	r := newStorageRepo(t)
+	driftStorage(t, r)
+
+	stdout, _, code := r.runSplit("status", "--format", "json", "--strict")
+	if code == 0 {
+		t.Fatalf("status --strict --format json should exit non-zero on findings: %s", stdout)
+	}
+
+	var doc struct {
+		Healthy  bool `json:"healthy"`
+		Findings []struct {
+			Code string `json:"code"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("strict JSON output is not valid JSON: %v\n%s", err, stdout)
+	}
+	if doc.Healthy || len(doc.Findings) == 0 {
+		t.Errorf("strict JSON should still report the findings: %+v", doc)
+	}
+}
+
+// TestDinglesE2E_StatusStrictPassesOnHealthy verifies --strict is not
+// trigger-happy: a clean repository exits 0.
+func TestDinglesE2E_StatusStrictPassesOnHealthy(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+	r.mustRun("create", "--commit", "Stored issue")
+
+	stdout, stderr, code := r.runSplit("status", "--strict")
+	if code != 0 {
+		t.Fatalf("status --strict on a clean repository: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "No problems found.") {
+		t.Errorf("clean report missing: %s", stdout)
+	}
+}
+
 // TestDinglesE2E_DoctorPlanChangesNothing verifies plain doctor reports the plan
 // and leaves the repository exactly as it found it (ding-c191b8a7).
 func TestDinglesE2E_DoctorPlanChangesNothing(t *testing.T) {

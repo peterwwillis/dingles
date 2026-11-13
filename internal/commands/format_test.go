@@ -63,7 +63,7 @@ func TestCLI_RejectsUnknownFormat(t *testing.T) {
 		{name: "list", run: func() error { return cli.List("", "", "yaml", false) }},
 		{name: "show", run: func() error { return cli.Show(issue.ID, "yaml") }},
 		{name: "ready", run: func() error { return cli.Ready("yaml") }},
-		{name: "status", run: func() error { return cli.Status("yaml") }},
+		{name: "status", run: func() error { return cli.Status("yaml", false) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

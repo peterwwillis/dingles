@@ -574,7 +574,7 @@ func TestCLI_StatusHealthy(t *testing.T) {
 	cli := newTestCLI(t)
 
 	var err error
-	out := captureStdout(func() { err = cli.Status("table") })
+	out := captureStdout(func() { err = cli.Status("table", false) })
 	if err != nil {
 		t.Fatalf("Status failed: %v", err)
 	}
@@ -592,7 +592,7 @@ func TestCLI_StatusJSON(t *testing.T) {
 	cli := newTestCLI(t)
 
 	var err error
-	out := captureStdout(func() { err = cli.Status("json") })
+	out := captureStdout(func() { err = cli.Status("json", false) })
 	if err != nil {
 		t.Fatalf("Status failed: %v", err)
 	}
@@ -654,7 +654,7 @@ func TestCLI_StatusRejectsUnknownFormat(t *testing.T) {
 	cli := newTestCLI(t)
 
 	var err error
-	captureStdout(func() { err = cli.Status("yaml") })
+	captureStdout(func() { err = cli.Status("yaml", false) })
 	if err == nil || !strings.Contains(err.Error(), "unknown format") {
 		t.Errorf("expected an unknown-format error, got %v", err)
 	}

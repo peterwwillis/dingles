@@ -60,7 +60,7 @@ dingles update --status open ding-abc123
 | `dingles close <id>` | Close an issue |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
 | `dingles ready` | List issues with no blockers |
-| `dingles status [--format json]` | Report issue-storage health (read-only) |
+| `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
 | `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
 | `dingles stats` | Show statistics |
 | `dingles dep add/remove` | Manage dependencies |
@@ -514,6 +514,7 @@ nothing in `.gitignore` — silently, for months. Now:
 ```bash
 dingles status             # read-only: mode, branch, every finding with its fix
 dingles status --format json
+dingles status --strict    # CI: the same report, but exit 1 when it has findings
 dingles doctor             # the findings as a repair plan; changes nothing
 dingles doctor --fix       # untrack the cache, add the .gitignore entries, rewrite
                            # an old config.json, remove a leftover events.jsonl
@@ -553,7 +554,9 @@ not touched, and `auto_fetch` additionally fetches from the remote first.
 
 Findings are not errors. `status` exits 0 whenever it produced its report, even
 when there is plenty to report, and the storage warning on stderr never changes
-the exit code of a command that succeeded. What *is* an error is a commit the
+the exit code of a command that succeeded. `status --strict` is the single
+opt-in exception, for CI that wants findings to fail the job: it prints the
+whole report first (JSON stays parseable) and then exits 1. What *is* an error is a commit the
 command was asked to make (`--commit`, `--sync` or `auto_commit`) that could not
 be made: the change is stored locally, the branch does not have it, and the
 command says so instead of warning and exiting 0.
