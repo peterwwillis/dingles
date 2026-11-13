@@ -4,13 +4,22 @@
   "description": "Decision 1 in docs/decisions.md.\n\nExit codes are uniform: every command exits non-zero when that command fails\nand zero when it succeeds, and success is defined per command — a command that\ndid what it is for succeeded even if the data it reported is unhealthy. `status`\ntherefore exits 0 on a bad report; `--strict` exists for CI that wants a\nnon-zero exit on findings. There is no other \"storage looks bad so exit non-zero\"\nmode.\n\nToday cmd/dingles/main.go:2102 `cmdStatus` only takes `--format`; there is no\n`--strict` anywhere in the tree (`grep -n strict` finds only a test comment).\nAdd `--strict` and make sure every other command's exit status already follows\nthe uniform rule, guarding the rule with tests.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "cli"
   ],
+  "comments": [
+    {
+      "id": "cmt-10a3db68",
+      "author": "peterw",
+      "body": "Landed in 134170d. cli.Status now takes (format string, strict bool): the report prints as before, then --strict returns an error naming the finding count and 'dingles doctor' after output, so stdout stays parseable and only the exit code plus stderr carry the failure. Default behaviour is unchanged (findings still exit 0). cmdStatus gained the flag, both help surfaces and README's Storage Health + Exit Codes sections document it. Guarding tests: e2e TestDinglesE2E_StatusStrictExitsNonZeroOnFindings, ...StatusStrictJSONStaysParseable and ...StatusStrictPassesOnHealthy, alongside the existing StatusWritesNothing code==0 check that pins the default.",
+      "created_at": "2026-11-13T23:15:38.41015073Z"
+    }
+  ],
   "created_at": "2026-11-13T23:08:39.292721218Z",
-  "updated_at": "2026-11-13T23:13:17.029214833Z",
-  "version": 2,
-  "hash": "c4a998244a3596e127061e853afe9e270c120804c55233cb9bd6d2533bf5cf11"
+  "updated_at": "2026-11-13T23:15:38.41015123Z",
+  "closed_at": "2026-11-13T23:15:38.410131403Z",
+  "version": 3,
+  "hash": "ad8e518ab43a8b1f8c18a2196848f071d07bc6746414deca1a04c9b0d58fd679"
 }
