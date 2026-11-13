@@ -1,0 +1,15 @@
+{
+  "id": "ding-7e602ba5",
+  "title": "tree: every non-closed ticket, --closed, dependency nesting with see-above refs",
+  "description": "Decision 27 in docs/decisions.md.\n\n`tree` lists every non-closed ticket, with `--closed` available to include\nclosed ones. Open parents appear with their open dependencies nested beneath\nthem; nothing is excluded except closed tickets; a tree on a non-existent\nticket is a fatal error. Drawing B: children nested, dependencies nested below,\nan issue drawn once at its first position and later references shown as\n`→ ding-x (see above)`.\n\nToday cmd/dingles/main.go:2246 `cmdTree` has `--all` (not `--closed`) and\ninternal/commands/cli.go DepTree draws the older shape. `--all` should keep\nworking (or be documented as the alias) while `--closed` becomes the documented\nflag.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "views"
+  ],
+  "created_at": "2026-11-13T23:08:39.123065949Z",
+  "updated_at": "2026-11-13T23:08:39.123065949Z",
+  "version": 1,
+  "hash": "ada6c49588d762a2b6fcc3d08718b0d20aa93437f1e70e9725ec0cff530a3258"
+}
