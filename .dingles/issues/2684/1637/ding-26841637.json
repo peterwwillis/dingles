@@ -1,0 +1,15 @@
+{
+  "id": "ding-26841637",
+  "title": "status --strict for CI, and guard the uniform exit-code rule",
+  "description": "Decision 1 in docs/decisions.md.\n\nExit codes are uniform: every command exits non-zero when that command fails\nand zero when it succeeds, and success is defined per command — a command that\ndid what it is for succeeded even if the data it reported is unhealthy. `status`\ntherefore exits 0 on a bad report; `--strict` exists for CI that wants a\nnon-zero exit on findings. There is no other \"storage looks bad so exit non-zero\"\nmode.\n\nToday cmd/dingles/main.go:2102 `cmdStatus` only takes `--format`; there is no\n`--strict` anywhere in the tree (`grep -n strict` finds only a test comment).\nAdd `--strict` and make sure every other command's exit status already follows\nthe uniform rule, guarding the rule with tests.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "cli"
+  ],
+  "created_at": "2026-11-13T23:08:39.292721218Z",
+  "updated_at": "2026-11-13T23:08:39.292721218Z",
+  "version": 1,
+  "hash": "e5d5f45b094fd5e6b1dd66ed02cbb738d2700dad2c5a6158773dbc913ba2fd1d"
+}
