@@ -1,0 +1,12 @@
+{
+  "id": "ding-1109530f",
+  "title": "e2e: extractCreateID reads only the first output line",
+  "description": "extractCreateID in e2e/extra_test.go returns the first line's text only, so any read-time warning printed before 'Created issue ding-…' (e.g. a dangling dependency warning) makes it return an empty ID and the test fails later with a confusing 'invalid issue ID \"\"'. Found while writing e2e/dependency_test.go, which had to create every ticket before any dangling ref existed.\n\nScan all lines for the 'Created issue ' prefix instead of only the first, and fail loudly when no ID is found.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "created_at": "2026-11-15T08:55:36.447891998Z",
+  "updated_at": "2026-11-15T08:55:36.447891998Z",
+  "version": 1,
+  "hash": "363bad75d8f8ddf34ea2feda750c01732ce7c9ed071970d30f7cd2d6e84b7596"
+}
