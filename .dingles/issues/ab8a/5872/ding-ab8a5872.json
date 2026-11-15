@@ -4,10 +4,12 @@
   "description": "Decision 21. dep add verifies the target exists unless --force or the dangling-refs config option is on, rejects self-dependency by name, checks ownership; dep remove is idempotent; closed tickets stay editable.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.519055845Z",
-  "updated_at": "2026-11-15T08:16:32.17767599Z",
-  "version": 2,
-  "hash": "b0afb356587fa6217a7f92d79c302ced9d978ddfba6cbb609fc0ab8e6aec645e"
+  "updated_at": "2026-11-15T08:23:32.263946344Z",
+  "closed_at": "2026-11-15T08:23:32.263946344Z",
+  "closed_reason": "dep add validates the target (--force / allow_dangling_refs), self-dependency refused, dep remove idempotent, closed tickets editable in both storage modes; store contract test + e2e per half; docs updated",
+  "version": 3,
+  "hash": "4c48c15044a5176d8f27be25641946f826d59a9ae55419d0a6ce3f7859118b6e"
 }
