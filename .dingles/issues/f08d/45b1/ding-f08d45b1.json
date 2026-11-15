@@ -4,9 +4,18 @@
   "description": "Decisions 13 and 28. Only ownership-changing operations (assign, claim) are exempt. Commenting on someone else's ticket currently succeeds without --force.",
   "type": "bug",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
+  "comments": [
+    {
+      "id": "cmt-07f79143",
+      "author": "peterw",
+      "body": "Landed in 17f9211. (*CLI).checkGuard(id, force) is unconditional now: the 'ownership bool' escape that let field edits and comment-only updates through is gone, so update, AddComment, DepAdd, DepRemove and Delete all refuse a foreign holder; claim/update --status in_progress/close unchanged, --force still the only override. cmd layer: dep add, dep remove and delete now call applyOwnershipGuard and register --force (dep add/remove were already passing an undefined flag through) plus --if-unassigned/--expect-version; delete --force help reworded. create stays unguarded by design (ticket does not exist yet → form comment is decision 13's 'cannot be attributed' case), noted at the call site. Tests: TestCLI_GuardCoversCommentDepAndDelete (comment, comment-only update, dep add, dep remove, delete + --force paths), the 'field edit is not a takeover' assertion in TestCLI_ClaimGuardCoversUpdateAndClose flipped to a refusal, e2e guard_test.go (EveryOperationIsGuarded: six refusals then six --force successes; UnaffectedTicketsStayEditable; CreateFormCommentIsAllowed via sed-editor form); storageRepo gained an env field so tests can set EDITOR, and runSplit now honours it. Fixture e2e/show_fields_test.go needed --force: it was relying on the hole. Full make build green (internal+integration+e2e).",
+      "created_at": "2026-11-15T08:15:04.357880954Z"
+    }
+  ],
   "created_at": "2026-11-12T18:03:31.291326411Z",
-  "updated_at": "2026-11-12T18:03:31.291326411Z",
-  "version": 1,
-  "hash": "b143674b093b80299fae224b2530dbc4cd01d0f37c20c3dfd3e9059f8f98c3d8"
+  "updated_at": "2026-11-15T08:15:04.357887487Z",
+  "closed_at": "2026-11-15T08:15:04.357861428Z",
+  "version": 2,
+  "hash": "a3221e820100e99fa8ec7ca0fac83c7daabab59d3e7686fa09c6e7dd7cb54248"
 }
