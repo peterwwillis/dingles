@@ -36,17 +36,20 @@ func (c *CLI) SetOwnershipGuard(guard store.OwnershipGuard) {
 
 // checkGuard applies the ownership and version conditions before a mutation
 // writes anything, so a refusal can never leave a half-applied change behind.
-// ownership is false when the mutation changes fields but does not take the
-// ticket over (an ordinary update). The version check, when requested, applies
-// to every mutation.
+//
+// Decision 13 makes it unconditional: every operation on a ticket is restricted
+// to its holder, comments included, and "an ordinary field edit is not a
+// takeover" is not an exemption either. The only operations that hand a ticket
+// over are the ones that change ownership (assign, claim), and even they refuse
+// a foreign holder unless --force says otherwise. A caller that declares no
+// identity at all — a library user, or `create`, where the ticket does not
+// exist yet — gets store.CheckOwnership's permissive default, which is decision
+// 13's second exception: what cannot be attributed is not refused.
 //
 // force comes from the command's own --force flag, which is the single source
 // of truth for taking a ticket over: the guard only carries who is acting and
 // which conditions were asked for.
-func (c *CLI) checkGuard(id string, ownership, force bool) error {
-	if !ownership && c.guard.ExpectVersion == 0 {
-		return nil
-	}
+func (c *CLI) checkGuard(id string, force bool) error {
 	guard := c.guard
 	guard.Force = force
 	issue, err := c.store.GetIssue(id)
@@ -252,7 +255,14 @@ func printShowWarnings(warnings []showWarning) {
 	}
 }
 
+// AddComment records a comment on a ticket the caller holds. Decision 13 is
+// explicit that a comment is not an exemption: writing on somebody else's
+// ticket needs --force like any other change.
 func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.checkGuard(id, force); err != nil {
+		return nil, err
+	}
+
 	issue, err := c.store.AddComment(id, author, body, force)
 	if err != nil {
 		return nil, err
@@ -290,9 +300,9 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 
 	it := types.IssueType(issueType)
 
-	// Starting a ticket is taking it over; an ordinary field edit is not.
-	takesOver := st != nil && *st == types.StatusInProgress
-	if err := c.checkGuard(id, takesOver, force); err != nil {
+	// Every edit is restricted to the holder, comment-only updates included:
+	// decision 13 has no "ordinary field edit" exemption.
+	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
 
@@ -321,7 +331,7 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 }
 
 func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, error) {
-	if err := c.checkGuard(id, true, force); err != nil {
+	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
 
@@ -334,7 +344,7 @@ func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, er
 }
 
 func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {
-	if err := c.checkGuard(id, true, force); err != nil {
+	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
 
@@ -600,6 +610,10 @@ func (c *CLI) Stats(format string) error {
 }
 
 func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
+	if err := c.checkGuard(childID, force); err != nil {
+		return err
+	}
+
 	if err := c.store.AddDependency(childID, parentID, force); err != nil {
 		return err
 	}
@@ -608,6 +622,10 @@ func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
 }
 
 func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error {
+	if err := c.checkGuard(childID, force); err != nil {
+		return err
+	}
+
 	if err := c.store.RemoveDependency(childID, parentID, force); err != nil {
 		return err
 	}
@@ -746,6 +764,10 @@ func (c *CLI) DepTree(id string, includeClosed bool) error {
 }
 
 func (c *CLI) Delete(id string, autoCommit, force bool) error {
+	if err := c.checkGuard(id, force); err != nil {
+		return err
+	}
+
 	if err := c.store.DeleteIssue(id, force); err != nil {
 		return err
 	}

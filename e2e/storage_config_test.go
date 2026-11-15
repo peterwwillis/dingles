@@ -15,6 +15,9 @@ type storageRepo struct {
 	t   *testing.T
 	dir string
 	bin string
+	// env holds extra KEY=VALUE entries for every command the tests run, so a
+	// test can supply an EDITOR or a loader without leaving the repo.
+	env []string
 }
 
 func buildDingles(t *testing.T, dir string) string {
@@ -72,6 +75,9 @@ func (r *storageRepo) runIn(dir, stdin string, args ...string) storageResult {
 	r.t.Helper()
 	cmd := exec.Command(r.bin, args...)
 	cmd.Dir = dir
+	if len(r.env) > 0 {
+		cmd.Env = append(os.Environ(), r.env...)
+	}
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

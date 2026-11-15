@@ -17,6 +17,9 @@ func (r *storageRepo) runSplit(args ...string) (stdout, stderr string, code int)
 	r.t.Helper()
 	cmd := exec.Command(r.bin, args...)
 	cmd.Dir = r.dir
+	if len(r.env) > 0 {
+		cmd.Env = append(os.Environ(), r.env...)
+	}
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut

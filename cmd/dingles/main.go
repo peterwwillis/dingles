@@ -1684,7 +1684,10 @@ func cmdCreate() error {
 	}
 
 	// A comment typed into the create form is attached after the issue
-	// exists, since a comment needs an issue to belong to.
+	// exists, since a comment needs an issue to belong to. `create` declares no
+	// ownership guard — the ticket did not exist before this command — so the
+	// comment cannot be refused as somebody else's ticket (decision 13's
+	// "cannot be attributed" exception).
 	if editComment != "" {
 		if _, err := cli.AddComment(issue.ID, currentAuthor(), editComment, flagAutoCommit, flagForce); err != nil {
 			return err
@@ -2211,6 +2214,19 @@ func cmdDepAdd() error {
 	flagDepAdd := flag.NewFlagSet("dep add", flag.ExitOnError)
 	flagDepAdd.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepAdd.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagDepAdd.BoolVar(&flagForce, "force", false, "Take the child over even if someone else holds it")
+	flagDepAdd.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the child already has an assignee")
+	flagDepAdd.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the child is at this version")
+
+	flagDepAdd.Usage = func() {
+		fmt.Println("Usage: dingles dep add [options] <child-id> <parent-id>")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --if-unassigned         Refuse if the child already has an assignee")
+		fmt.Println("  --expect-version int    Refuse unless the child is at this version")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --sync                  Commit and push changes")
+		fmt.Println("  --force                 Take the child over even if someone else holds it")
+	}
 
 	parseCommandArgs(flagDepAdd, os.Args[3:])
 
@@ -2228,6 +2244,8 @@ func cmdDepAdd() error {
 	debug("Adding dependency: %s depends on %s", childID, parentID)
 	verbose("Adding dependency: %s -> %s", childID, parentID)
 
+	applyOwnershipGuard(cli, "")
+
 	if err := cli.DepAdd(childID, parentID, flagAutoCommit, flagForce); err != nil {
 		return err
 	}
@@ -2243,6 +2261,19 @@ func cmdDepRemove() error {
 	flagDepRemove := flag.NewFlagSet("dep remove", flag.ExitOnError)
 	flagDepRemove.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepRemove.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagDepRemove.BoolVar(&flagForce, "force", false, "Take the child over even if someone else holds it")
+	flagDepRemove.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the child already has an assignee")
+	flagDepRemove.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the child is at this version")
+
+	flagDepRemove.Usage = func() {
+		fmt.Println("Usage: dingles dep remove [options] <child-id> <parent-id>")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --if-unassigned         Refuse if the child already has an assignee")
+		fmt.Println("  --expect-version int    Refuse unless the child is at this version")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --sync                  Commit and push changes")
+		fmt.Println("  --force                 Take the child over even if someone else holds it")
+	}
 
 	parseCommandArgs(flagDepRemove, os.Args[3:])
 
@@ -2259,6 +2290,8 @@ func cmdDepRemove() error {
 	parentID := flagDepRemove.Arg(1)
 	debug("Removing dependency: %s depends on %s", childID, parentID)
 	verbose("Removing dependency: %s -> %s", childID, parentID)
+
+	applyOwnershipGuard(cli, "")
 
 	if err := cli.DepRemove(childID, parentID, flagAutoCommit, flagForce); err != nil {
 		return err
@@ -2314,15 +2347,19 @@ func cmdTree() error {
 func cmdDelete() error {
 	flagDelete := flag.NewFlagSet("delete", flag.ExitOnError)
 	flagDelete.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagDelete.BoolVar(&flagForce, "force", false, "Force operation (override conflicts)")
+	flagDelete.BoolVar(&flagForce, "force", false, "Delete it even if someone else holds it")
 	flagDelete.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagDelete.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
+	flagDelete.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
 
 	flagDelete.Usage = func() {
 		fmt.Println("Usage: dingles delete [options] <issue-id>")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --commit   Auto-commit changes")
-		fmt.Println("  --sync     Commit and push changes")
-		fmt.Println("  --force    Force operation (override conflicts)")
+		fmt.Println("  --if-unassigned         Refuse if the issue already has an assignee")
+		fmt.Println("  --expect-version int    Refuse unless the issue is at this version")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --sync                  Commit and push changes")
+		fmt.Println("  --force                 Delete it even if someone else holds it")
 	}
 	parseCommandArgs(flagDelete, os.Args[2:])
 
@@ -2338,6 +2375,8 @@ func cmdDelete() error {
 	issueID := flagDelete.Arg(0)
 	debug("Deleting issue: %s", issueID)
 	verbose("Deleting issue: %s", issueID)
+
+	applyOwnershipGuard(cli, "")
 
 	if err := cli.Delete(issueID, flagAutoCommit, flagForce); err != nil {
 		return err

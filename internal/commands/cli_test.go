@@ -888,9 +888,13 @@ func TestCLI_ClaimGuardCoversUpdateAndClose(t *testing.T) {
 		if _, err := cli.Update(id, "", "", "", "", "", nil, nil, nil, string(types.StatusInProgress), "", "", false, false); err == nil {
 			t.Fatal("bob must not be able to start alice's ticket")
 		}
-		// An ordinary field edit is not taking the ticket over.
-		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, false); err != nil {
-			t.Fatalf("a field edit should not need ownership: %v", err)
+		// An ordinary field edit is guarded too: decision 13 has no "field
+		// edits are not a takeover" exemption (ding-f08d45b1).
+		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, false); err == nil {
+			t.Fatal("bob must not be able to edit alice's ticket")
+		}
+		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, true); err != nil {
+			t.Fatalf("--force should allow the edit: %v", err)
 		}
 	})
 
@@ -902,6 +906,81 @@ func TestCLI_ClaimGuardCoversUpdateAndClose(t *testing.T) {
 		if _, err := cli.Close(id, "done", false, true); err != nil {
 			t.Fatalf("--force should close it: %v", err)
 		}
+	})
+}
+
+// TestCLI_GuardCoversCommentDepAndDelete verifies decision 13's "enforced almost
+// everywhere": the operations that used to slip through unguarded — commenting,
+// dependency edits and delete — now refuse a foreign holder (ding-f08d45b1).
+func TestCLI_GuardCoversCommentDepAndDelete(t *testing.T) {
+	// heldBy returns a CLI acting as bob, a ticket alice holds, and a second
+	// ticket nothing points at yet.
+	heldBy := func(t *testing.T) (*CLI, string, string) {
+		t.Helper()
+		cli := newTestCLI(t)
+		held, err := cli.Create("Held", "", string(types.TypeTask), "alice", "", 1, nil, nil, false, false)
+		if err != nil {
+			t.Fatalf("create failed: %v", err)
+		}
+		other, err := cli.Create("Other", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+		if err != nil {
+			t.Fatalf("create failed: %v", err)
+		}
+		cli.SetOwnershipGuard(store.OwnershipGuard{Assignee: "bob"})
+		return cli, held.ID, other.ID
+	}
+
+	refusal := func(t *testing.T, err error, what string) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("bob must not be able to %s alice's ticket", what)
+		}
+		for _, want := range []string{"held by alice", "--force"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s refusal should mention %q: %v", what, want, err)
+			}
+		}
+	}
+
+	t.Run("Comment", func(t *testing.T) {
+		cli, held, _ := heldBy(t)
+		_, err := cli.AddComment(held, "bob", "a note", false, false)
+		refusal(t, err, "comment on")
+		// --if-unassigned and --expect-version do not relax the identity check.
+		if _, err := cli.AddComment(held, "bob", "a note", false, true); err != nil {
+			t.Fatalf("--force should allow the comment: %v", err)
+		}
+	})
+
+	t.Run("UpdateComment", func(t *testing.T) {
+		cli, held, _ := heldBy(t)
+		// A comment-only update carries no field changes, so it takes the
+		// AddComment path; it must be refused the same way.
+		_, err := cli.Update(held, "", "", "", "", "", nil, nil, nil, "", "a note", "bob", false, false)
+		refusal(t, err, "comment on")
+	})
+
+	t.Run("DepAdd", func(t *testing.T) {
+		cli, held, other := heldBy(t)
+		refusal(t, cli.DepAdd(held, other, false, false), "change dependencies of")
+		if err := cli.DepAdd(held, other, false, true); err != nil {
+			t.Fatalf("--force should allow the dependency: %v", err)
+		}
+	})
+
+	t.Run("DepRemove", func(t *testing.T) {
+		cli, held, other := heldBy(t)
+		cli.SetOwnershipGuard(store.OwnershipGuard{})
+		if err := cli.DepAdd(held, other, false, false); err != nil {
+			t.Fatalf("the dependency fixture failed: %v", err)
+		}
+		cli.SetOwnershipGuard(store.OwnershipGuard{Assignee: "bob"})
+		refusal(t, cli.DepRemove(held, other, false, false), "change dependencies of")
+	})
+
+	t.Run("Delete", func(t *testing.T) {
+		cli, held, _ := heldBy(t)
+		refusal(t, cli.Delete(held, false, false), "delete")
 	})
 }
 

@@ -17,7 +17,9 @@ func TestDinglesE2E_ShowRendersEveryField(t *testing.T) {
 		"--priority", "2", "--assignee", "alice",
 		"--depends-on", blocker, "--tags", "ui,api",
 		"--description", "the body"))
-	r.mustRun("update", "--comment", "needs a test", id)
+	// --force because the ticket is alice's and this is not her shell: the
+	// guard is not what this test is about (ding-f08d45b1).
+	r.mustRun("update", "--comment", "needs a test", "--force", id)
 
 	stdout, stderr, code := r.runSplit("show", id)
 	if code != 0 {

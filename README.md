@@ -170,10 +170,15 @@ Options:
 
 #### Ownership
 
-A ticket someone else holds is never silently taken over. `claim`,
-`update --status in_progress` and `close` refuse when the issue's assignee is
-set and differs from the acting identity (`--assignee` when given, otherwise
+A ticket someone else holds is never silently touched. Every operation on an
+issue — claiming or starting it, closing it, editing a field, adding a comment,
+adding or removing a dependency, deleting it — refuses when the issue's assignee
+is set and differs from the acting identity (`--assignee` when given, otherwise
 `$USER`), naming the current holder. `--force` is the deliberate override.
+
+Two things are exempt, by decision: `assign` and `claim` *change* the holder,
+which is what those commands are for (they still refuse a foreign holder
+without `--force`), and a ticket nobody has assigned cannot be somebody else's.
 
 - `--if-unassigned` refuses an issue that already has *any* assignee, even you —
   what a loop wants when it should only pick up free work.
@@ -181,8 +186,10 @@ set and differs from the acting identity (`--assignee` when given, otherwise
   read, a decision and a write cannot straddle somebody else's change. `--force`
   does not relax it: the version is an assertion about state, not a claim of
   ownership.
-- An ordinary field update (title, priority, a comment) is not a takeover and is
-  not guarded.
+- Reporting (`show`, `tree`, `stats`, `status`, `ready`, `list`) is read-only and
+  never guarded.
+- `create` declares no guard: the ticket does not exist yet, so a comment typed
+  into the create form belongs to the creation that just happened.
 
 ### Close Options
 
