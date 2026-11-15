@@ -1,0 +1,12 @@
+{
+  "id": "ding-ab41e269",
+  "title": "show --format json emits two JSON documents",
+  "description": "show --format json writes the ticket object and then its dependency list as a second JSON value, so the output is not one parseable document: jq, python -m json.tool and any strict consumer fail with 'invalid character after top-level value'. Found while writing e2e tests (e2e/dependency_test.go decodes only the first value to work around it).\n\nEither emit one document (dependencies nested inside, or omitted with --with-deps), or make the second value opt-in. Whichever way, --format json on show must round-trip through a single decoder.",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-15T08:55:36.321394005Z",
+  "updated_at": "2026-11-15T08:55:36.321394005Z",
+  "version": 1,
+  "hash": "6b8c95d92d25d2ca55d5b4eb3fecedd72d7a6d655d071f5d57b2b7b69f71a06b"
+}
