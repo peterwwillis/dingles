@@ -292,7 +292,7 @@ func TestDinglesE2EDepRemove(t *testing.T) {
 	}
 }
 
-func TestDinglesE2EForceClosedUpdate(t *testing.T) {
+func TestDinglesE2EClosedUpdateNeedsNoForce(t *testing.T) {
 	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()
 
@@ -329,14 +329,18 @@ func TestDinglesE2EForceClosedUpdate(t *testing.T) {
 	id := extractCreateID(run("create", "Closed Issue"))
 	run("close", "--reason", "done", id)
 
-	updateOut := run("update", "--title", "Should Fail", id)
-	if !strings.Contains(updateOut, "cannot modify closed issue") {
-		t.Fatalf("Expected error for updating closed issue without force, got: %s", updateOut)
+	// Closed is a state, not a lock (decision 21): the edit lands without
+	// --force and does not reopen the issue.
+	updateOut := run("update", "--title", "Renamed after close", id)
+	if !strings.Contains(updateOut, "Updated issue") {
+		t.Fatalf("Expected updating a closed issue to succeed, got: %s", updateOut)
 	}
-
-	forceUpdateOut := run("update", "--force", "--title", "Should Succeed", id)
-	if !strings.Contains(forceUpdateOut, "Updated issue") {
-		t.Fatalf("Expected force update to succeed, got: %s", forceUpdateOut)
+	showOut := run("show", id)
+	if !strings.Contains(showOut, "Renamed after close") {
+		t.Errorf("the rename did not land: %s", showOut)
+	}
+	if !hasFieldValue(showOut, "Status:", "closed") {
+		t.Errorf("the edit should not reopen the issue: %s", showOut)
 	}
 }
 

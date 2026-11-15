@@ -144,16 +144,28 @@ func TestCLI_Update_AllFields(t *testing.T) {
 	}
 }
 
-func TestCLI_Update_ClosedIssue(t *testing.T) {
+// TestCLI_Update_ClosedIssueIsNotLocked verifies decision 21: closed is a state,
+// not a lock. Editing a closed ticket lands without --force and leaves the
+// status alone, so a fix or a lesson learned can still be recorded on it.
+func TestCLI_Update_ClosedIssueIsNotLocked(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Close Me", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
-	cli.Close(created.ID, "done", false, false)
-
-	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "", "", false, false); err == nil {
-		t.Error("expected error updating closed issue without force")
+	if _, err := cli.Close(created.ID, "done", false, false); err != nil {
+		t.Fatalf("close failed: %v", err)
 	}
-	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "", "", false, true); err != nil {
-		t.Errorf("expected force update to succeed: %v", err)
+
+	updated, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "post-close note", "bob", false, false)
+	if err != nil {
+		t.Fatalf("editing a closed issue should work: %v", err)
+	}
+	if updated.Status != types.StatusClosed {
+		t.Errorf("status: got %s, want it to stay closed", updated.Status)
+	}
+	if updated.Title != "New Title" {
+		t.Errorf("title: got %q, want New Title", updated.Title)
+	}
+	if len(updated.Comments) != 1 || updated.Comments[0].Body != "post-close note" {
+		t.Errorf("the comment did not land: %+v", updated.Comments)
 	}
 }
 
@@ -710,30 +722,16 @@ func TestCLI_Compact(t *testing.T) {
 func TestCLI_Update_AllOrNothing(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Atomic", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
-	cli.Close(created.ID, "done", false, false)
 
-	// Field change + comment on a closed issue must fail entirely: no
-	// comment may be applied either.
-	_, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "should not land", "bob", false, false)
-	if err == nil {
-		t.Fatal("expected error for field change on closed issue")
+	// A rejected field change + comment must apply nothing: the write is one
+	// atomic update, not a field write followed by a comment.
+	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", ptrInt(99), nil, nil, "", "should not land", "bob", false, true); err == nil {
+		t.Fatal("expected error for invalid priority")
 	}
 	issue, err := cli.GetIssue(created.ID)
 	if err != nil {
 		t.Fatalf("get failed: %v", err)
 	}
-	if issue.Title != "Atomic" {
-		t.Errorf("title changed despite failed update: %q", issue.Title)
-	}
-	if len(issue.Comments) != 0 {
-		t.Errorf("comment applied despite failed update: %d comments", len(issue.Comments))
-	}
-
-	// Invalid priority + comment must also apply nothing.
-	if _, err := cli.Update(created.ID, "", "", "", "", "", ptrInt(99), nil, nil, "", "should not land", "bob", false, true); err == nil {
-		t.Fatal("expected error for invalid priority")
-	}
-	issue, _ = cli.GetIssue(created.ID)
 	if len(issue.Comments) != 0 {
 		t.Errorf("comment applied despite invalid priority: %d comments", len(issue.Comments))
 	}

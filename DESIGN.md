@@ -235,9 +235,10 @@ goes through a single write path.
 
 The write path keeps close metadata consistent with the lifecycle: entering
 `closed` stamps `closed_at` and records `closed_reason`, and every transition
-out of `closed` clears both. A non-status edit of a closed issue still demands
-`--force`; an explicit `--status` does not, because it is the sanctioned way
-out of the closed state.
+out of `closed` clears both. Closed is a state, not a lock: a non-status edit of
+a closed issue is an ordinary edit that needs no `--force` and leaves the status
+and close metadata alone. The record of finished work must not be destroyed to
+annotate it.
 
 ### Dependencies
 

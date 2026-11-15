@@ -1427,7 +1427,8 @@ func getDingablesReadme() string {
 		"## Storage\n\n" +
 		"- `dingles init` writes `.dingles/config.json`: `storage_mode` is `current` (issues on your\n" +
 		"  working branch) or `branch` (issues on a dedicated branch, working branch kept clean),\n" +
-		"  plus `auto_commit`, `auto_fetch` and `auto_push` (all false by default). The file\n" +
+		"  plus `auto_commit`, `auto_fetch` and `auto_push` (all false by default), and\n" +
+		"  `allow_dangling_refs` (false: a dependency must name a ticket that exists). The file\n" +
 		"  documents every option in its `_documentation` block.\n" +
 		"- Nothing is committed or pushed automatically unless the config says so: use `--commit`\n" +
 		"  to store issue changes in git, or `--sync` to commit and push.\n" +
@@ -2214,18 +2215,23 @@ func cmdDepAdd() error {
 	flagDepAdd := flag.NewFlagSet("dep add", flag.ExitOnError)
 	flagDepAdd.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagDepAdd.BoolVar(&flagSync, "sync", false, "Commit and push changes")
-	flagDepAdd.BoolVar(&flagForce, "force", false, "Take the child over even if someone else holds it")
+	flagDepAdd.BoolVar(&flagForce, "force", false, "Take the child over even if someone else holds it, or record a dependency on a ticket that does not exist")
 	flagDepAdd.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the child already has an assignee")
 	flagDepAdd.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the child is at this version")
 
 	flagDepAdd.Usage = func() {
 		fmt.Println("Usage: dingles dep add [options] <child-id> <parent-id>")
+		fmt.Println("\nThe parent must be a ticket this repository holds, and a ticket")
+		fmt.Println("cannot depend on itself. Adding a dependency it already has does")
+		fmt.Println("nothing.")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --if-unassigned         Refuse if the child already has an assignee")
 		fmt.Println("  --expect-version int    Refuse unless the child is at this version")
 		fmt.Println("  --commit                Auto-commit changes")
 		fmt.Println("  --sync                  Commit and push changes")
-		fmt.Println("  --force                 Take the child over even if someone else holds it")
+		fmt.Println("  --force                 Take the child over even if someone else holds")
+		fmt.Println("                          it, or record a dependency on a ticket that does")
+		fmt.Println("                          not exist (or set allow_dangling_refs)")
 	}
 
 	parseCommandArgs(flagDepAdd, os.Args[3:])
@@ -2267,6 +2273,8 @@ func cmdDepRemove() error {
 
 	flagDepRemove.Usage = func() {
 		fmt.Println("Usage: dingles dep remove [options] <child-id> <parent-id>")
+		fmt.Println("\nRemoving a dependency the ticket does not have does nothing, so this")
+		fmt.Println("command can be re-run safely.")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --if-unassigned         Refuse if the child already has an assignee")
 		fmt.Println("  --expect-version int    Refuse unless the child is at this version")

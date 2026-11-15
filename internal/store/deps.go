@@ -1,10 +1,53 @@
 package store
 
 import (
+	"fmt"
 	"time"
 
 	"peterw.io/dingles/internal/types"
 )
+
+// ErrSelfDependency reports a ticket that would depend on itself. It has its own
+// error because a self-dependency is the one cycle a user creates by mistyping
+// the ticket's own ID, and "circular dependency detected" never said which ID
+// was the mistake.
+var ErrSelfDependency = fmt.Errorf("an issue cannot depend on itself")
+
+// ErrDependencyTargetNotFound reports a dependency on a ticket this repository
+// does not hold.
+var ErrDependencyTargetNotFound = fmt.Errorf("dependency target not found")
+
+// validateDependencyTarget is decision 17 ("dangling dependencies are validated
+// at write time") for `dep add`: the target must be a ticket this repository
+// knows, and a ticket cannot depend on itself.
+//
+// --force and the allow_dangling_refs config option both turn off the existence
+// half — the option exists for workflows that keep tickets on separate branches
+// or remotes — but neither can make a self-dependency mean anything, so that
+// check is never relaxed.
+func validateDependencyTarget(childID, parentID string, exists func(string) bool, force, allowDanglingRefs bool) error {
+	if childID == parentID {
+		return fmt.Errorf("%w: %s", ErrSelfDependency, childID)
+	}
+	if force || allowDanglingRefs {
+		return nil
+	}
+	if !exists(parentID) {
+		return fmt.Errorf("%w: %s (pass --force to record it anyway, or set allow_dangling_refs in the dingles config)", ErrDependencyTargetNotFound, parentID)
+	}
+	return nil
+}
+
+// containsID reports whether ids holds want. Dependency and tag slices are
+// short, compared by identity, so a linear scan is the whole implementation.
+func containsID(ids []string, want string) bool {
+	for _, id := range ids {
+		if id == want {
+			return true
+		}
+	}
+	return false
+}
 
 func checkCircularDeps(listIssues func() ([]*types.Issue, error), id string, dependsOn []string) error {
 	issues, err := listIssues()

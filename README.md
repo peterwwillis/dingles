@@ -242,9 +242,13 @@ dingles update --status <open|in_progress|closed> [options] <issue-id>
 
 `claim` and `close` remain the shorthands for "start work" and "finish work"
 (they also set the assignee / close reason). Entering `closed` stamps
-`closed_at`, leaving `closed` clears `closed_at` and `closed_reason`. An
-explicit `--status` is allowed on a closed issue without `--force`; editing
-other fields of a closed issue still requires `--force`.
+`closed_at`, leaving `closed` clears `closed_at` and `closed_reason`.
+
+Closed is a state, not a lock: an issue can be edited, commented on, and have
+dependencies added or removed after it closes, and none of that needs
+`--force` or quietly reopens it. A typo in a title, a lesson recorded after
+the fact, and a dependency discovered late are all normal, and an issue that
+has to be reopened to be annotated loses the fact that its work finished.
 
 ## Examples
 
@@ -263,6 +267,23 @@ EPIC=$(dingles list --format json | jq -r '.[0].id')
 TASK=$(dingles list --format json | jq -r '.[1].id')
 dingles dep add $TASK $EPIC
 ```
+
+`dep add` checks that the ticket it names exists, and says so by name if it
+does not (a typo and a ticket living on another branch or remote look exactly
+alike, so the refusal also prints the two ways to mean it):
+
+```bash
+# The parent is on another branch, another clone, or not synced yet
+dingles dep add --force $TASK $PARENT_ON_ANOTHER_REMOTE
+
+# Every dangling dependency in this repository is intended, so stop asking
+jq '.allow_dangling_refs = true' .dingles/config.json > cfg && mv cfg .dingles/config.json
+```
+
+`dep remove` is idempotent: removing a dependency that is already absent — or
+was never there — succeeds without changing the issue, so scripts can re-run
+it. A ticket cannot depend on itself, and `--force` does not make that
+possible.
 
 ### AI Agent Workflow
 
@@ -480,6 +501,7 @@ up.
     "auto_commit": "true commits issue changes to their git home after every command …",
     "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files …",
     "auto_push": "true pushes issue commits to the remote …",
+    "allow_dangling_refs": "true lets a dependency name an issue this clone cannot see (another branch, another remote) …",
     "fail_on_newer_schema": "true makes a config from a newer dingles a fatal error …"
   },
   "schema_version": 2,
@@ -488,6 +510,7 @@ up.
   "auto_commit": false,
   "auto_fetch": false,
   "auto_push": false,
+  "allow_dangling_refs": false,
   "fail_on_newer_schema": false
 }
 ```
@@ -502,6 +525,7 @@ up.
 | `auto_commit` | `false` | Commit issue changes after every command that changes an issue |
 | `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
 | `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
+| `allow_dangling_refs` | `false` | `true` lets `dep add` record a dependency whose target this clone cannot see (a ticket on another branch or remote) without `--force` on every command |
 | `fail_on_newer_schema` | `false` | `true` turns a `schema_version` newer than this binary into a fatal error instead of a warning: the binary refuses to run against a configuration it does not fully understand |
 
 `dingles init` writes `config.json` only when the file is absent; it never

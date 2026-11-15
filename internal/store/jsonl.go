@@ -394,17 +394,9 @@ func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, pa
 		return nil, err
 	}
 
-	// An explicit status is the sanctioned way out of the closed state, so
-	// it bypasses the "cannot modify closed issue" guard.
-	if status == nil && !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot modify closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
+	// Closed is a state, not a lock (decision 21): an edit or a comment on a
+	// closed ticket is allowed and leaves the status alone. Reopening is still
+	// an explicit --status; nothing here changes the status on its own.
 	if dependsOn != nil {
 		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
 			return nil, err
@@ -559,13 +551,21 @@ func (s *JSONLStore) AddDependency(childID, parentID string, force bool) error {
 		return err
 	}
 
-	for _, dep := range child.DependsOn {
-		if dep == parentID {
-			return nil
-		}
+	exists := func(id string) bool {
+		_, err := s.GetIssue(id)
+		return err == nil
+	}
+	allowDangling := s.config != nil && s.config.AllowDanglingRefs
+	if err := validateDependencyTarget(childID, parentID, exists, force, allowDangling); err != nil {
+		return err
 	}
 
-	newDeps := append(child.DependsOn, parentID)
+	// Adding a dependency the ticket already has is an idempotent no-op.
+	if containsID(child.DependsOn, parentID) {
+		return nil
+	}
+
+	newDeps := append(append([]string{}, child.DependsOn...), parentID)
 	if err := checkCircularDeps(s.ListIssues, childID, newDeps); err != nil {
 		return err
 	}
@@ -582,6 +582,12 @@ func (s *JSONLStore) RemoveDependency(childID, parentID string, force bool) erro
 	child, err := s.GetIssue(childID)
 	if err != nil {
 		return err
+	}
+
+	// Removing a dependency that is not there is not an error and not an
+	// edit: decision 21's idempotency, so `dep remove` can be re-run safely.
+	if !containsID(child.DependsOn, parentID) {
+		return nil
 	}
 
 	newDeps := make([]string, 0, len(child.DependsOn))

@@ -108,7 +108,13 @@ Rule numbers refer to nothing; the order is the order they were settled.
     verifies the parent exists (fails unless `--force`), catches
     self-dependency explicitly, and checks ownership; `dep remove` is
     idempotent. Closed tickets may still be edited and updated — closed is a
-    state, not a lock. *(Pending.)*
+    state, not a lock.
+    *(Settled: a missing target is an error naming the ID and pointing at
+    `--force` and `allow_dangling_refs`; self-dependency is always an error,
+    `--force` included; `dep remove` of an absent edge is a successful no-op
+    that does not touch the ticket's version. The lock is gone everywhere: a
+    closed ticket accepts edits, comments, and dependency changes without
+    `--force` and stays closed.)*
 22. **`delete` demands explicit intent about references.**
     - a ticket that others depend on → error telling the user to rerun with
       `--update-deps`, which rewrites the dependents so they no longer point at

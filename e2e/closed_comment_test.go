@@ -10,7 +10,8 @@ import (
 // TestDinglesE2ECommentOnClosedIssue verifies that:
 //  1. comments can be added to closed issues (post-close lessons learned),
 //  2. the issue status remains closed afterwards,
-//  3. field mutations on closed issues stay blocked,
+//  3. field mutations on closed issues work without --force (closed is a
+//     state, not a lock — decision 21) and leave the status alone,
 //  4. an update without --priority does not silently reset the priority.
 func TestDinglesE2ECommentOnClosedIssue(t *testing.T) {
 	projectRoot := findProjectRoot(t)
@@ -87,10 +88,18 @@ func TestDinglesE2ECommentOnClosedIssue(t *testing.T) {
 		t.Errorf("comment should appear in show output, got:\n%s", showOut)
 	}
 
-	// Field mutations on closed issues must remain blocked.
-	mutOut := run("update", "--title", "Should fail", id)
-	if !strings.Contains(mutOut, "cannot modify closed issue") {
-		t.Errorf("field mutation on closed issue should be blocked, got: %s", mutOut)
+	// Field mutations on a closed issue land without --force and leave the
+	// status alone: closed is a state, not a lock (decision 21).
+	mutOut := run("update", "--title", "Recorded after close", id)
+	if !strings.Contains(mutOut, "Updated issue") {
+		t.Errorf("field mutation on a closed issue should succeed, got: %s", mutOut)
+	}
+	showOut = run("show", id)
+	if !hasFieldValue(showOut, "Status:", "closed") {
+		t.Errorf("the edit should not reopen the issue, got:\n%s", showOut)
+	}
+	if !strings.Contains(showOut, "Recorded after close") {
+		t.Errorf("the edit should be visible, got:\n%s", showOut)
 	}
 }
 

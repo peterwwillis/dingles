@@ -90,6 +90,12 @@ type Config struct {
 	AutoFetch bool `json:"auto_fetch"`
 	// AutoPush pushes after AutoCommit, when a remote exists.
 	AutoPush bool `json:"auto_push"`
+	// AllowDanglingRefs turns off write-time validation of references to other
+	// tickets: a dependency (or, later, a parent) may name a ticket this
+	// repository does not know. It exists for workflows that keep tickets on
+	// separate branches or remotes, where a reference the current checkout
+	// cannot resolve is expected rather than a mistake.
+	AllowDanglingRefs bool `json:"allow_dangling_refs"`
 	// FailOnNewerSchema turns a config file whose schema_version is newer than
 	// this build into a fatal error instead of a warning. It is off by default
 	// so a downgrade still works; turn it on to make a repository refuse to run
@@ -172,6 +178,8 @@ type rawConfig struct {
 	AutoFetch     *bool  `json:"auto_fetch"`
 	AutoPush      *bool  `json:"auto_push"`
 
+	AllowDanglingRefs *bool `json:"allow_dangling_refs"`
+
 	FailOnNewerSchema *bool `json:"fail_on_newer_schema"`
 
 	Mode     string `json:"mode"`
@@ -212,6 +220,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	if raw.AutoPush != nil {
 		cfg.AutoPush = *raw.AutoPush
 	}
+	if raw.AllowDanglingRefs != nil {
+		cfg.AllowDanglingRefs = *raw.AllowDanglingRefs
+	}
 	if raw.FailOnNewerSchema != nil {
 		cfg.FailOnNewerSchema = *raw.FailOnNewerSchema
 	}
@@ -250,6 +261,11 @@ var configDocumentation = map[string]string{
 		`touches the network.`,
 	"auto_push": `true pushes issue commits to the remote (requires auto_commit or --commit, ` +
 		`and a remote). false (default) never pushes: pushing stays explicit.`,
+	"allow_dangling_refs": `true turns off write-time validation of references to other ` +
+		`tickets, so a dependency may name a ticket this repository cannot resolve. false ` +
+		`(default) rejects a missing dependency target and tells you the ID, because a typo ` +
+		`in a ticket ID is far more common than a deliberate cross-remote reference. Use it ` +
+		`when tickets live on more than one branch or remote.`,
 	"fail_on_newer_schema": `true makes a config file whose schema_version is newer than the ` +
 		`running dingles a fatal error instead of a warning. false (default) warns and carries ` +
 		`on, so an older binary still works on a repository a newer one set up.`,
@@ -263,6 +279,8 @@ type documentedConfig struct {
 	AutoCommit    bool              `json:"auto_commit"`
 	AutoFetch     bool              `json:"auto_fetch"`
 	AutoPush      bool              `json:"auto_push"`
+
+	AllowDanglingRefs bool `json:"allow_dangling_refs"`
 
 	FailOnNewerSchema bool `json:"fail_on_newer_schema"`
 }
@@ -287,6 +305,8 @@ func (c *Config) DocumentedJSON() ([]byte, error) {
 		AutoCommit:    cfg.AutoCommit,
 		AutoFetch:     cfg.AutoFetch,
 		AutoPush:      cfg.AutoPush,
+
+		AllowDanglingRefs: cfg.AllowDanglingRefs,
 
 		FailOnNewerSchema: cfg.FailOnNewerSchema,
 	}

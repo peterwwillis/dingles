@@ -145,8 +145,13 @@ Every field of an issue must be tested for creation, display, update, and persis
 - Missing required arguments (title, issue ID).
 - Invalid values (`priority` outside 0-4, `status` outside 0-2).
 - Operations on nonexistent issues.
-- Operations on closed issues without `--force`.
-- Duplicate dependency addition (idempotent).
+- Operations on closed issues: edits, comments, and dependency changes land
+  without `--force` and leave the status closed (closed is a state, not a lock).
+- Duplicate dependency addition (idempotent), and `dep remove` of an absent
+  dependency (a no-op that does not bump the version).
+- `dep add` naming a ticket that does not exist, with `--force`, and under
+  `allow_dangling_refs`; a ticket depending on itself (refused with or without
+  `--force`).
 - Empty issue list operations (`list`, `ready`, `stats`, `tree`).
 - Re-initializing with a different `--mode` updates `config.json`; without
   `--mode` an existing config is kept as-is.
