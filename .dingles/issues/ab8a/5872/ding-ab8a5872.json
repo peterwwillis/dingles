@@ -4,9 +4,10 @@
   "description": "Decision 21. dep add verifies the target exists unless --force or the dangling-refs config option is on, rejects self-dependency by name, checks ownership; dep remove is idempotent; closed tickets stay editable.",
   "type": "task",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.519055845Z",
-  "updated_at": "2026-11-12T18:03:31.519055845Z",
-  "version": 1,
-  "hash": "c45115c150ccd7d29343fc98c9253d3f89ce6a2db9aeea064beed8e07dad120e"
+  "updated_at": "2026-11-15T08:16:32.17767599Z",
+  "version": 2,
+  "hash": "b0afb356587fa6217a7f92d79c302ced9d978ddfba6cbb609fc0ab8e6aec645e"
 }
