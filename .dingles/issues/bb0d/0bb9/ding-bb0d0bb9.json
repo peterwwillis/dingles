@@ -4,10 +4,12 @@
   "description": "Decisions 20 and 29. Unresolvable dependencies disqualify the ticket with a warning naming the command that lists them and the one that removes the missing dependency; tickets claimed by others are not ready; add the assignee option.",
   "type": "bug",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.405369299Z",
-  "updated_at": "2026-11-15T08:55:41.459714838Z",
-  "version": 2,
-  "hash": "e108074e513a6b7bcc0dcde8bee2feb06c441a765511456182800c80aa3fc502"
+  "updated_at": "2026-11-15T09:01:14.961881899Z",
+  "closed_at": "2026-11-15T09:01:14.961881899Z",
+  "closed_reason": "Ready hides and reports dangling blockers, hides other assignees silently, and takes --assignee; rule shared by both storage modes in store/ready.go with contract, CLI and e2e coverage.",
+  "version": 3,
+  "hash": "9c2cf42394e3b81cf5e3ea5ad7d8641886a68a3984f19d6754a68f138b4e976a"
 }
