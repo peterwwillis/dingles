@@ -356,18 +356,28 @@ func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool
 	return issue, c.persist("dingles: claim issue "+issue.ID, autoCommit)
 }
 
-func (c *CLI) Ready(format string) error {
+// Ready lists the work the caller can start now.
+//
+// assignee is who is asking: a ticket held by somebody else is not ready for
+// them (decision 20). An empty assignee keeps the store's "anybody" reading,
+// which is what a library caller with no identity gets.
+func (c *CLI) Ready(format, assignee string) error {
 	format, err := parseFormat(format)
 	if err != nil {
 		return err
 	}
 
-	issues, err := c.store.GetReadyIssues()
+	report, err := c.store.GetReadyIssues(store.ReadyFilter{Assignee: assignee})
 	if err != nil {
 		return err
 	}
 
-	if len(issues) == 0 {
+	// Broken references go to stderr in both formats, like show's warnings, so
+	// `ready --format json` on stdout stays a plain array (decision 29). They are
+	// diagnostics, not output: --quiet silences the listing, not the problem.
+	printReadyWarnings(report.MissingDependencies)
+
+	if len(report.Ready) == 0 {
 		if !c.quiet {
 			fmt.Println("No ready issues")
 		}
@@ -375,9 +385,25 @@ func (c *CLI) Ready(format string) error {
 	}
 
 	if format == FormatJSON {
-		return c.printJSON(issues)
+		return c.printJSON(report.Ready)
 	}
-	return c.printTable(issues)
+	return c.printTable(report.Ready)
+}
+
+// printReadyWarnings reports the tickets ready had to hide because a reference
+// they carry does not resolve, naming both the command that shows them and the
+// one that repairs them: a hidden ticket is undiagnosable otherwise.
+func printReadyWarnings(hidden []store.MissingDependency) {
+	if len(hidden) == 0 {
+		return
+	}
+
+	fmt.Fprintf(os.Stderr, "warning: %d ticket(s) are not ready: they depend on tickets that do not exist\n", len(hidden))
+	fmt.Fprintf(os.Stderr, "  code: missing-dependency\n")
+	for _, entry := range hidden {
+		fmt.Fprintf(os.Stderr, "  %s depends on %s\n", entry.IssueID, strings.Join(entry.Missing, ", "))
+		fmt.Fprintf(os.Stderr, "  fix: dingles list shows %s; dingles dep remove %s <missing-id> drops the dangling dependency\n", entry.IssueID, entry.IssueID)
+	}
 }
 
 // statusFinding is the machine-readable form of one storage-health finding.

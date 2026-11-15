@@ -37,8 +37,11 @@ dingles create "Build user authentication"
 # List all issues
 dingles list
 
-# Find ready-to-work issues (no blockers)
+# Find ready-to-work issues (no blockers, nothing held by somebody else)
 dingles ready
+
+# ...or ask the same question about a colleague
+dingles ready --assignee alice
 
 # Close an issue
 dingles close ding-abc123 --reason "Implemented"
@@ -59,7 +62,7 @@ dingles update --status open ding-abc123
 | `dingles edit <id>` | Edit an issue in $EDITOR (alias of `update --edit`) |
 | `dingles close <id>` | Close an issue |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
-| `dingles ready` | List issues with no blockers |
+| `dingles ready [--assignee <who>]` | List the work you can start: open, unblocked, and not held by somebody else |
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
 | `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
 | `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
@@ -284,6 +287,26 @@ jq '.allow_dangling_refs = true' .dingles/config.json > cfg && mv cfg .dingles/c
 was never there — succeeds without changing the issue, so scripts can re-run
 it. A ticket cannot depend on itself, and `--force` does not make that
 possible.
+
+### What Counts as Ready
+
+A ticket is ready for you when all four are true: it is `open` (claimed work is
+not work to start), no dependency of it is still open, every dependency it names
+exists, and nobody else holds it. `--assignee` asks the same question about a
+named person; the default is you, the same identity the ownership guards use.
+
+Tickets hidden because a dependency does not exist are reported on stderr, with
+the commands that repair them — they can never become workable on their own:
+
+```text
+warning: 1 ticket(s) are not ready: they depend on tickets that do not exist
+  code: missing-dependency
+  ding-abc123 depends on ding-ffffffff
+  fix: dingles list shows ding-abc123; dingles dep remove ding-abc123 ding-ffffffff drops the dangling dependency
+```
+
+Tickets held by somebody else are hidden without a warning: a colleague's claim
+is work in progress, not a problem to report.
 
 ### AI Agent Workflow
 

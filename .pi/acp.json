@@ -2,6 +2,7 @@
     "enabled": true,
     "compress": {
        "maxContextLimit": "55%",
-       "nudgeGrowthTokens": 100000
+       "emergencyThresholdPercent": "90%",
+       "minPressureBenefitTokens": 1000
      }
 }

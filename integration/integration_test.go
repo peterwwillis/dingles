@@ -67,12 +67,12 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 6. Ready should include issue3 now
-	readyIssues, err := s.GetReadyIssues()
+	readyIssues, err := s.GetReadyIssues(store.ReadyFilter{})
 	if err != nil {
 		t.Fatalf("get ready issues failed: %v", err)
 	}
 	found := false
-	for _, r := range readyIssues {
+	for _, r := range readyIssues.Ready {
 		if r.ID == issue3.ID {
 			found = true
 			break

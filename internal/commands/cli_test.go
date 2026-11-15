@@ -374,7 +374,7 @@ func TestCLI_Ready(t *testing.T) {
 	cli.DepAdd(a.ID, b.ID, false, false)
 	cli.Close(b.ID, "done", false, false)
 
-	out := captureStdout(func() { _ = cli.Ready("table") })
+	out := captureStdout(func() { _ = cli.Ready("table", "") })
 	if !strings.Contains(out, a.ID) {
 		t.Error("unblocked issue should be ready")
 	}
@@ -383,6 +383,37 @@ func TestCLI_Ready(t *testing.T) {
 	}
 	if strings.Contains(out, b.ID) {
 		t.Error("closed blocker should not be ready")
+	}
+}
+
+// TestCLI_ReadyHidesOtherPeoplesWork verifies decision 20's second half: a
+// ticket held by somebody else is not ready for this caller, and the assignee
+// option asks the same question for a named person.
+func TestCLI_ReadyHidesOtherPeoplesWork(t *testing.T) {
+	cli := newTestCLI(t)
+	// Assigned but not started: open, and held by somebody.
+	mine, _ := cli.Create("Mine", "", string(types.TypeTask), "alice", "", 0, nil, nil, false, false)
+	theirs, _ := cli.Create("Theirs", "", string(types.TypeTask), "bob", "", 0, nil, nil, false, false)
+	free, _ := cli.Create("Free", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+
+	out := captureStdout(func() { _ = cli.Ready("table", "alice") })
+	if !strings.Contains(out, mine.ID) {
+		t.Error("a ticket I hold should be ready for me")
+	}
+	if !strings.Contains(out, free.ID) {
+		t.Error("an unclaimed ticket should be ready for anybody")
+	}
+	if strings.Contains(out, theirs.ID) {
+		t.Error("a ticket bob holds is not ready for alice")
+	}
+
+	// Bob's own view is the mirror image: exactly what he can pick up.
+	out = captureStdout(func() { _ = cli.Ready("table", "bob") })
+	if !strings.Contains(out, theirs.ID) {
+		t.Error("bob's ticket should be ready for bob")
+	}
+	if strings.Contains(out, mine.ID) {
+		t.Error("alice's ticket is not ready for bob")
 	}
 }
 

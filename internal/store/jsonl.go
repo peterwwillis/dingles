@@ -482,27 +482,13 @@ func (s *JSONLStore) ClaimIssueWithComment(id, assignee, comment, author string,
 	return issue, nil
 }
 
-func (s *JSONLStore) GetReadyIssues() ([]*types.Issue, error) {
+func (s *JSONLStore) GetReadyIssues(filter ReadyFilter) (ReadyReport, error) {
 	issues, err := s.ListIssues()
 	if err != nil {
-		return nil, err
+		return ReadyReport{}, err
 	}
 
-	var ready []*types.Issue
-	for _, issue := range issues {
-		if issue.Status == types.StatusOpen && !issue.HasOpenDeps(issues) {
-			ready = append(ready, issue)
-		}
-	}
-
-	sort.Slice(ready, func(i, j int) bool {
-		if ready[i].Priority != ready[j].Priority {
-			return ready[i].Priority < ready[j].Priority
-		}
-		return ready[i].CreatedAt.Before(ready[j].CreatedAt)
-	})
-
-	return ready, nil
+	return buildReadyReport(issues, filter), nil
 }
 
 func (s *JSONLStore) GetStats() (IssueStats, error) {

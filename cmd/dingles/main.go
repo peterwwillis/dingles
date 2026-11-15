@@ -979,10 +979,7 @@ func getCLI() (*commands.CLI, error) {
 // rather than an opt-in flag.
 func applyOwnershipGuard(cli *commands.CLI, identity string) {
 	if identity == "" {
-		identity = os.Getenv("USER")
-		if identity == "" {
-			identity = "unknown"
-		}
+		identity = currentAuthor()
 	}
 	cli.SetOwnershipGuard(store.OwnershipGuard{
 		Assignee:      identity,
@@ -2100,12 +2097,17 @@ func cmdReady() error {
 	flagFormat = "table"
 	flagReady.StringVar(&flagFormat, "format", "table", "Output format (table, json)")
 	flagReady.BoolVar(&flagQuiet, "quiet", false, "Don't print anything if no issues")
+	assignee := flagReady.String("assignee", "", "Whose readiness to report (default: you)")
 
 	flagReady.Usage = func() {
 		fmt.Println("Usage: dingles ready [options]")
+		fmt.Println("\nReady work is what you can start now: open, unblocked, and not")
+		fmt.Println("held by somebody else. A ticket whose dependency does not exist")
+		fmt.Println("is hidden and reported, because it can never become workable.")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --format string   Output format (table, json)")
-		fmt.Println("  --quiet           Don't print anything if no issues")
+		fmt.Println("  --format string     Output format (table, json)")
+		fmt.Println("  --assignee string   Whose readiness to report (default: you)")
+		fmt.Println("  --quiet             Don't print anything if no issues")
 	}
 	parseCommandArgs(flagReady, os.Args[2:])
 
@@ -2118,10 +2120,18 @@ func cmdReady() error {
 		return err
 	}
 
-	debug("Fetching ready issues (format=%s, quiet=%v)", flagFormat, flagQuiet)
+	// Who is asking decides what is ready for them (decision 20). The default is
+	// the same identity the ownership guard uses, so "not ready for you" and
+	// "refuses to let you touch it" name the same person.
+	who := *assignee
+	if who == "" {
+		who = currentAuthor()
+	}
+
+	debug("Fetching ready issues (format=%s, quiet=%v, assignee=%q)", flagFormat, flagQuiet, who)
 	verbose("Finding issues with no open dependencies")
 
-	return cli.Ready(flagFormat)
+	return cli.Ready(flagFormat, who)
 }
 
 func cmdStatus() error {

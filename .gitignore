@@ -16,8 +16,8 @@ dist/*
 # Editor swap files
 *.swp
 
-# pi session state
-.pi/
+# Pi
+.pi/tasks/
 
 # Local secret references (see scripts/release.sh); never commit
 .env

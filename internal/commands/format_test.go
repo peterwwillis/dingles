@@ -62,7 +62,7 @@ func TestCLI_RejectsUnknownFormat(t *testing.T) {
 	}{
 		{name: "list", run: func() error { return cli.List("", "", "yaml", false) }},
 		{name: "show", run: func() error { return cli.Show(issue.ID, "yaml") }},
-		{name: "ready", run: func() error { return cli.Ready("yaml") }},
+		{name: "ready", run: func() error { return cli.Ready("yaml", "") }},
 		{name: "status", run: func() error { return cli.Status("yaml", false) }},
 	}
 	for _, tt := range tests {
@@ -85,7 +85,7 @@ func TestCLI_ReadyRejectsUnknownFormatBeforeCounting(t *testing.T) {
 	cli := newTestCLI(t)
 
 	var err error
-	out := captureStdout(func() { err = cli.Ready("yaml") })
+	out := captureStdout(func() { err = cli.Ready("yaml", "") })
 	if err == nil {
 		t.Fatal("expected an unknown-format error on an empty ready list")
 	}

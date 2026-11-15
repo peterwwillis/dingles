@@ -103,7 +103,12 @@ Rule numbers refer to nothing; the order is the order they were settled.
     saying tickets were hidden, naming the command that lists them and the
     command that removes the missing dependency. Tickets claimed by somebody
     else are not ready for you. `ready` takes an assignee option so readiness
-    can be checked for a specific person. *(Pending.)*
+    can be checked for a specific person.
+    *(Implemented: the rule lives in the store once (`buildReadyReport`) and
+    returns ready / held-elsewhere / missing-dependency lists, so both storage
+    modes and `--format json` agree. Held-elsewhere tickets are hidden silently:
+    a colleague's claim is progress, not a finding. The warning goes to stderr,
+    so `ready --format json` on stdout stays one plain array (decision 29).)*
 21. **`dep add` / `dep remove` validate and stay idempotent.** `dep add`
     verifies the parent exists (fails unless `--force`), catches
     self-dependency explicitly, and checks ownership; `dep remove` is

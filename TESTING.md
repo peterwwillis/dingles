@@ -60,7 +60,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--status`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | `--reason`, `--from-file`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `claim` | `--assignee`, `--comment`, `--comment-file`, `--from-file`, `--author`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
-| `ready` | `--format`, `--quiet` | `table`, `json` | N/A |
+| `ready` | `--format`, `--quiet`, `--assignee` | `table`, `json` | N/A |
 | `stats` | None | Text | N/A |
 | `dep add` | `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `dep remove` | `--commit`, `--sync` | N/A | `--commit`, `--sync` |
@@ -136,7 +136,9 @@ Every field of an issue must be tested for creation, display, update, and persis
 ### Dependency System
 
 - Add/remove dependencies.
-- `ready` excludes issues with open dependencies.
+- `ready` excludes issues with open dependencies, issues whose dependencies do
+  not exist (reported on stderr with the repair commands), and issues held by
+  somebody else (silently; `--assignee` asks for a named person).
 - Circular dependency detection prevents creation of cycles.
 - `tree` displays hierarchy and respects `--all`.
 

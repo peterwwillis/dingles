@@ -207,61 +207,8 @@ func TestStore(t *testing.T) {
 		}
 	})
 
-	t.Run("GetReadyIssues", func(t *testing.T) {
-		s.CreateIssue("Ready 1", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
-		ready2, _ := s.CreateIssue("Ready 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-
-		ready, err := s.GetReadyIssues()
-		if err != nil {
-			t.Fatalf("failed to get ready issues: %v", err)
-		}
-		if len(ready) < 2 {
-			t.Errorf("expected at least 2 ready issues, got %d", len(ready))
-		}
-
-		s.CloseIssue(ready2.ID, "Done", false)
-		ready, _ = s.GetReadyIssues()
-		found := false
-		for _, r := range ready {
-			if r.ID == ready2.ID {
-				found = true
-				break
-			}
-		}
-		if found {
-			t.Error("closed issue should not be in ready list")
-		}
-	})
-
-	t.Run("GetReadyIssues_WithDependencies", func(t *testing.T) {
-		parent, _ := s.CreateIssue("Parent Task", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
-		child, _ := s.CreateIssue("Child Task", "", types.TypeTask, types.PriorityP0, "", "", []string{parent.ID}, nil, false)
-
-		ready, err := s.GetReadyIssues()
-		if err != nil {
-			t.Fatalf("failed to get ready issues: %v", err)
-		}
-
-		for _, r := range ready {
-			if r.ID == child.ID {
-				t.Error("child with open dependency should not be ready")
-			}
-		}
-
-		s.CloseIssue(parent.ID, "Done", false)
-		ready, _ = s.GetReadyIssues()
-
-		found := false
-		for _, r := range ready {
-			if r.ID == child.ID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Error("child should be ready after parent is closed")
-		}
-	})
+	// Readiness is covered by ready_contract_test.go, which holds both storage
+	// modes to the same rule instead of testing each one separately.
 
 	t.Run("AddDependency", func(t *testing.T) {
 		parent, _ := s.CreateIssue("Dep Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)

@@ -26,7 +26,7 @@ type Store interface {
 	ClaimIssue(id, assignee string, force bool) (*types.Issue, error)
 	ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error)
 
-	GetReadyIssues() ([]*types.Issue, error)
+	GetReadyIssues(filter ReadyFilter) (ReadyReport, error)
 	GetStats() (IssueStats, error)
 
 	AddDependency(childID, parentID string, force bool) error
