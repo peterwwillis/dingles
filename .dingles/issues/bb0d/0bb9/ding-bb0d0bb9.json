@@ -4,9 +4,10 @@
   "description": "Decisions 20 and 29. Unresolvable dependencies disqualify the ticket with a warning naming the command that lists them and the one that removes the missing dependency; tickets claimed by others are not ready; add the assignee option.",
   "type": "bug",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.405369299Z",
-  "updated_at": "2026-11-12T18:03:31.405369299Z",
-  "version": 1,
-  "hash": "42544a5f32a3ffeacf9c01c1c5a53506a2e60df791cd0c9161140a94ad2ded2a"
+  "updated_at": "2026-11-15T08:55:41.459714838Z",
+  "version": 2,
+  "hash": "e108074e513a6b7bcc0dcde8bee2feb06c441a765511456182800c80aa3fc502"
 }
