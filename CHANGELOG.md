@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.3.0 (2026-11-15)
+
+### Features
+
+- drawing B, --closed, and a fatal missing id (ding-7e602ba5) (2acb2dc)
+- render every field, comment IDs and missing-dependency warnings (ding-5829c31f) (008b4d6)
+- report total, open, in progress and closed (ding-b8615fce) (c3379fd)
+- add --strict so CI can fail on findings (ding-26841637) (134170d)
+
+### Fixes
+
+- validate --format everywhere instead of falling back to the table (ding-34e79668) (84be756)
+- decide the pre-push policy in Go, and never clobber a foreign hook (b9749d6)
+- report dangling dependencies, unknown parents, corrupt data and a missing git identity (91a6aed)
+- parse editor forms by seeded section markers (1042815)
+
+### Other changes
+
+-  record the settled design decisions from the review (3719d8e)
+
 ## v2.2.0 (2026-11-08)
 
 ### Features
