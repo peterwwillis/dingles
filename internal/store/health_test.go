@@ -422,3 +422,119 @@ func TestStoreRepairNeverRewritesConfig(t *testing.T) {
 		})
 	}
 }
+
+// publishStorageBranch pushes the storage branch to a fresh bare origin and
+// returns the path the tests clone from.
+func publishStorageBranch(t *testing.T, repo string, s *BranchStore) string {
+	t.Helper()
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGit(t, t.TempDir(), "init", "--bare", origin)
+	runGit(t, origin, "symbolic-ref", "HEAD", "refs/heads/main")
+	runGit(t, repo, "remote", "add", "origin", origin)
+	runGit(t, repo, "push", "-u", "origin", "main")
+	runGit(t, repo, "push", "origin", "issues")
+	return origin
+}
+
+// storageBranchClone clones origin and checks out the storage branch, so a test
+// can make the remote side diverge the way a colleague would.
+func storageBranchClone(t *testing.T, origin string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "other")
+	runGit(t, filepath.Dir(dir), "clone", origin, dir)
+	runGit(t, dir, "config", "user.email", "other@test.com")
+	runGit(t, dir, "config", "user.name", "Other")
+	runGit(t, dir, "checkout", "issues")
+	return dir
+}
+
+func commitFile(t *testing.T, repo, name, message string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(repo, name), []byte(name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-m", message)
+}
+
+// TestBranchStoreHealthRemoteDivergence verifies decision 15's reporting rule: a
+// storage branch that disagrees with its remote is worth saying out loud, but it
+// is information, not a warning — a branch that is merely ahead of origin is the
+// normal state between two pushes.
+func TestBranchStoreHealthRemoteDivergence(t *testing.T) {
+	repo := gitRepo(t)
+	s, _ := newGitBackedStore(t, repo)
+	ignoreIssueCache(t, repo)
+	if _, err := s.CreateIssue("Stored issue", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, true); err != nil {
+		t.Fatalf("failed to create issue: %v", err)
+	}
+	if err := s.Commit("dingles: create issue"); err != nil {
+		t.Fatalf("failed to commit: %v", err)
+	}
+	origin := publishStorageBranch(t, repo, s)
+
+	// The remote side gains two commits, the local side one: the counts in the
+	// message are asymmetric so an ahead/behind swap would fail this test.
+	other := storageBranchClone(t, origin)
+	commitFile(t, other, "theirs-1.md", "theirs 1")
+	commitFile(t, other, "theirs-2.md", "theirs 2")
+	runGit(t, other, "push", "origin", "issues")
+
+	if _, err := s.CreateIssue("Second issue", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, true); err != nil {
+		t.Fatalf("failed to create issue: %v", err)
+	}
+	if err := s.Commit("dingles: create second issue"); err != nil {
+		t.Fatalf("failed to commit: %v", err)
+	}
+	runGit(t, repo, "fetch", "origin")
+
+	report, err := s.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	finding, ok := findingsByCode(report)[FindingRemoteDivergence]
+	if !ok {
+		t.Fatalf("diverged storage branch not reported: %+v", report.Findings)
+	}
+	if finding.Severity != SeverityInfo {
+		t.Errorf("divergence is information, not a warning: %s", finding.Severity)
+	}
+	if !strings.Contains(finding.Message, "1 ahead") || !strings.Contains(finding.Message, "2 behind") {
+		t.Errorf("message should carry both counts: %q", finding.Message)
+	}
+	if warnings := report.Warnings(); len(warnings) != 0 {
+		t.Errorf("the per-command warning must not nag about divergence: %+v", warnings)
+	}
+}
+
+// TestBranchStoreHealthNoRemoteStorageBranch verifies the other half of the rule:
+// a storage branch the remote has never seen is not a finding at all, so working
+// locally without publishing the issue branch stays quiet.
+func TestBranchStoreHealthNoRemoteStorageBranch(t *testing.T) {
+	repo := gitRepo(t)
+	s, _ := newGitBackedStore(t, repo)
+	ignoreIssueCache(t, repo)
+	if _, err := s.CreateIssue("Stored issue", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, true); err != nil {
+		t.Fatalf("failed to create issue: %v", err)
+	}
+	if err := s.Commit("dingles: create issue"); err != nil {
+		t.Fatalf("failed to commit: %v", err)
+	}
+
+	// A remote exists and main is pushed, but the issue branch never was.
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGit(t, t.TempDir(), "init", "--bare", origin)
+	runGit(t, repo, "remote", "add", "origin", origin)
+	runGit(t, repo, "push", "-u", "origin", "main")
+
+	report, err := s.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	if finding, ok := findingsByCode(report)[FindingRemoteDivergence]; ok {
+		t.Errorf("an unpublished storage branch is not divergence: %+v", finding)
+	}
+	if !report.Healthy() {
+		t.Errorf("nothing should be reported: %+v", report.Findings)
+	}
+}

@@ -114,6 +114,25 @@ Every field of an issue must be tested for creation, display, update, and persis
   - Identical CLI behavior regardless of mode.
   - `getCLI()` reads the mode from `config.json`; `--mode` overrides it.
 
+### Storage Health (`status`, `doctor`)
+
+- **`git.RemoteDivergence`** (`internal/git/health_test.go`): equal, ahead only,
+  behind only, and diverged (asymmetric counts, so a swapped ahead/behind
+  mapping fails). No remote and a remote that was never fetched both report
+  0/0 — neither is a finding.
+- **`remote-divergence` finding** (`internal/store/health_test.go`): a storage
+  branch that disagrees with `origin/<issues_branch>` produces the finding with
+  `SeverityInfo`, its message carries both counts, and `HealthReport.Warnings()`
+  stays empty (the per-command warning does not nag about unpushed commits). A
+  storage branch the remote has never seen is not a finding at all.
+- **`storage_mode: current`**: `status` prints the mode and no storage-branch
+  line and says "No problems found."; `doctor` says "Nothing to repair.";
+  `status --format json` omits `storage_branch` entirely.
+- **`--no-git`**: git-backed checks are skipped rather than failed, so `status`
+  and `doctor` still render a report and exit 0.
+- The remote cases use a local bare origin, so no test needs the network or
+  depends on timing.
+
 ### Git Integration & Hooks
 
 - **Hook Installation**
