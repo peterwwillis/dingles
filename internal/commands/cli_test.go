@@ -645,9 +645,9 @@ func TestCLI_ShowWarnsOnMissingDependency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create dependent failed: %v", err)
 	}
-	// A missing dependency is a store defect; force past the reference check to
-	// leave one behind.
-	if err := cli.Delete(blocker.ID, false, true); err != nil {
+	// A missing dependency is a store defect; declare the broken reference
+	// deliberately to leave one behind (decision 22: --force does not do this).
+	if _, err := cli.DeleteWithOptions(blocker.ID, false, true, store.ReferenceOptions{AllowDanglingRefs: true}); err != nil {
 		t.Fatalf("delete blocker failed: %v", err)
 	}
 

@@ -71,8 +71,8 @@ dingles update --status open ding-abc123
 | `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
 | `dingles dep add/remove` | Manage dependencies |
 | `dingles tree [--closed] [id]` | Show the ticket tree: children and blocked tickets nested, closed left out unless `--closed` |
-| `dingles delete <id>` | Delete an issue |
-| `dingles compact` | Remove closed issues from history |
+| `dingles delete <id>` | Delete an issue (`--update-deps` / `--allow-dangling-refs` / `--allow-orphans` for the references pointing at it) |
+| `dingles compact [--dry-run]` | Remove closed issues from history, with the same reference discipline |
 | `dingles init --mode branch` | Store issues on a dedicated branch |
 | `dingles merge [branch]` | Consolidate issues from both storage layouts into the configured mode |
 | `dingles hooks [--shared]` | Install git hooks for dingles |
@@ -307,6 +307,57 @@ dependencies added or removed after it closes, and none of that needs
 `--force` or quietly reopens it. A typo in a title, a lesson recorded after
 the fact, and a dependency discovered late are all normal, and an issue that
 has to be reopened to be annotated loses the fact that its work finished.
+
+### Delete and Compact Options
+
+Removing a ticket is the one operation that can break references held by
+*other* tickets, so both commands that remove one refuse to do it silently:
+
+```bash
+dingles delete [options] <issue-id>
+dingles compact [options]
+
+Options (both commands):
+  --update-deps           Drop the references other tickets hold into these
+  --allow-dangling-refs   Remove them anyway, leaving those references broken
+  --allow-orphans         Remove them even though children name them as parents
+  --commit                Auto-commit changes
+  --sync                  Commit and push changes  (delete only)
+  --force                 Delete it even if someone else holds it  (delete only)
+  --dry-run               Show what would be removed without making changes  (compact only)
+  --quiet                 Don't print the summary line  (compact only)
+```
+
+A ticket another ticket depends on, or a parent that children name, is refused
+with the tickets that would break and the flags that would settle it:
+
+```console
+$ dingles delete ding-abc123
+tickets still depend on this one: ding-def456 (depends on ding-abc123)
+  --update-deps drops those references
+  --allow-dangling-refs removes it anyway, leaving them broken
+  --force does not override this
+```
+
+`--force` is deliberately not one of the escape hatches: it settles *who* may
+delete a ticket, never *what happens* to the references into it. The three
+answers are distinct and each is reported by the run that takes it — `Rewrote
+1 ticket(s) so they no longer point at it: ding-def456`, or `kept a broken
+reference: ding-def456 depends on ding-abc123` for the deliberate case, which
+`doctor` then reports as `dangling-dependency`.
+
+`compact` removes closed tickets and follows the same rules, so it cannot be
+used to launder a delete that would have been refused. Its `--dry-run` prints
+the plan (what would be removed, what would be rewritten) and changes nothing.
+
+```bash
+# Drop the references and keep every ticket consistent
+dingles delete --update-deps ding-abc123
+dingles compact --update-deps
+
+# Leave the references broken on purpose (doctor will report them)
+dingles delete --allow-dangling-refs ding-abc123
+```
 
 ## Examples
 

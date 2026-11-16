@@ -711,19 +711,35 @@ func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, p
 }
 
 func (s *BranchStore) DeleteIssue(id string, force bool) error {
+	_, err := s.RemoveIssues([]string{id}, ReferenceOptions{})
+	return err
+}
+
+// RemoveIssues removes tickets after checking what points at them (decision 22).
+// A ticket other tickets depend on, or a parent with children, is refused until
+// the caller says what happens to those references.
+func (s *BranchStore) RemoveIssues(ids []string, opts ReferenceOptions) (RemovalOutcome, error) {
 	if err := s.refresh(); err != nil {
-		return err
+		return RemovalOutcome{}, err
 	}
-
-	if _, err := s.getIssueNoRefresh(id); err != nil {
-		return err
+	issues, err := s.listIssuesNoRefresh()
+	if err != nil {
+		return RemovalOutcome{}, err
 	}
+	return removeIssues(s, issues, ids, RemovalOptions{ReferenceOptions: opts})
+}
 
-	path := s.issuePath(id)
-	if err := os.Remove(path); err != nil {
+// rewriteIssue and dropIssue are the write path removeIssues and CompactIssues
+// use; keeping them here means the branch layout is written the same way a
+// normal mutation writes it.
+func (s *BranchStore) rewriteIssue(issue *types.Issue) error {
+	return s.writeIssue(issue)
+}
+
+func (s *BranchStore) dropIssue(id string) error {
+	if err := os.Remove(s.issuePath(id)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to delete issue file: %w", err)
 	}
-
 	return nil
 }
 
@@ -926,21 +942,52 @@ func (s *BranchStore) AddComment(id, author, body string, force bool) (*types.Is
 }
 
 func (s *BranchStore) Compact() error {
-	issues, err := s.ListIssues()
+	_, err := s.CompactIssues(RemovalOptions{})
+	return err
+}
+
+// CompactIssues removes closed tickets with the reference discipline delete has
+// (decision 23), and reports what it would do instead of doing it on a dry run.
+func (s *BranchStore) CompactIssues(opts RemovalOptions) (RemovalOutcome, error) {
+	if err := s.refresh(); err != nil {
+		return RemovalOutcome{}, err
+	}
+	issues, err := s.listIssuesNoRefresh()
 	if err != nil {
-		return err
+		return RemovalOutcome{}, err
 	}
 
+	closed := make(map[string]bool)
 	for _, issue := range issues {
 		if issue.Status == types.StatusClosed {
-			path := s.issuePath(issue.ID)
-			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("failed to remove closed issue %s: %w", issue.ID, err)
-			}
+			closed[issue.ID] = true
+		}
+	}
+	if len(closed) == 0 {
+		return RemovalOutcome{}, nil
+	}
+
+	plan := planRemoval(issues, closed)
+	if err := plan.Check(opts.ReferenceOptions); err != nil {
+		return RemovalOutcome{}, err
+	}
+
+	outcome, err := plan.apply(opts.ReferenceOptions, opts.DryRun, s.rewriteIssue)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Removed = sortedIDs(closed)
+	if opts.DryRun {
+		return outcome, nil
+	}
+
+	for _, id := range outcome.Removed {
+		if err := s.dropIssue(id); err != nil {
+			return outcome, err
 		}
 	}
 
-	return s.cleanupEmptyDirs()
+	return outcome, s.cleanupEmptyDirs()
 }
 
 func (s *BranchStore) cleanupEmptyDirs() error {

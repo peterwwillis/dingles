@@ -844,21 +844,54 @@ Example:
 
 Delete an issue.
 
+Deleting a ticket another ticket depends on, or a parent with children, is
+refused until you say what happens to those references (decision 22):
+
+  --update-deps          drop the references, rewriting the tickets that hold
+                         them
+  --allow-dangling-refs  delete anyway and leave the references broken
+  --allow-orphans        let children lose the parent they name
+
+--force is not one of them: it settles who may delete the ticket, never what
+happens to the references into it.
+
 Options:
-  --commit   Auto-commit changes
-  --force    Force operation (override conflicts)
+  --if-unassigned         Refuse if the issue already has an assignee
+  --expect-version int    Refuse unless the issue is at this version
+  --update-deps           Drop the references other tickets hold into this one
+  --allow-dangling-refs   Delete it anyway, leaving those references broken
+  --allow-orphans         Delete it even though children name it as their parent
+  --commit                Auto-commit changes
+  --sync                  Commit and push changes
+  --force                 Delete it even if someone else holds it
 
 Example:
   dingles delete ding-abc123
+  dingles delete --update-deps ding-abc123
 `)
 	case "compact":
-		fmt.Print(`Usage: dingles compact
+		fmt.Print(`Usage: dingles compact [options]
 
 Compact the events file by removing closed issues. This keeps the
 events file lean while preserving all open issues.
 
+Compacting follows the same reference discipline delete does (decision 23): a
+closed ticket that an open ticket still depends on, or names as its parent, is
+refused until you say what happens to that reference. --dry-run reports what
+would go without removing anything.
+
+Options:
+  --dry-run               Show what would be removed without making changes
+  --update-deps           Drop the references other tickets hold into the closed ones
+  --allow-dangling-refs   Remove them anyway, leaving those references broken
+  --allow-orphans         Remove them even though children name them as parents
+  --commit                Auto-commit changes
+  --quiet                 Don't print info message
+
 Example:
   dingles compact
+  dingles compact --dry-run
+  dingles compact --update-deps
 `)
 	case "merge":
 		fmt.Print(`Usage: dingles merge [source-branch] [options]
@@ -2681,11 +2714,19 @@ func cmdDelete() error {
 	flagDelete.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
 	flagDelete.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
 
+	var refOpts store.ReferenceOptions
+	flagDelete.BoolVar(&refOpts.UpdateDeps, "update-deps", false, "Drop the references other tickets hold into this one")
+	flagDelete.BoolVar(&refOpts.AllowDanglingRefs, "allow-dangling-refs", false, "Delete it anyway, leaving those references broken")
+	flagDelete.BoolVar(&refOpts.AllowOrphans, "allow-orphans", false, "Delete it even though children name it as their parent")
+
 	flagDelete.Usage = func() {
 		fmt.Println("Usage: dingles delete [options] <issue-id>")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --if-unassigned         Refuse if the issue already has an assignee")
 		fmt.Println("  --expect-version int    Refuse unless the issue is at this version")
+		fmt.Println("  --update-deps           Drop the references other tickets hold into this one")
+		fmt.Println("  --allow-dangling-refs   Delete it anyway, leaving those references broken")
+		fmt.Println("  --allow-orphans         Delete it even though children name it as their parent")
 		fmt.Println("  --commit                Auto-commit changes")
 		fmt.Println("  --sync                  Commit and push changes")
 		fmt.Println("  --force                 Delete it even if someone else holds it")
@@ -2710,15 +2751,29 @@ func cmdDelete() error {
 
 	applyOwnershipGuard(cli, "")
 
-	if err := cli.Delete(issueID, flagAutoCommit, flagForce); err != nil {
+	outcome, err := cli.DeleteWithOptions(issueID, flagAutoCommit, flagForce, refOpts)
+	if err != nil {
 		return err
 	}
 
 	info("Deleted issue %s", issueID)
+	reportRemoval(outcome)
 
 	finishChange(cli)
 
 	return nil
+}
+
+// reportRemoval names what a removal did to the tickets that pointed at it: the
+// rewrites it performed, and every reference it left broken on request.
+func reportRemoval(outcome store.RemovalOutcome) {
+	if len(outcome.Rewritten) > 0 {
+		info("Rewrote %d ticket(s) so they no longer point at it: %s",
+			len(outcome.Rewritten), strings.Join(outcome.Rewritten, ", "))
+	}
+	for _, dangling := range outcome.Dangling {
+		warn("kept a broken reference: %s", dangling)
+	}
 }
 
 func cmdCompact() error {
@@ -2726,11 +2781,21 @@ func cmdCompact() error {
 	flagCompact.BoolVar(&flagQuiet, "quiet", false, "Don't print info message")
 	flagCompact.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 
+	var opts store.RemovalOptions
+	flagCompact.BoolVar(&opts.DryRun, "dry-run", false, "Show what would be removed without making changes")
+	flagCompact.BoolVar(&opts.UpdateDeps, "update-deps", false, "Drop the references other tickets hold into the closed ones")
+	flagCompact.BoolVar(&opts.AllowDanglingRefs, "allow-dangling-refs", false, "Remove them anyway, leaving those references broken")
+	flagCompact.BoolVar(&opts.AllowOrphans, "allow-orphans", false, "Remove them even though children name them as parents")
+
 	flagCompact.Usage = func() {
 		fmt.Println("Usage: dingles compact [options]")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --commit   Auto-commit changes")
-		fmt.Println("  --quiet    Don't print info message")
+		fmt.Println("  --dry-run               Show what would be removed without making changes")
+		fmt.Println("  --update-deps           Drop the references other tickets hold into the closed ones")
+		fmt.Println("  --allow-dangling-refs   Remove them anyway, leaving those references broken")
+		fmt.Println("  --allow-orphans         Remove them even though children name them as parents")
+		fmt.Println("  --commit                Auto-commit changes")
+		fmt.Println("  --quiet                 Don't print info message")
 	}
 	parseCommandArgs(flagCompact, os.Args[2:])
 
@@ -2746,12 +2811,20 @@ func cmdCompact() error {
 	debug("Compacting closed issues")
 	verbose("Compacting closed issues")
 
-	if err := cli.Compact(flagAutoCommit); err != nil {
+	outcome, err := cli.CompactWithOptions(flagAutoCommit, opts)
+	if err != nil {
 		return err
 	}
 
-	if !flagQuiet {
-		info("Compacted closed issues")
+	if opts.DryRun {
+		info("Would remove %d closed issue(s)", len(outcome.Removed))
+	} else if !flagQuiet {
+		info("Compacted %d closed issue(s)", len(outcome.Removed))
+	}
+	reportRemoval(outcome)
+
+	if !opts.DryRun {
+		finishChange(cli)
 	}
 	return nil
 }

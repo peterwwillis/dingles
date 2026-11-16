@@ -56,7 +56,8 @@ func TestDinglesE2E_ShowWarnsMissingDependency(t *testing.T) {
 	r.mustRun("init", "--mode", "branch")
 	blocker := extractCreateID(t, r.mustRun("create", "Blocker"))
 	dependent := extractCreateID(t, r.mustRun("create", "Dependent", "--depends-on", blocker))
-	r.mustRun("delete", "--force", blocker)
+	// Leave the dependency dangling on purpose: that is what show warns about.
+	r.mustRun("delete", "--allow-dangling-refs", blocker)
 
 	stdout, stderr, code := r.runSplit("show", dependent)
 	if code != 0 {
@@ -81,7 +82,8 @@ func TestDinglesE2E_ShowJSONStaysParseableWithWarnings(t *testing.T) {
 	r.mustRun("init", "--mode", "branch")
 	blocker := extractCreateID(t, r.mustRun("create", "Blocker"))
 	dependent := extractCreateID(t, r.mustRun("create", "Dependent", "--depends-on", blocker))
-	r.mustRun("delete", "--force", blocker)
+	// Leave the dependency dangling on purpose: that is what show warns about.
+	r.mustRun("delete", "--allow-dangling-refs", blocker)
 
 	stdout, stderr, code := r.runSplit("show", "--format", "json", dependent)
 	if code != 0 {

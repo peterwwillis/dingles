@@ -824,24 +824,48 @@ func (c *CLI) DepTree(id string, includeClosed bool) error {
 	return nil
 }
 
-func (c *CLI) Delete(id string, autoCommit, force bool) error {
+// DeleteWithOptions removes a ticket after the caller declares what happens to
+// the tickets pointing at it (decision 22). force settles the ownership
+// question only: it never overrides the reference check.
+func (c *CLI) DeleteWithOptions(id string, autoCommit, force bool, opts store.ReferenceOptions) (store.RemovalOutcome, error) {
 	if err := c.checkGuard(id, force); err != nil {
-		return err
+		return store.RemovalOutcome{}, err
 	}
 
-	if err := c.store.DeleteIssue(id, force); err != nil {
-		return err
+	outcome, err := c.store.RemoveIssues([]string{id}, opts)
+	if err != nil {
+		return outcome, err
 	}
 
-	return c.persist("dingles: delete issue "+id, autoCommit)
+	return outcome, c.persist("dingles: delete issue "+id, autoCommit)
 }
 
-func (c *CLI) Compact(autoCommit bool) error {
-	if err := c.store.Compact(); err != nil {
-		return err
+// Delete removes a ticket without declaring any intent about the references
+// pointing at it, so a referenced ticket is refused.
+func (c *CLI) Delete(id string, autoCommit, force bool) error {
+	_, err := c.DeleteWithOptions(id, autoCommit, force, store.ReferenceOptions{})
+	return err
+}
+
+// CompactWithOptions removes closed tickets with the reference discipline delete
+// has (decision 23). A dry run changes nothing, so it persists nothing either.
+func (c *CLI) CompactWithOptions(autoCommit bool, opts store.RemovalOptions) (store.RemovalOutcome, error) {
+	outcome, err := c.store.CompactIssues(opts)
+	if err != nil {
+		return outcome, err
+	}
+	if opts.DryRun {
+		return outcome, nil
 	}
 
-	return c.persist("dingles: compact issues", autoCommit)
+	return outcome, c.persist("dingles: compact issues", autoCommit)
+}
+
+// Compact compacts without declaring any intent about the references pointing
+// at the closed tickets, so a referenced one is refused.
+func (c *CLI) Compact(autoCommit bool) error {
+	_, err := c.CompactWithOptions(autoCommit, store.RemovalOptions{})
+	return err
 }
 
 // persist stores issue changes in git when the command asked for it with

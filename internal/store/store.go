@@ -26,7 +26,13 @@ type Store interface {
 	// clears names fields to empty, which is otherwise indistinguishable from
 	// "unchanged" — see ClearField.
 	UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool, clears ...ClearField) (*types.Issue, error)
+	// DeleteIssue removes one ticket without declaring any intent about the
+	// references pointing at it, so a ticket that others depend on is refused.
 	DeleteIssue(id string, force bool) error
+	// RemoveIssues removes tickets after checking what points at them: opts is
+	// the caller's answer about dependents and children, and the outcome
+	// reports what was rewritten or left broken (decision 22).
+	RemoveIssues(ids []string, opts ReferenceOptions) (RemovalOutcome, error)
 	// AssignIssue sets who holds the issue. An empty assignee unassigns it:
 	// unlike UpdateIssueWithComment, where an empty field means "unchanged",
 	// this call has one job and therefore no ambiguity to resolve (decision 14).
@@ -42,6 +48,11 @@ type Store interface {
 
 	AddComment(id, author, body string, force bool) (*types.Issue, error)
 
+	// CompactIssues removes closed tickets with the same reference discipline
+	// delete has, and supports a dry run (decision 23).
+	CompactIssues(opts RemovalOptions) (RemovalOutcome, error)
+	// Compact is CompactIssues with no intent declared: a closed ticket that
+	// something still points at is refused.
 	Compact() error
 
 	// MergeIssues consolidates issues into this store from the other storage

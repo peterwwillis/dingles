@@ -68,8 +68,8 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `dep add` | `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `dep remove` | `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `tree` | `--all` | Text | N/A |
-| `delete` | `--commit`, `--force` | N/A | `--commit` |
-| `compact` | `--commit`, `--quiet` | Text | `--commit` |
+| `delete` | `--update-deps`, `--allow-dangling-refs`, `--allow-orphans`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit` |
+| `compact` | `--dry-run`, `--update-deps`, `--allow-dangling-refs`, `--allow-orphans`, `--commit`, `--quiet` | Text | `--commit` |
 | `merge` | `[source-branch]`, `--dry-run`, `--commit` | Text | `--commit` |
 | `hooks` | `--shared` | Text | N/A |
 
@@ -224,6 +224,14 @@ but untouched form is still a no-op rather than an empty version bump.
   checked, so a ticket that already carries a dangling edge can still be edited
   and commented on. `doctor --fix` under `allow_dangling_refs` reports the
   findings as skipped and leaves the references in place.
+- **Removal keeps the references honest** (`internal/store/refdiscipline_test.go`,
+  `e2e/refdiscipline_test.go`): `delete` and `compact` refuse to remove a ticket
+  another ticket depends on, or a parent children name, until the run says what
+  happens to those references — `--update-deps` rewrites the surviving tickets
+  (one version bump, hash recomputed), `--allow-dangling-refs` keeps the edges
+  and names each one, and `--allow-orphans` covers children. `--force` does not
+  override this. `compact --dry-run` reports the same plan and writes nothing, and
+  both rules hold in `current` and `branch` modes.
 - **`show --format json` is one document** (`e2e/dependency_test.go`): a ticket
   with dependencies decodes as a single JSON value that a stream decoder reads
   to EOF, with `depends_on` inside the ticket object and no second document

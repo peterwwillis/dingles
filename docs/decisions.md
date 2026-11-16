@@ -164,8 +164,19 @@ Rule numbers refer to nothing; the order is the order they were settled.
     - a parent with children must be deleted with `--allow-orphans`, and
       `--update-deps` when children reference the parent;
     - `--force` does not override any of this.
+    *(Implemented: the plan and the check live in `internal/store/refdiscipline.go`
+    behind one `removalTarget` interface, so both storage modes and both commands
+    share the rule. The refusal names every affected ticket and the flag that
+    settles it, and never lists `--force`. `--update-deps` rewrites a survivor
+    with one version bump and a recomputed hash; `--allow-dangling-refs` reports
+    each edge it leaves broken rather than staying silent, and `doctor` then
+    reports it as `dangling-dependency`.)*
 23. **`compact` follows the same reference discipline** (`--update-deps`,
     `--allow-dangling-refs`, `--allow-orphans`) and supports `--dry-run`.
+    *(Implemented: `CompactIssues` builds the same plan over the closed set, so a
+    closed ticket an open ticket still points at is refused and a `--dry-run`
+    reports removals and rewrites without writing. Compact therefore cannot be
+    used to launder a delete that would have been refused.)*
 24. **`merge` consolidates across storage modes.** It reads every event the
     two storage modes hold, determines the configured storage mode, and merges
     every issue it can find into it — the tool for tickets created in a

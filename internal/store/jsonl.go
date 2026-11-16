@@ -424,16 +424,30 @@ func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, pa
 }
 
 func (s *JSONLStore) DeleteIssue(id string, force bool) error {
-	_, err := s.GetIssue(id)
+	_, err := s.RemoveIssues([]string{id}, ReferenceOptions{})
+	return err
+}
+
+// RemoveIssues removes tickets after checking what points at them (decision 22).
+// A ticket other tickets depend on, or a parent with children, is refused until
+// the caller says what happens to those references.
+func (s *JSONLStore) RemoveIssues(ids []string, opts ReferenceOptions) (RemovalOutcome, error) {
+	issues, err := s.ListIssues()
 	if err != nil {
-		return err
+		return RemovalOutcome{}, err
 	}
+	return removeIssues(s, issues, ids, RemovalOptions{ReferenceOptions: opts})
+}
 
-	if err := s.appendEvent("delete", nil, &id); err != nil {
-		return err
-	}
+// rewriteIssue and dropIssue are the write path removeIssues and CompactIssues
+// use: current mode records every change as an event, so a rewrite is an update
+// event and a removal is a delete event.
+func (s *JSONLStore) rewriteIssue(issue *types.Issue) error {
+	return s.appendEvent("update", issue, nil)
+}
 
-	return nil
+func (s *JSONLStore) dropIssue(id string) error {
+	return s.appendEvent("delete", nil, &id)
 }
 
 func (s *JSONLStore) ClaimIssue(id, assignee string, force bool) (*types.Issue, error) {
@@ -639,6 +653,49 @@ func (s *JSONLStore) AddComment(id, author, body string, force bool) (*types.Iss
 }
 
 func (s *JSONLStore) Compact() error {
+	_, err := s.CompactIssues(RemovalOptions{})
+	return err
+}
+
+// CompactIssues removes closed tickets with the reference discipline delete has
+// (decision 23), and reports what it would do instead of doing it on a dry run.
+func (s *JSONLStore) CompactIssues(opts RemovalOptions) (RemovalOutcome, error) {
+	issues, err := s.ListIssues()
+	if err != nil {
+		return RemovalOutcome{}, err
+	}
+
+	closed := make(map[string]bool)
+	for _, issue := range issues {
+		if issue.Status == types.StatusClosed {
+			closed[issue.ID] = true
+		}
+	}
+	if len(closed) == 0 {
+		return RemovalOutcome{}, nil
+	}
+
+	plan := planRemoval(issues, closed)
+	if err := plan.Check(opts.ReferenceOptions); err != nil {
+		return RemovalOutcome{}, err
+	}
+
+	outcome, err := plan.apply(opts.ReferenceOptions, opts.DryRun, s.rewriteIssue)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Removed = sortedIDs(closed)
+	if opts.DryRun {
+		return outcome, nil
+	}
+
+	return outcome, s.compactLog(closed)
+}
+
+// compactLog rewrites the event log without the events of the closed tickets. It
+// runs after the rewrites CompactIssues made for the survivors, so those updates
+// survive the rewrite.
+func (s *JSONLStore) compactLog(closedIssueIDs map[string]bool) error {
 	file, err := os.Open(s.eventsPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -647,18 +704,6 @@ func (s *JSONLStore) Compact() error {
 		return fmt.Errorf("failed to open events file: %w", err)
 	}
 	defer file.Close()
-
-	issues, err := s.ListIssues()
-	if err != nil {
-		return err
-	}
-
-	closedIssueIDs := make(map[string]bool)
-	for _, issue := range issues {
-		if issue.Status == types.StatusClosed {
-			closedIssueIDs[issue.ID] = true
-		}
-	}
 
 	tmpPath := s.eventsPath + ".tmp"
 	f, err := os.Create(tmpPath)
