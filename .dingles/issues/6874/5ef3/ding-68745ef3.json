@@ -1,0 +1,12 @@
+{
+  "id": "ding-68745ef3",
+  "title": "probe",
+  "description": "x",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "created_at": "2026-11-16T15:59:57.957031547Z",
+  "updated_at": "2026-11-16T15:59:57.957031547Z",
+  "version": 1,
+  "hash": "67e0221dc2059736d889a82ffc6f80e707a705948d3fea16dd55e15cd23618c5"
+}
