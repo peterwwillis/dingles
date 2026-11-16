@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-integration test-e2e test-cover lint clean install fmt docker-build release
+.PHONY: build test test-unit test-unit-offline test-integration test-e2e test-cover lint clean install fmt docker-build release
 
 BINARY_NAME=dingles
 VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "dev")
@@ -11,8 +11,17 @@ install: build
 
 test: test-unit test-integration test-e2e
 
+# The unit layer runs in the git-enabled image on purpose. The offline image has
+# no git, and every git-backed test in internal/store and internal/git skips
+# itself when git is missing, so `make build` used to report success without ever
+# running them (38 skips, including a regression test for a data-loss bug).
+# `test-unit-offline` keeps the no-network path alive; it is a smoke check, not
+# the gate.
 test-unit:
-	scripts/docker-test ./internal/...
+	scripts/docker-test-git ./internal/... ./cmd/...
+
+test-unit-offline:
+	scripts/docker-test ./internal/... ./cmd/...
 
 test-integration:
 	scripts/docker-test ./integration/...
@@ -56,7 +65,8 @@ help:
 	@echo "  build            - Build the dingles binary"
 	@echo "  install          - Install dingles to ~/.local/bin"
 	@echo "  test             - Run all tests in Docker (unit + integration + e2e)"
-	@echo "  test-unit        - Run unit tests in Docker"
+	@echo "  test-unit        - Run unit tests in Docker, with git (nothing skips)"
+	@echo "  test-unit-offline - Run unit tests without network or git (git-backed tests skip)"
 	@echo "  test-integration - Run integration tests in Docker"
 	@echo "  test-e2e         - Run E2E tests in Docker"
 	@echo "  test-cover       - Run all tests with coverage report in Docker"
