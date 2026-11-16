@@ -166,6 +166,27 @@ but untouched form is still a no-op rather than an empty version bump.
 - The remote cases use a local bare origin, so no test needs the network or
   depends on timing.
 
+### Commit, Push and Exit Codes (`e2e/persist_test.go`)
+
+- **Failed push is a warning** (`TestDinglesE2E_SyncPushFailureIsAWarning`): a
+  bare origin whose `pre-receive` hook rejects every push makes
+  `create --commit --sync` exit 0, print the issue normally, and report the push
+  on stderr with git's own reason. The commit it was asked for is proven to have
+  landed by reading the `issues` branch (`ls-tree` carries the issue file, the
+  last commit is a `dingles:` one) rather than by trusting the message.
+- **Failed commit is an error** (`TestDinglesE2E_AutoCommitFailureIsAnError`):
+  `auto_commit: true` with `--no-git` exits 1 with "issue change saved locally
+  but not committed" and the reason, and the issue is still listable — so the
+  "change landed, commit did not" distinction is asserted, not assumed. This is
+  the config path; `--commit` is covered at unit level.
+- **`status` fails only when it cannot report**
+  (`TestDinglesE2E_StatusFailsOnlyWhenItCannotReport`): `config.json` replaced by
+  a directory makes `status` exit 1 and name the file. A directory is used
+  rather than `chmod 000` so the case is a failure for every user, root included.
+- **`-q` is `--quiet`** (`TestDinglesE2E_QuietShorthandSilencesDrift`): on the
+  drifted fixture both spellings silence the drift warning while the command's
+  own output survives, so a typo in the global flag case cannot pass unnoticed.
+
 ### Git Integration & Hooks
 
 - **Hook Installation**

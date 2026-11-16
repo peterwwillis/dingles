@@ -784,7 +784,9 @@ opt-in exception, for CI that wants findings to fail the job: it prints the
 whole report first (JSON stays parseable) and then exits 1. What *is* an error is a commit the
 command was asked to make (`--commit`, `--sync` or `auto_commit`) that could not
 be made: the change is stored locally, the branch does not have it, and the
-command says so instead of warning and exiting 0.
+command says so instead of warning and exiting 0. The other half of the rule is
+that a failed *push* is only a warning: the commit it was asked for did land, so
+`--commit --sync` still exits 0 and reports the push on stderr.
 
 ## Help
 
