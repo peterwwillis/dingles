@@ -91,6 +91,7 @@ the network.
 | Working branch | Contains the event log | Contains no issue files |
 | History | Full event audit trail | Separate branch history |
 | Merge | Git line-based | Hash-based deduplication (`dingles merge`) |
+| Across modes | `dingles merge` imports the other layout's tickets | Same, in the other direction |
 | Network | Only with `--sync` / `auto_push` / `auto_fetch` | Same |
 | Use case | Issues tied to code history | Clean code/issues separation |
 
@@ -445,7 +446,8 @@ For teams using git:
 3. Commit `.dingles/` to git (or use `--sync` flag)
 4. Use `--sync` flag for auto-commit+push, or manually sync
 5. Pull changes to sync issues from other agents
-6. Use `dingles merge <branch>` to merge issues from feature branches
+6. Use `dingles merge [branch]` to consolidate tickets from the other storage
+   layout, or from a feature branch's `.dingles` tree
 
 ### Sync Behavior
 

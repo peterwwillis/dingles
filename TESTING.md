@@ -70,7 +70,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `tree` | `--all` | Text | N/A |
 | `delete` | `--commit`, `--force` | N/A | `--commit` |
 | `compact` | `--commit`, `--quiet` | Text | `--commit` |
-| `merge` | `--dry-run`, `--commit` | Text | `--commit` |
+| `merge` | `[source-branch]`, `--dry-run`, `--commit` | Text | `--commit` |
 | `hooks` | `--shared` | Text | N/A |
 
 **Ownership is not a transition** (`e2e/assign_test.go`): `assign <id>` gives the
@@ -245,6 +245,19 @@ but untouched form is still a no-op rather than an empty version bump.
   refused; and emptying a section in the `--edit` form clears the same field the
   flags do.
 
+### Merge Across Storage Modes
+
+- **Consolidation** (`internal/store/mode_merge_test.go`,
+  `e2e/mode_merge_test.go`): both layouts are read from one path —
+  `events.jsonl` replayed, `issues/**/*.json` unmarshalled — and only what the
+  store lacks is imported, as it was (`title` and `version` survive). Content
+  both sides agree on counts as "already here", content they disagree about is
+  reported as conflicting and left untouched, a disagreement *inside* the source
+  is reported without importing either copy, `--dry-run` writes nothing, and
+  `merge <branch>` reads that branch's `.dingles` tree without checking it out.
+  Files that are not issues (config.json, state.json) are ignored, and an
+  unparseable event line or issue file is reported rather than skipped silently.
+
 ### Edge Cases & Error Handling
 
 - Missing required arguments (title, issue ID).
@@ -293,6 +306,7 @@ When adding a feature:
 There is no conflict resolution for two machines editing the same issue in
 branch mode: the storage branch is authoritative only for files the working copy
 has not touched, and an uncommitted local edit (or deletion) wins and is
-reported as a pending change. `dingles merge <branch>` merges issue files by
-hash; it does not merge event logs.
+reported as a pending change. `dingles merge` consolidates the two storage
+layouts into the configured one, and reports an issue the two disagree about
+rather than picking a side — it does not resolve that disagreement for you.
 

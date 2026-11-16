@@ -973,15 +973,18 @@ func (c *CLI) BasePath() string {
 	return c.store.BasePath()
 }
 
-func (c *CLI) Merge(sourceBranch string, dryRun, autoCommit bool) (int, int, error) {
-	merged, skipped, err := c.store.MergeFromBranch(sourceBranch, dryRun)
+// Merge consolidates issues into the configured store from the other storage
+// layout — the working tree when ref is empty, one branch's .dingles tree
+// otherwise — and commits what it added.
+func (c *CLI) Merge(ref string, dryRun, autoCommit bool) (store.MergeOutcome, error) {
+	outcome, err := c.store.MergeIssues(ref, dryRun)
 	if err != nil {
-		return merged, skipped, err
+		return outcome, err
 	}
 	if !dryRun {
-		if err := c.persist("dingles: merge issues from "+sourceBranch, autoCommit); err != nil {
-			return merged, skipped, err
+		if err := c.persist("dingles: merge issues from "+outcome.Where, autoCommit); err != nil {
+			return outcome, err
 		}
 	}
-	return merged, skipped, nil
+	return outcome, nil
 }

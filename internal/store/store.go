@@ -44,7 +44,11 @@ type Store interface {
 
 	Compact() error
 
-	MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error)
+	// MergeIssues consolidates issues into this store from the other storage
+	// layout: the working tree when ref is empty, that branch's .dingles tree
+	// otherwise. It adds what is missing and reports what the two sides
+	// disagree about rather than overwriting (decision 24).
+	MergeIssues(ref string, dryRun bool) (MergeOutcome, error)
 
 	// Commit records pending issue changes in their git home: the storage
 	// branch in branch mode, the working branch in current mode.

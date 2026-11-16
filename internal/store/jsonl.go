@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -266,11 +267,18 @@ func (s *JSONLStore) ListIssues() ([]*types.Issue, error) {
 	}
 	defer file.Close()
 
+	return s.replay(file)
+}
+
+// replay turns a stream of event lines into the issues they describe. It is
+// separate from ListIssues because a merge has to replay an event log it read
+// out of a git object, not only the one on disk (see mergeIssuesInto).
+func (s *JSONLStore) replay(r io.Reader) ([]*types.Issue, error) {
 	issueMap := make(map[string]*types.Issue)
 	var events []eventLine
 	s.problems = nil
 
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(r)
 	// Event snapshots can be large (long descriptions and comment threads),
 	// so the default 64K line limit is raised.
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -725,6 +733,13 @@ func (s *JSONLStore) Compact() error {
 	return nil
 }
 
-func (s *JSONLStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error) {
-	return 0, 0, fmt.Errorf("merge not implemented for JSONL store mode")
+// MergeIssues consolidates issues into this store from wherever the other
+// storage layout keeps them: the working tree when ref is empty, the .dingles
+// tree of ref otherwise (decision 24).
+func (s *JSONLStore) MergeIssues(ref string, dryRun bool) (MergeOutcome, error) {
+	files, where, err := mergeFiles(s.git, s.basePath, ref)
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	return mergeIssuesInto(s, files, where, dryRun)
 }

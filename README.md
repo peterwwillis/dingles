@@ -74,7 +74,7 @@ dingles update --status open ding-abc123
 | `dingles delete <id>` | Delete an issue |
 | `dingles compact` | Remove closed issues from history |
 | `dingles init --mode branch` | Store issues on a dedicated branch |
-| `dingles merge <branch>` | Merge issues from another branch |
+| `dingles merge [branch]` | Consolidate issues from both storage layouts into the configured mode |
 | `dingles hooks [--shared]` | Install git hooks for dingles |
 
 ## Common Options
@@ -639,6 +639,31 @@ from the storage branch and commits back to it. Clones hydrate automatically —
 no `git checkout issues` needed, ever.
 
 See [DESIGN.md](DESIGN.md) for the details.
+
+### Moving Between Modes
+
+The two modes keep their issues in different files under the same directory —
+`events.jsonl` for current mode, `issues/` for branch mode — so switching modes
+leaves a store the newly configured mode cannot see. `merge` is how those
+tickets come across:
+
+```bash
+# Tickets filed while the repo was in current mode, read once it is in branch mode
+dingles init --mode branch
+dingles merge --dry-run     # what would be added, without writing anything
+dingles merge
+
+# The same, but from another branch's .dingles tree
+dingles merge feature-x
+```
+
+With no argument the source is the working tree; with a branch it is that
+branch's `.dingles` tree, read out of git without checking anything out. A merge
+adds and never overwrites: a ticket both sides hold with the same content counts
+as "already here", and one they disagree about is reported as a conflict with
+both copies left untouched. The source's own integrity findings — an
+unparseable event line or issue file — are printed as warnings, so a merge
+cannot quietly drop a ticket it failed to read.
 
 ### Storage Health
 

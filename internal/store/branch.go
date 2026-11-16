@@ -974,76 +974,31 @@ func (s *BranchStore) cleanupEmptyDirs() error {
 	return nil
 }
 
-// MergeFromBranch merges issues created on another branch (for example a
-// feature branch where issues were filed in current storage mode) into this
-// store, deduplicating by issue hash.
-func (s *BranchStore) MergeFromBranch(sourceBranch string, dryRun bool) (int, int, error) {
-	if s.git == nil {
-		return 0, 0, fmt.Errorf("git operations not available")
-	}
+// MergeIssues consolidates issues into this store from wherever the other
+// storage layout keeps them: the working tree when ref is empty, the .dingles
+// tree of ref otherwise (decision 24).
+func (s *BranchStore) MergeIssues(ref string, dryRun bool) (MergeOutcome, error) {
 	if err := s.refresh(); err != nil {
-		return 0, 0, err
+		return MergeOutcome{}, err
 	}
-
-	dir := s.storageDir()
-	if dir == "" {
-		return 0, 0, fmt.Errorf("cannot determine the issue storage path")
-	}
-
-	// The source may be a remote-tracking ref or a plain branch name; try the
-	// branch first, then its remote-tracking counterpart.
-	source, sourceExists, err := s.snapshot("refs/heads/"+sourceBranch, dir)
+	files, where, err := mergeFiles(s.git, s.basePath, ref)
 	if err != nil {
-		return 0, 0, err
+		return MergeOutcome{}, err
 	}
-	if !sourceExists {
-		source, sourceExists, err = s.snapshot("refs/remotes/origin/"+sourceBranch, dir)
-		if err != nil {
-			return 0, 0, err
-		}
-	}
-	if !sourceExists {
-		return 0, 0, fmt.Errorf("source branch %q has no issue files under %s", sourceBranch, dir)
-	}
+	return mergeIssuesInto(s, files, where, dryRun)
+}
 
-	currentIssues, err := s.ListIssues()
-	if err != nil {
-		return 0, 0, fmt.Errorf("failed to list current issues: %w", err)
+// importIssue writes an issue exactly as the source holds it, which a merge
+// needs because CreateIssue would re-derive every field from scratch.
+func (s *BranchStore) importIssue(issue *types.Issue) error {
+	if err := types.ValidateID(issue.ID); err != nil {
+		return err
 	}
-	existingHashes := make(map[string]*types.Issue, len(currentIssues))
-	for _, issue := range currentIssues {
-		existingHashes[issue.Hash] = issue
+	if err := s.ensureDir(issue.ID); err != nil {
+		return err
 	}
-
-	merged := 0
-	skipped := 0
-	for relPath, data := range source {
-		if !strings.HasSuffix(relPath, ".json") {
-			continue
-		}
-		var issue types.Issue
-		if err := json.Unmarshal(data, &issue); err != nil || issue.ID == "" {
-			continue
-		}
-		if existing, ok := existingHashes[issue.Hash]; ok {
-			skipped++
-			debug("Skipping issue %s (hash already exists, local version: %d, source version: %d)",
-				issue.ID, existing.Version, issue.Version)
-			continue
-		}
-		if !dryRun {
-			if err := s.ensureDir(issue.ID); err != nil {
-				return merged, skipped, err
-			}
-			if err := s.writeIssue(&issue); err != nil {
-				return merged, skipped, err
-			}
-		}
-		merged++
-	}
-
-	debug("Merge complete: merged=%d, skipped=%d", merged, skipped)
-	return merged, skipped, nil
+	issue.Hash = issue.CalculateHash()
+	return s.writeIssue(issue)
 }
 
 // getIssueNoRefresh reads an issue without consulting git; callers refresh

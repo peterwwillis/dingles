@@ -58,7 +58,7 @@ var (
 	flagClearDescription bool
 	flagClearParent      bool
 	flagClearDependsOn   bool
-	flagNone        bool
+	flagNone             bool
 
 	// Ownership conditions shared by the mutating commands.
 	flagIfUnassigned  bool
@@ -861,22 +861,32 @@ Example:
   dingles compact
 `)
 	case "merge":
-		fmt.Print(`Usage: dingles merge <source-branch> [options]
+		fmt.Print(`Usage: dingles merge [source-branch] [options]
 
-Merge issue files from another branch (for example a feature branch where
-issues were filed in current storage mode) into this store. Uses hash-based
-deduplication, so issues that already exist are skipped.
+Consolidate the issues the other storage layout holds into the configured one
+(decision 24). Both layouts live under .dingles/: current mode keeps an event
+log (events.jsonl) and branch mode keeps one document per issue (issues/...),
+so switching modes leaves a store the other mode cannot see.
+
+With no argument the source is the working tree. With a branch the source is
+that branch's .dingles tree, read out of git without checking anything out —
+the way to collect issues filed in another mode on another branch.
+
+The merge adds; it never overwrites. Issues this store already holds are
+skipped when the content matches and reported as a conflict when it does not,
+and both sides are left untouched either way, so a merge cannot lose work.
 
 Arguments:
-  source-branch   Branch to merge issue files from
+  source-branch   Read the issues from that branch instead of the working tree
 
 Options:
   --commit        Auto-commit changes
   --dry-run       Show what would be merged without making changes
 
 Example:
+  dingles merge
+  dingles merge --dry-run
   dingles merge feature-x
-  dingles merge feature-x --dry-run
 `)
 	case "hook":
 		fmt.Print(`Usage: dingles hook <name>
@@ -2752,41 +2762,73 @@ func cmdMerge() error {
 	flagMerge.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 
 	flagMerge.Usage = func() {
-		fmt.Println("Usage: dingles merge <source-branch> [options]")
+		fmt.Println("Usage: dingles merge [source-branch] [options]")
 		fmt.Println("\nArguments:")
-		fmt.Println("  source-branch   Branch to merge issue files from")
+		fmt.Println("  source-branch   Read the issues from that branch instead of the working tree")
 		fmt.Println("\nOptions:")
 		fmt.Println("  --commit        Auto-commit changes")
 		fmt.Println("  --dry-run       Show what would be merged without making changes")
 	}
 	parseCommandArgs(flagMerge, os.Args[2:])
 
-	if err := requirePositionals(flagMerge, 1, "exactly one source branch"); err != nil {
-		return err
+	if flagMerge.NArg() > 1 {
+		flagMerge.Usage()
+		return fmt.Errorf("unexpected argument(s): %s\nRun 'dingles merge --help' for valid options",
+			strings.Join(flagMerge.Args()[1:], " "))
 	}
 
 	sourceBranch := flagMerge.Arg(0)
-	debug("Merging from branch: %s", sourceBranch)
-	verbose("Merging issues from branch: %s", sourceBranch)
+	debug("Merging issues from: %q", sourceBranch)
+	verbose("Merging issues from: %q", sourceBranch)
 
 	cli, err := getCLI()
 	if err != nil {
 		return err
 	}
 
-	merged, skipped, err := cli.Merge(sourceBranch, flagDryRun, flagAutoCommit)
+	outcome, err := cli.Merge(sourceBranch, flagDryRun, flagAutoCommit)
 	if err != nil {
 		return err
 	}
 
+	reportMerge(outcome, flagDryRun)
 	if flagDryRun {
-		info("Dry run complete: would merge %d issues, skip %d existing", merged, skipped)
 		return nil
 	}
 
-	info("Merged %d issues from %s (skipped %d existing)", merged, sourceBranch, skipped)
 	finishChange(cli)
 	return nil
+}
+
+// reportMerge says what the merge found in the source and what it wrote. A
+// conflict is named individually because it is the one outcome the user has to
+// act on: the merge leaves both sides alone rather than guessing.
+func reportMerge(outcome store.MergeOutcome, dryRun bool) {
+	verb := "Merged"
+	if dryRun {
+		verb = "Would merge"
+	}
+
+	where := outcome.Where
+	if len(outcome.Layouts) > 0 {
+		where += " (" + strings.Join(outcome.Layouts, " and ") + " layout)"
+	}
+
+	parts := []string{fmt.Sprintf("%d added", len(outcome.Added))}
+	if len(outcome.Present) > 0 {
+		parts = append(parts, fmt.Sprintf("%d already here", len(outcome.Present)))
+	}
+	if len(outcome.Conflicting) > 0 {
+		parts = append(parts, fmt.Sprintf("%d conflicting", len(outcome.Conflicting)))
+	}
+	info("%s from %s: %s", verb, where, strings.Join(parts, ", "))
+
+	for _, problem := range outcome.Problems {
+		warn("%s", problem)
+	}
+	for _, id := range outcome.Conflicting {
+		warn("%s is here and in the source with different content; it was left alone", id)
+	}
 }
 
 // cmdHook runs one generated hook's check. Every path out of it is a clean
