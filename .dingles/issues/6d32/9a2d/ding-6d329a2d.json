@@ -4,7 +4,7 @@
   "description": "Decision 15. Explicit clearing flags that mirror the editor's clear-by-emptying, plus documentation of the sentinel rules they replace.",
   "type": "task",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "comments": [
     {
@@ -15,7 +15,9 @@
     }
   ],
   "created_at": "2026-11-12T18:03:31.06301527Z",
-  "updated_at": "2026-11-16T08:21:25.726109411Z",
-  "version": 3,
-  "hash": "5f46ad570f80fe6822958203b94da5e5eed290683279d7c13c895c07eda3216c"
+  "updated_at": "2026-11-16T08:25:10.051718136Z",
+  "closed_at": "2026-11-16T08:25:10.051718006Z",
+  "closed_reason": "Shipped --clear-description/--clear-parent/--clear-depends-on via store ClearField; also fixes update --edit silently ignoring an emptied description/parent. Landed as ae7e108.",
+  "version": 4,
+  "hash": "b3e29dc560d82a1d2a8ef839e70ebf7e4279afaf657358479b0c956e015982e8"
 }
