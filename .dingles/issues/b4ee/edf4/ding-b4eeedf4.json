@@ -4,15 +4,25 @@
   "description": "Postmortem item \"No event log in branch mode, so which command lost the files will be unanswerable again next time\". Branch mode deliberately has no events.jsonl (a stray one is even warned about), and .dingles/issues plus .dingles/state.json are gitignored, so nothing records what the store looked like when a command ran. In the incident the trigger was unknowable for exactly this reason.\n\nFix: an append-only, line-delimited audit log inside the git directory (.git/dingles-audit.jsonl), written by the branch store on every write: which process (argv), which event (commit/remove/restore/repair/merge), issue-file counts on both sides before and after, and any backup ref written. It lives in .git/ because that is the one place git clean -xdf cannot reach and a working-copy wipe cannot erase, which is the whole point of the log.\n\nDeliberate choice: not the storage branch (that branch holds issue files only, and an audit log there would leak into snapshot/delta logic and the storage-branch-has-code check), and not .dingles/events.jsonl (deleted by the very cleanup it exists to explain).\n\nAcceptance: a create --commit, a delete --commit, a commit that restored a thin working copy, and a doctor --fix each append one JSON line with argv, event, counts and backup ref; the log survives rm -rf of the working copy; a store with no git (or in current mode) writes nothing; a log write failure never fails the command.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "storage",
     "audit",
     "forensics"
   ],
+  "comments": [
+    {
+      "id": "cmt-ff609079",
+      "author": "peterw",
+      "body": "Branch mode now keeps a command log at $(git rev-parse --git-dir)/dingles-audit.jsonl (internal/audit, hooked into Commit, DeleteIssue, Refresh, Merge and Repair): one JSON line per store write with time, argv, directory, pid, the dingles build, the event and its detail.\n\nIt lives in the git directory on purpose: the artifact it explains is the issue cache, and a log inside the thing a cleanup deletes is worthless in exactly the incident it exists for. Local-only, never pushed, commands rather than ticket content; a failure to write it never fails the command.\n\nTest: TestBranchStoreKeepsAnAuditLog asserts the path (outside .dingles/), commit/remove/commit ordering, who/when/where on each entry, and that the detail carries the counts and the backup ref.",
+      "created_at": "2026-11-16T16:56:05.34045343Z"
+    }
+  ],
   "created_at": "2026-11-16T16:37:44.109078025Z",
-  "updated_at": "2026-11-16T16:37:44.109078025Z",
-  "version": 1,
-  "hash": "e5ac6c79a5c873c74dc3d26bbbb257a78d991a0128a20d16c773c840a78e4483"
+  "updated_at": "2026-11-16T16:56:05.340454262Z",
+  "closed_at": "2026-11-16T16:56:05.340445194Z",
+  "closed_reason": "fixed in 34d01de",
+  "version": 2,
+  "hash": "a94cc7b2b6431b7e6884c27da5186b1489202a4637e73d53f7d61628f0fd7e3b"
 }
