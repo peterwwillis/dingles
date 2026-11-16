@@ -1,0 +1,19 @@
+{
+  "id": "ding-b914eeb3",
+  "title": "cmd/dingles has no tests of its own: 34% of the repo at 0.0%",
+  "description": "cmd/dingles is 1346 of the repository's ~3978 statements (34%) and has no test file in the package, so go test reports 0.0% for it and the whole-repo unit number reads 48.6% instead of internal/'s 73.4%. Everything in that package is reached only through e2e subprocesses (see ding-c0bcd1be), which is why the real behaviour is exercised but the reported number is not.\n\nDecide which of these is the honest fix, then do it:\n1. Extract the wiring worth testing (flag parsing, command dispatch, exit-code mapping) into internal/commands where unit tests already live, leaving main() thin.\n2. Keep the package but add in-package tests for the wiring, so the number means something.\n3. Declare that the package is covered by e2e only, and report it as such (depends on e2e coverage actually working).\n\nDo not chase a percentage for its own sake: the point is that the number should not say 0%, and that whatever remains untested is a deliberate choice written down.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "depends_on": [
+    "ding-c0bcd1be"
+  ],
+  "tags": [
+    "testing",
+    "coverage"
+  ],
+  "created_at": "2026-11-16T16:22:38.339585886Z",
+  "updated_at": "2026-11-16T16:22:38.339585886Z",
+  "version": 1,
+  "hash": "5892c6a60917b81b466eb4957d425c9d42920ac780b7c7d0eac3ba3e9122e028"
+}
