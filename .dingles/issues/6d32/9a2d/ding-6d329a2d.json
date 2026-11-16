@@ -4,7 +4,8 @@
   "description": "Decision 15. Explicit clearing flags that mirror the editor's clear-by-emptying, plus documentation of the sentinel rules they replace.",
   "type": "task",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "comments": [
     {
       "id": "cmt-e5b0c6f2",
@@ -14,7 +15,7 @@
     }
   ],
   "created_at": "2026-11-12T18:03:31.06301527Z",
-  "updated_at": "2026-11-16T08:09:01.672682885Z",
-  "version": 2,
-  "hash": "3dfe19f2a24a63e4c0efe51a8dfef677c1f38e81219e63981238b7a34f6484d5"
+  "updated_at": "2026-11-16T08:21:25.726109411Z",
+  "version": 3,
+  "hash": "5f46ad570f80fe6822958203b94da5e5eed290683279d7c13c895c07eda3216c"
 }
