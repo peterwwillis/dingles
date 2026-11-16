@@ -251,7 +251,37 @@ Rule numbers refer to nothing; the order is the order they were settled.
     not have, and `delete`/`compact` record their removals in `state.json`
     (`removed_paths`) so a deliberate delete still propagates. The condition is
     surfaced as `incomplete-issue-working-copy` — a warning, because it is a
-    data-loss path — and never repaired silently.
+    data-loss path — and never repaired silently. *(Implemented.)*
+34. **`doctor --fix` repairs the incomplete working copy, and the removal ledger
+    is what makes the repair safe.** Declining it (as decision 33 first did) is a
+    half-repair: the commit path protects the branch, but the command a user runs
+    to fix drift said nothing about the one dangerous difference it reports. The
+    three files the repair must tell apart — lost, edited locally, removed on
+    purpose — are identical on disk and differ only in what this working copy
+    did, so the ledger, not the disk, decides: restore the files nothing accounts
+    for, never rewrite a file that is still there, never resurrect a recorded
+    removal (its ledger entry stays, so the next commit still propagates the
+    delete). *(Implemented.)*
+35. **A commit says what it changed and keeps what it shrinks.** The fatal commit
+    in the 2026-11-11 incident was labelled `dingles: create issue ding-da756679`
+    and said nothing about the 92 tickets it deleted, so the message now carries
+    `issue files: added N, removed M` — the counts are the only part of the
+    history that describes a removal, and they are appended to whatever message
+    the command asked for. A commit that removes files first writes
+    `refs/dingles/backup/<branch>-<timestamp>` at the tip it replaces, so a
+    removal outlives a push, and refuses to remove anything if it cannot. Those
+    refs are **not** pruned automatically: the incident's damage spanned eight
+    commits, and a cleanup on the next add-only commit would have deleted the only
+    surviving copy a minute after it was saved. *(Implemented.)*
+36. **Branch mode keeps a command log outside the issue cache.** The incident
+    could be explained from git but not diagnosed — "which command emptied the
+    working copy" was unanswerable, because branch mode has no `events.jsonl`
+    and `.dingles/` itself is what `git clean -xdf` deletes. Every store write
+    appends one JSON line (time, argv, directory, pid, build, event, detail) to
+    `$(git rev-parse --git-dir)/dingles-audit.jsonl`, which survives the cache by
+    living beside `HEAD`. It is local-only, never pushed, records commands rather
+    than ticket content, and a failure to write it never fails the command: it
+    explains the store, it is not the store. *(Implemented.)*
 
 ## Review findings
 

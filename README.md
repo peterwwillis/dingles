@@ -527,6 +527,43 @@ next commit acts on. See
 [`incomplete-issue-working-copy`](#storage-health) for the warning that reports
 the condition.
 
+Every commit also says what it changed, and keeps what it shrinks:
+
+```bash
+git log --format=%B issues
+# dingles: create issue ding-1a2b3c4d
+#
+# issue files: added 1, removed 0
+```
+
+A commit that removed something names the tip it replaced, and that tip is kept
+under `refs/dingles/backup/<branch>-<timestamp>` — local only, never pushed:
+
+```
+issue files: added 0, removed 1
+previous tip kept as refs/dingles/backup/issues-20261116T110301.123456789
+```
+
+Those refs are not pruned automatically: an automatic cleanup would have thrown
+away the only surviving copy in the incident this guards against, one commit
+after the damage. List and drop them when you trust the branch again:
+
+```bash
+git for-each-ref refs/dingles/backup     # what is kept
+# when you no longer need the way back:
+git for-each-ref --format='delete %(refname)' refs/dingles/backup | git update-ref --stdin
+```
+
+Branch mode also keeps a command log, outside the issue cache, at
+`$(git rev-parse --git-dir)/dingles-audit.jsonl`: one JSON line per store write,
+with time, argv, working directory, pid, the dingles build and what the write
+touched (`refresh`, `commit`, `remove`, `merge`, `repair`). It is local-only and
+never pushed, and it is the only record of *which command* did something once the
+working copy is gone — see
+[the 2026-11-11 postmortem](docs/postmortem/2026-11-11-issue-branch-data-loss.md)
+for why that matters. It records the arguments of the command that wrote, so
+treat it like shell history.
+
 ## AI Agent Setup
 
 When you run `dingles init --agents`, it creates or updates an `AGENTS.md` file in your project with instructions for AI agents. This tells AI coding agents (like Claude Code, Copilot, etc.) to use dingles for task tracking instead of markdown TODO lists.
@@ -765,12 +802,17 @@ for the full list of findings and repairs.
 `incomplete-issue-working-copy` reports the one dangerous difference between the
 working copy and the storage branch: issue files that exist on the branch but not
 locally. Left alone, the next `--commit` would republish that absence and delete
-the tickets from the store (it happened: 92 of 124). The commit now restores them
-first and reports the repair instead of performing it silently, and
-`status --strict` fails on the condition, so CI sees it too. `doctor --fix` does
-not rebuild the working copy — that would overwrite whatever local work made it
-incomplete — so the repair path is the next `--commit`, or
-`dingles merge <storage_branch>` from a restored backup ref.
+the tickets from the store (it happened: 92 of 124). The commit restores them
+first and reports the repair instead of performing it silently, `doctor --fix`
+rebuilds them from the branch, `merge` re-hydrates everything, and
+`status --strict` fails on the condition, so CI sees it too. Two things the
+repair never touches: a file the working copy still has (whatever was in it may
+be uncommitted work), and a file `delete` or `compact` removed on purpose
+(`state.json` records those, and that record is what makes a deliberate delete
+propagate). The finding names the files it would restore. Every `status` and
+`doctor` run in branch mode also ends with a note that the issue cache is not a
+backup: a directory dingles keeps in `.gitignore` is exactly what
+`git clean -xdf` deletes, and afterwards only the branch can say what was there.
 
 ### Sync Behavior
 

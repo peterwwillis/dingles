@@ -122,6 +122,29 @@ but untouched form is still a no-op rather than an empty version bump.
     direction (a local deletion is still preserved, not re-hydrated).
   - `--commit` commits to the storage branch via a temporary index; the working
     branch's HEAD, index and working tree are untouched.
+  - A commit reports what it did, and keeps what it shrank. `describeCommit`
+    appends `issue files: added N, removed M` to every message (the incident's
+    commit said `create issue ...` while deleting 92 tickets), and a commit that
+    removes files writes `refs/dingles/backup/<branch>-<timestamp>` at the tip it
+    replaced first, refusing the removal if it cannot. Covered by
+    `TestCommitMessageNamesTheIssueDelta` and `TestCommitKeepsTheTipItShrinks`
+    (`internal/store/branch_commit_guardrails_test.go`), which also assert that an
+    add-only commit leaves no backup ref, and end to end by
+    `TestDinglesE2E_CommitRecordsDeltaAndKeepsBackup` (`e2e/health_test.go`).
+  - `doctor --fix` rebuilds an incomplete working copy, and only rebuilds what is
+    unaccounted for: a lost file is restored, a local edit is not overwritten, and
+    a file the ledger records as deliberately removed stays removed (its ledger
+    entry included, so the next commit still propagates the delete).
+    `TestRepairRestoresIncompleteWorkingCopy`
+    (`internal/store/repair_incomplete_test.go`) stages all three cases in one
+    working copy, and `TestDinglesE2E_DoctorFixRestoresIncompleteWorkingCopy`
+    covers the status finding, the repair, and the finding disappearing.
+  - Branch mode keeps an audit log in the git directory, one JSON line per store
+    write: `TestBranchStoreKeepsAnAuditLog` asserts the log lives outside the
+    issue working copy (so `git clean -xdf` cannot take it) and that its entries
+    carry who/when/where plus the commit counts and backup ref.
+  - `status` and `doctor` end with a note that the issue working copy is a
+    gitignored cache and not a backup.
   - `--sync`/`auto_push` pushes `refs/heads/<issues_branch>`.
   - `auto_fetch` fetches and fast-forwards the storage branch first; a diverged
     local branch is left alone.

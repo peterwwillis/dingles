@@ -76,7 +76,29 @@ How it works:
   working copy that lost files (a restored backup, a partially hydrated clone, a
   wiped cache) published its absence and deleted those tickets from the branch.
   Restores are reported through the usual finding channel, so a commit that had
-  to repair can never look like a clean one.
+  to repair can never look like a clean one. `doctor --fix` performs the same
+  repair, in the one safe form: the files it writes back are the union of the
+  branch with what is on disk, minus the ledger. A lost file, a local edit and a
+  deliberate delete look identical on disk (each is simply not there) and differ
+  only in what this working copy did, so the ledger decides which one it is —
+  everything else is taken from the branch, and nothing the working copy still
+  has is overwritten.
+- A commit says what it did, and keeps what it shrinks. The tree it wrote is
+  compared with the tree it replaced, and the message gains
+  `issue files: added N, removed M` — the incident's fatal commit said
+  `create issue ding-da756679` while deleting 92 tickets, so the counts are the
+  only part of the history that describes a removal. When `M > 0` the replaced
+  tip is kept as `refs/dingles/backup/<branch>-<timestamp>` before the branch
+  moves, so a removal outlives a push. Those refs are never pruned automatically:
+  an automatic cleanup would have discarded the incident's only surviving copy
+  one commit after the damage, and a ref is cheap next to that.
+- Branch mode keeps a command log (`internal/audit`) at
+  `$(git rev-parse --git-dir)/dingles-audit.jsonl`, one JSON line per store
+  write (time, argv, directory, pid, build, event, detail). It lives in the git
+  directory because the thing it explains — the issue cache — is the thing a
+  `git clean -xdf` deletes; a log inside the artifact it describes would be
+  worthless in exactly the incident it exists for. It records commands, not
+  ticket content, and a failure to write it never fails the command.
 - `--commit` / `auto_commit` writes the working copy to the storage branch with
   git plumbing: a throwaway index (`GIT_INDEX_FILE`), `git write-tree`,
   `git commit-tree` and `git update-ref`. The branch is never checked out, so
@@ -377,7 +399,7 @@ only one answer.
 | `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
 | `pending-issue-changes` | info | the working copy has changes not on the storage branch |
-| `incomplete-issue-working-copy` | warning | the working copy is missing issue files the storage branch still has; the next `--commit` restores them instead of deleting those tickets |
+| `incomplete-issue-working-copy` | warning | the working copy is missing issue files the storage branch still has; the next `--commit` restores them instead of deleting those tickets, and `doctor --fix` rebuilds them |
 | `remote-divergence` | info | the storage branch is ahead of or behind `origin/<branch>` |
 | `dangling-dependency` | warning | an issue depends on an ID that does not exist (or on itself), so it can never be ready; the fix is a runnable `dingles dep remove` |
 | `unknown-parent` | warning | an issue names a parent that does not exist, so it never appears under a tree root; `--fix` clears the pointer |
@@ -398,15 +420,31 @@ files dingles owns:
 - remove a leftover `events.jsonl`, untracking it first when git tracks it
 - clear the unresolvable references behind `dangling-dependency` and
   `unknown-parent`, naming each edge it drops
+- restore the issue files the working copy lost, minus the ones it removed on
+  purpose, and report how many
 
 Findings it declines are as deliberate as the ones it performs:
 `corrupt-issue-data` names a file and says *repair it by hand*, because a repair
-that rewrote unparseable data would be inventing content; the
-`incomplete-issue-working-copy` finding is declined for the opposite reason —
-rebuilding it from the branch would overwrite whatever local work made it
-incomplete, so the restore belongs to the next commit (which reports it) or to an
-explicit `dingles merge`; the command still exits 0, since a report is not a
-failure. `status --strict` is the exit-code door for CI.
+that rewrote unparseable data would be inventing content; the command still
+exits 0, since a report is not a failure. `status --strict` is the exit-code
+door for CI.
+
+The `incomplete-issue-working-copy` repair is the one that has to be careful
+rather than declined, because the files it must tell apart are identical on
+disk: a file the working copy lost, one it edited and one it deleted on purpose
+are all simply absent or different. What distinguishes them is not the disk but
+the record of what this working copy did, so the repair restores the branch
+files nothing accounts for and leaves everything else alone — a removed file
+stays removed (the ledger says so, and the delete still propagates) and a file
+that is still there is never rewritten (it may hold uncommitted work). Restoring
+what is unaccounted for is safe in the only direction that matters: the branch
+is the complete copy, and the working copy is a cache of it.
+
+`status` and `doctor` also describe what the cache is not: every branch-mode run
+ends with a note that `.dingles/issues` is gitignored, that `git clean -xdf`
+deletes it and that afterwards only the branch can say what was there. Nothing
+else in the tool would have told the incident's user that the routine cleanup
+they ran was a backup deletion.
 
 `config.json` is **not** in that list. Both config findings — `legacy-config`
 and `schema-ahead` — are reported and declined: a repair that regenerated the
