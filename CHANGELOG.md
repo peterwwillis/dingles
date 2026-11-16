@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.4.0 (2026-11-16)
+
+### Features
+
+- reference discipline flags for delete and compact (963a8b5)
+- consolidate tickets from both storage layouts (f7fc8fa)
+- add --clear-description, --clear-parent and --clear-depends-on (ae7e108)
+- validate parent and dependency references on create and update (271f166)
+- make assign its own command with an unassign alias (090419e)
+- record the close reason from update --status closed --reason (1dc6209)
+- ready reports what it hides and asks for whom (c67b10e)
+- validate dependency targets and stop locking closed tickets (c2fc048)
+
+### Fixes
+
+- let --tags clear a tag list and the editor clear every tag (b7864a4)
+- guard every operation, comments included (ding-f08d45b1) (17f9211)
+
+### Tests and docs
+
+- cover commit, push, status and `-q` failure surfaces (0bb9b79)
+- cover remote divergence, current mode, and `--no-git` (161f0d4)
+- cover the ownership guard matrix and the doctor boundaries (ad27ccd)
+- pin `show --format json` to a single document (99432e0)
+- read the created ID from whichever line carries it (de6d871)
+- clear decision 25's stale pending note (8701f71)
+
+### Refactors
+
+- make `close` and `open` aliases of `update` (8da03ca)
+
 ## v2.3.0 (2026-11-15)
 
 ### Features
