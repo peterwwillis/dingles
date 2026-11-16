@@ -4,15 +4,25 @@
   "description": "Postmortem item \"Nothing warns that .dingles/issues is gitignored and one git clean -xdf from oblivion\" — the likeliest trigger of the 2026-11-11 incident, still silent. dingles init writes the ignore rule (internal/git/ignore.go), so the cache is invisible to git status, and git clean -xdf removes it without any tool noticing. FindingMissingIgnoreEntries warns about the opposite direction only.\n\nFix: say so where storage state is explained. dingles init prints the note once; dingles status adds a note line under the storage header when the working copy is a gitignored branch-mode cache; README and DESIGN.md record the consequence and that a commit restores anything the storage branch still has.\n\nDeliberate choice: NOT a health finding. The property is true of every branch-mode repository forever, so a finding would make status --strict fail forever in CI and turn the per-command warning into constant noise. Decision to be recorded in docs/decisions.md.\n\nAcceptance: init output carries the note; status carries the note in branch mode and not in current mode; status --strict exit codes are unchanged; no per-command warning is added.",
   "type": "bug",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "storage",
     "health",
     "gitignore"
   ],
+  "comments": [
+    {
+      "id": "cmt-90c5ad6a",
+      "author": "peterw",
+      "body": "Three places now say that .dingles/issues is a cache and not a backup:\n\n- the warning printed when issue changes are still uncommitted (the requirement sits where the user is, not in a README);\n- every branch-mode `status` run: \"Note: .dingles/issues is a gitignored cache of the storage branch — a routine cleanup such as the git clean flag set for ignored files deletes it, and only the storage branch can say what was there afterwards\";\n- every branch-mode `doctor` run (Repair result note).\n\nThe incomplete-issue-working-copy finding also names the files instead of a bare count, so the ticket that is gone is visible without opening the branch.",
+      "created_at": "2026-11-16T16:56:05.163969114Z"
+    }
+  ],
   "created_at": "2026-11-16T16:37:38.049005456Z",
-  "updated_at": "2026-11-16T16:37:38.049005456Z",
-  "version": 1,
-  "hash": "13d796d121ad086d629d78293539dbf38b6a6d95cc1cbbeb231ab71fb895bdff"
+  "updated_at": "2026-11-16T16:56:05.163969735Z",
+  "closed_at": "2026-11-16T16:56:05.163960919Z",
+  "closed_reason": "fixed in 34d01de",
+  "version": 2,
+  "hash": "f93b95b43654bec4ad37eadc6746e5d1b9c5c88dd8f06f1ccb610e4c06f9d94b"
 }
