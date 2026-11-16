@@ -50,5 +50,11 @@ func sanitizeRefPart(name string) string {
 		"~", "-", "^", "-", ":", "-", "?", "-", "*", "-",
 		"[", "-", "\\", "-", " ", "-", "..", "-",
 	)
-	return strings.Trim(replacer.Replace(name), "-/")
+	sanitized := strings.Trim(replacer.Replace(name), "-/")
+	if sanitized == "" {
+		// A name made entirely of forbidden characters ("?", "*") would leave the
+		// backup ref unnamed apart from its timestamp; keep a readable fallback.
+		return "repair"
+	}
+	return sanitized
 }

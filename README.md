@@ -188,7 +188,9 @@ without `--force`), and a ticket nobody has assigned cannot be somebody else's.
 - `--expect-version N` refuses unless the issue is still at version `N`, so a
   read, a decision and a write cannot straddle somebody else's change. `--force`
   does not relax it: the version is an assertion about state, not a claim of
-  ownership.
+  ownership. Versions start at 1, so `--expect-version 0` (the flag's own
+  "absent" value) and any negative number are usage errors rather than a
+  silently skipped check.
 - Reporting (`show`, `tree`, `stats`, `status`, `ready`, `list`) is read-only and
   never guarded.
 - `create` declares no guard: the ticket does not exist yet, so a comment typed
@@ -591,12 +593,21 @@ dingles status             # read-only: mode, branch, every finding with its fix
 dingles status --format json
 dingles status --strict    # CI: the same report, but exit 1 when it has findings
 dingles doctor             # the findings as a repair plan; changes nothing
-dingles doctor --fix       # untrack the cache, add the .gitignore entries, rewrite
-                           # an old config.json, remove a leftover events.jsonl
+dingles doctor --fix       # untrack the cache, add the .gitignore entries, remove
+                           # a leftover events.jsonl
 dingles doctor --fix --fix-branches
                            # also create/trim the storage branch; the old tip is
                            # kept as refs/dingles/backup/<branch>-<timestamp>
 ```
+
+What a repair will *not* do is as important as what it will. It never rewrites
+an existing `config.json`, in either direction: a `schema-ahead` file is reported
+(`schema-ahead: skipped: not repaired ...`) and left byte-for-byte alone, because
+regenerating it would drop every key this build does not know (see
+[CONFIG_REPAIRS.md](CONFIG_REPAIRS.md)). It never touches issue data it cannot
+parse either: an unreadable issue file is reported as `corrupt-issue-data` and
+left on disk for you to repair by hand — `doctor` still exits 0, since a report
+is not a failure, while `status --strict` (the CI door) exits 1.
 
 Ordinary commands warn once on stderr when a finding that can pollute the
 repository is present, and `--quiet` silences that warning. `doctor` never

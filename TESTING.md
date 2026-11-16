@@ -57,9 +57,9 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `create` | `--description`, `--from-file`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
-| `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--status`, `--comment`, `--comment-file`, `--author`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
-| `close` | `--reason`, `--from-file`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
-| `claim` | `--assignee`, `--comment`, `--comment-file`, `--from-file`, `--author`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--status`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `close` | `--reason`, `--from-file`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `claim` | `--assignee`, `--comment`, `--comment-file`, `--from-file`, `--author`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `ready` | `--format`, `--quiet`, `--assignee` | `table`, `json` | N/A |
 | `stats` | None | Text | N/A |
 | `dep add` | `--commit`, `--sync` | N/A | `--commit`, `--sync` |
@@ -130,6 +130,21 @@ Every field of an issue must be tested for creation, display, update, and persis
   `status --format json` omits `storage_branch` entirely.
 - **`--no-git`**: git-backed checks are skipped rather than failed, so `status`
   and `doctor` still render a report and exit 0.
+- **Repair boundaries** (`e2e/boundary_test.go`): an unparseable issue file is
+  reported as `corrupt-issue-data`, `doctor --fix` leaves the bytes untouched and
+  lists it under "Remaining", `doctor` still exits 0, and `status --strict` exits
+  1 while the healthy tickets keep working. A `schema-ahead` config is skipped
+  with "never rewrites" and is byte-identical afterwards, so a future visit to
+  config repair cannot quietly start rewriting the file.
+- **git units** (`internal/git/ignore_test.go`, `internal/git/repair_test.go`):
+  ignore-entry appending is idempotent, preserves the existing bytes, normalizes
+  the trailing slash, separates a missing final newline, and creates a missing
+  file (an empty call creates nothing). `UntrackPaths` keeps the file on disk,
+  errors on a path that is not tracked, and is a no-op with no paths.
+  `BackupRef` names `refs/dingles/backup/<name>-<timestamp>`, is unique per call,
+  refuses a blank name or commit and a commit that does not exist, and
+  `sanitizeRefPart` keeps a single safe ref component (falling back to `repair`
+  when a name is nothing but forbidden characters).
 - The remote cases use a local bare origin, so no test needs the network or
   depends on timing.
 
@@ -144,6 +159,24 @@ Every field of an issue must be tested for creation, display, update, and persis
   - `pre-push`: in current mode, blocks the push while the event log is
     uncommitted; branch mode has nothing to check.
   - `post-merge`: no-op (the next command refreshes the issue working copy).
+
+- **Guard Flags (`--if-unassigned`, `--expect-version`, `--force`)**
+  - `--if-unassigned` is registered on `claim`, `update` and `close`; each has a
+    refusal (assigned ticket) and an allow (unassigned ticket) case.
+  - `close --if-unassigned` refuses even the holder's own ticket, and `--force`
+    closes it anyway.
+  - `--expect-version` is a compare-and-swap on all three: the current version is
+    accepted, a stale one is refused naming both versions, and `--force` does
+    **not** relax it.
+  - A matching `--expect-version` never licenses touching another holder's
+    ticket: the ownership check is not short-circuited by the version check.
+  - `--expect-version 0` (the flag's own "absent" value) and any negative number
+    are usage errors, not silently skipped checks — asserted on all six commands
+    that register the flag (`close`, `claim`, `update`, `delete`, `dep add`,
+    `dep remove`), with a state check that nothing moved.
+  - `close` has no `--assignee`; its identity comes from `$USER`, so the holder
+    closing their own ticket is tested with `$USER` set explicitly (no case uses
+    the developer's own username).
 
 - **Remote Scenarios**
   - No remote: commands succeed silently, nothing is fetched or pushed.

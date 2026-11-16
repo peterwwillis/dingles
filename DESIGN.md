@@ -368,6 +368,10 @@ only one answer.
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
 | `pending-issue-changes` | info | the working copy has changes not on the storage branch |
 | `remote-divergence` | info | the storage branch is ahead of or behind `origin/<branch>` |
+| `dangling-dependency` | warning | an issue depends on an ID that does not exist (or on itself), so it can never be ready; the fix is a runnable `dingles dep remove` |
+| `unknown-parent` | warning | an issue names a parent that does not exist, so it never appears under a tree root; `--fix` clears the pointer |
+| `corrupt-issue-data` | warning | the store could not read something back (unparseable issue file, unknown event type, hash mismatch): every listing is silently missing it, and **no repair touches it** — dingles will not guess what it said |
+| `missing-git-identity` | warning | git has no `user.name`/`user.email`, so a commit dingles is about to make would fail |
 
 Severity decides who says what. The per-command warning prints the **warnings**
 once per process on stderr and never changes the exit code; `status` prints every
@@ -381,6 +385,14 @@ files dingles owns:
 - append the ignore entries, then untrack the cache (`git rm -r --cached`); the
   files stay on disk because they *are* the cache
 - remove a leftover `events.jsonl`, untracking it first when git tracks it
+- clear the unresolvable references behind `dangling-dependency` and
+  `unknown-parent`, naming each edge it drops
+
+Findings it declines are as deliberate as the ones it performs:
+`corrupt-issue-data` names a file and says *repair it by hand*, because a repair
+that rewrote unparseable data would be inventing content; the command still
+exits 0, since a report is not a failure. `status --strict` is the exit-code
+door for CI.
 
 `config.json` is **not** in that list. Both config findings — `legacy-config`
 and `schema-ahead` — are reported and declined: a repair that regenerated the

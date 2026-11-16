@@ -977,6 +977,27 @@ func getCLI() (*commands.CLI, error) {
 // command asked for. Every command that takes a ticket over or closes it calls
 // this, which is what makes "refuse a ticket someone else holds" the default
 // rather than an opt-in flag.
+// validateExpectVersion rejects --expect-version values that cannot be a version.
+//
+// 0 is the sentinel the guard reads as "the flag was not given", so an explicit
+// `--expect-version 0` must not be mistaken for a no-op: it would silently skip
+// the check the caller asked for. Versions start at 1, hence the minimum.
+func validateExpectVersion(fs *flag.FlagSet) error {
+	explicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "expect-version" {
+			explicit = true
+		}
+	})
+	if !explicit {
+		return nil
+	}
+	if flagExpectVersion < 1 {
+		return fmt.Errorf("--expect-version must be 1 or greater (versions start at 1); omit the flag to skip the version check")
+	}
+	return nil
+}
+
 func applyOwnershipGuard(cli *commands.CLI, identity string) {
 	if identity == "" {
 		identity = currentAuthor()
@@ -1820,6 +1841,9 @@ func cmdUpdate() error {
 	flagStatus = ""
 	flagTags = ""
 	parseCommandArgs(flagUpdate, os.Args[2:])
+	if err := validateExpectVersion(flagUpdate); err != nil {
+		return err
+	}
 
 	if err := requirePositionals(flagUpdate, 1, "exactly one issue ID"); err != nil {
 		return err
@@ -1975,6 +1999,9 @@ func cmdClose() error {
 		fmt.Println("  --force                 Close it even if someone else holds it")
 	}
 	parseCommandArgs(flagClose, os.Args[2:])
+	if err := validateExpectVersion(flagClose); err != nil {
+		return err
+	}
 
 	if err := requirePositionals(flagClose, 1, "exactly one issue ID"); err != nil {
 		return err
@@ -2036,6 +2063,9 @@ func cmdClaim() error {
 		fmt.Println("  --force                Take the issue over even if someone else holds it")
 	}
 	parseCommandArgs(flagClaim, os.Args[2:])
+	if err := validateExpectVersion(flagClaim); err != nil {
+		return err
+	}
 
 	if err := requirePositionals(flagClaim, 1, "exactly one issue ID"); err != nil {
 		return err
@@ -2245,6 +2275,9 @@ func cmdDepAdd() error {
 	}
 
 	parseCommandArgs(flagDepAdd, os.Args[3:])
+	if err := validateExpectVersion(flagDepAdd); err != nil {
+		return err
+	}
 
 	if err := requirePositionals(flagDepAdd, 2, "exactly two issue IDs (child and parent)"); err != nil {
 		return err
@@ -2294,6 +2327,9 @@ func cmdDepRemove() error {
 	}
 
 	parseCommandArgs(flagDepRemove, os.Args[3:])
+	if err := validateExpectVersion(flagDepRemove); err != nil {
+		return err
+	}
 
 	if err := requirePositionals(flagDepRemove, 2, "exactly two issue IDs (child and parent)"); err != nil {
 		return err
@@ -2380,6 +2416,9 @@ func cmdDelete() error {
 		fmt.Println("  --force                 Delete it even if someone else holds it")
 	}
 	parseCommandArgs(flagDelete, os.Args[2:])
+	if err := validateExpectVersion(flagDelete); err != nil {
+		return err
+	}
 
 	if err := requirePositionals(flagDelete, 1, "exactly one issue ID"); err != nil {
 		return err
