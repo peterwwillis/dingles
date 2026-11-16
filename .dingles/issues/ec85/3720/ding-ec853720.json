@@ -1,0 +1,16 @@
+{
+  "id": "ding-ec853720",
+  "title": "make test-cover never produces a report",
+  "description": "The test-cover target cannot produce a coverage number, and never has:\n\n  test-cover:\n  \tscripts/docker-test-git \"./... -coverprofile=coverage.out\"\n  \tgo tool cover -html=coverage.out -o coverage.html\n\nscripts/docker-test-git mounts the repo read-only at /src, works in /tmp/app inside the container, and deletes the container when the run ends. So -coverprofile=coverage.out is written inside the container and thrown away; the follow-up host command then runs go tool cover -html before the file exists. Also no -coverpkg is passed, so cross-package coverage (an e2e or integration test reaching internal/store) is never attributed to the code it exercises.\n\nMeasured on the host instead (2026-11-16): internal/... own-package unit coverage 73.4%; whole repo 48.6%; integration tests with -coverpkg reach 25.0% of internal/. See the coverage tickets filed alongside this one.\n\nAcceptance: make test-cover leaves a usable profile in the repo working directory on the host (or a documented path), prints the total, and -coverpkg=./internal/...,./cmd/... is passed so cross-package coverage is counted. Note: the natural container fix is a writable mount plus copying the profile out; a scripted measurement that does rm -rf .git inside the mounted copy is blocked by the local agent safety net, so prefer a Makefile/docker flag solution.",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "testing",
+    "coverage"
+  ],
+  "created_at": "2026-11-16T16:22:26.671756898Z",
+  "updated_at": "2026-11-16T16:22:26.671756898Z",
+  "version": 1,
+  "hash": "040106fca03e0f5df06213ebba367250c40f44b6aea21bd8b9a49df7ed9fcbfd"
+}
