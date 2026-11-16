@@ -1,0 +1,22 @@
+{
+  "id": "ding-b5fa9e44",
+  "title": "Publish the unit/integration/e2e coverage split in TESTING.md",
+  "description": "The project has a test-cover target and no reported number anywhere, which is how the coverage split went unexamined for the whole decisions refactor.\n\nBaseline measured 2026-11-16 on the host (store test skipped as env-sensitive; the gate now runs those in the git-enabled container):\n\n- unit, own package: internal/types 74.8%, internal/store 74.9%, internal/commands 71.3%, internal/git 67.1%, internal/editor 100.0%, cmd/dingles 0.0% (1346 statements, no tests in package)\n- unit, internal/ only: 73.4%; whole repo: 48.6% (~3978 statements)\n- integration with -coverpkg=./internal/...: 25.0% (store 30.4%, commands 23.3%, types 36.0%, git 0.0%)\n- e2e: not measurable today, see ding-c0bcd1be\n\nAcceptance: TESTING.md gains a Coverage section stating how each layer is measured (exact commands), the current numbers, and what the numbers do not mean (a subprocess suite reads 0% until it is instrumented). Add a floor the project agrees to defend, wired into a make target, so a later change that drops unit coverage of internal/ below it fails visibly rather than silently. README gets at most one line pointing at it.",
+  "type": "task",
+  "priority": 3,
+  "status": "open",
+  "depends_on": [
+    "ding-ec853720",
+    "ding-c0bcd1be",
+    "ding-b914eeb3"
+  ],
+  "tags": [
+    "testing",
+    "docs",
+    "coverage"
+  ],
+  "created_at": "2026-11-16T16:22:44.255481525Z",
+  "updated_at": "2026-11-16T16:22:44.255481525Z",
+  "version": 1,
+  "hash": "2d312d0a9dadbe9691463dcf361fc6e67591ae9e17eec26c5f1cdfb3b59b0fbe"
+}
