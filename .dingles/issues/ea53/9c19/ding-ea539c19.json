@@ -1,0 +1,16 @@
+{
+  "id": "ding-ea539c19",
+  "title": "doctor --fix: rebuild an incomplete issue working copy",
+  "description": "Commit 7a2c0d9 made a commit restore branch issues that the issue working copy lost (finding: incomplete-issue-working-copy), but doctor --fix still declines that finding entirely: the only documented repair is 'the next --commit' or a manual 'dingles merge \u003cstorage_branch\u003e' from a restored backup ref.\n\nFollow-up (recorded in that commit message, never ticketed): give doctor --fix a repair for this finding that rebuilds only the missing files from the storage branch, mirroring the commit-side restore, without touching files whose working-copy content differs. Keep 'status --strict' failing on the condition (it must stay visible in CI) and keep the repair off unless --fix is passed.\n\nAcceptance: e2e case where working-copy files are removed behind dingles' back; doctor --fix restores exactly those files, leaves edited files byte-identical, and the finding disappears; a deliberate delete recorded in removed_paths (delete/compact) is NOT resurrected by the repair.",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "doctor",
+    "storage"
+  ],
+  "created_at": "2026-11-16T16:01:08.603885348Z",
+  "updated_at": "2026-11-16T16:01:08.603885348Z",
+  "version": 1,
+  "hash": "d2e2d577d80b252a5fb447cba67e743114eb4bfa74263aa6196387f6c7425c72"
+}
