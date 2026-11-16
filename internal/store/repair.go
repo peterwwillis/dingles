@@ -37,6 +37,20 @@ func (r RepairReport) Empty() bool {
 	return len(r.Results) == 0
 }
 
+// String renders the pass as one audit-log line, so the log says what a repair
+// changed instead of only that doctor ran.
+func (r RepairReport) String() string {
+	parts := make([]string, 0, len(r.Results))
+	for _, result := range r.Results {
+		detail := result.Action
+		if result.Err != nil {
+			detail = "failed: " + result.Err.Error()
+		}
+		parts = append(parts, string(result.Code)+": "+detail)
+	}
+	return strings.Join(parts, "; ")
+}
+
 // Failed returns the first repair error, so a caller can fail the command while
 // still having rendered every result.
 func (r RepairReport) Failed() error {
@@ -70,6 +84,13 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 			report.Results = append(report.Results, s.repairIgnoreEntries())
 		case FindingStrayEventLog:
 			report.Results = append(report.Results, s.repairStrayEventLog())
+		case FindingIncompleteWorkingCopy:
+			// Repairing the cache is not ref surgery: it writes issues from the
+			// storage branch into the working copy and moves nothing shared, so
+			// it does not need --fix-branches. Declining it was the gap left by
+			// the commit-side restore: the command a user runs to fix drift is
+			// the one place the dangerous direction has to be repairable.
+			report.Results = append(report.Results, s.repairIncompleteWorkingCopy())
 		case FindingLegacyConfig, FindingSchemaAhead:
 			// A config file is never rewritten by a repair. Regenerating it from
 			// the keys this build knows would drop every key it does not, and in
@@ -110,7 +131,35 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 			report.Results = append(report.Results, s.repairBranchWithCode())
 		}
 	}
+	if !report.Empty() {
+		s.recordAudit("repair", report.String())
+	}
 	return report, nil
+}
+
+// repairIncompleteWorkingCopy puts back the issue files the storage branch holds
+// and the working copy lost, and nothing else.
+//
+// A file the working copy still has is left exactly as it is, even with local
+// edits, and a file this working copy removed on purpose (delete, compact) stays
+// removed: the removal ledger is the only evidence of intent, so absence from
+// disk alone restores rather than deletes. Rebuilding replaces the advice that
+// sent the user to `dingles merge` with a command they already run.
+func (s *BranchStore) repairIncompleteWorkingCopy() RepairResult {
+	result := RepairResult{Code: FindingIncompleteWorkingCopy}
+
+	restored, err := s.restoreMissingFromBranch()
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	if len(restored) == 0 {
+		result.Action = fmt.Sprintf("the working copy already matches the %q branch", s.issuesBranch)
+		return result
+	}
+	result.Action = fmt.Sprintf("restored %s from the %q branch",
+		pluralCount(len(restored), "issue file"), s.issuesBranch)
+	return result
 }
 
 // repairTrackedCache stops git tracking the issue working copy. The files stay

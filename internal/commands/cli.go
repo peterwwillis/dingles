@@ -577,7 +577,26 @@ func printStorageHeader(report store.HealthReport) error {
 	if report.StorageBranch != "" {
 		fmt.Fprintf(w, "Storage branch:\t%s\n", report.StorageBranch)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	printCacheNote(report)
+	return nil
+}
+
+// printCacheNote says what the issue working copy is not: a backup.
+//
+// In branch mode the files are gitignored, so the routine cleanup everybody
+// runs — `git clean -xdf` — deletes them, and afterwards no git command can
+// even say what was there. This is the likeliest trigger of the 2026-11-11
+// incident, and it stayed silent; the note appears wherever status or doctor
+// describe the store, which is when someone is deciding what to do about it.
+func printCacheNote(report store.HealthReport) {
+	if report.Mode != types.ModeBranch {
+		return
+	}
+	fmt.Printf("\nNote: .dingles/issues holds only a cache of the %q branch and is gitignored:\n", report.StorageBranch)
+	fmt.Println("      `git clean -xdf` deletes it, and only the branch can restore it.")
 }
 
 // printDoctorPlan renders what doctor would do, without touching anything.

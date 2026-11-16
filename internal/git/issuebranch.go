@@ -33,6 +33,24 @@ func (g *Git) ResolveCommit(ref string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// GitDir returns the absolute path of the repository's git directory, resolved
+// by git rather than guessed from the working tree, so linked worktrees and
+// submodules report the directory that actually holds their objects and refs.
+//
+// It is where per-clone state that must outlive the working copy belongs: a
+// file the user deletes is gone, a file inside .git survives `git clean -xdf`.
+func (g *Git) GitDir() (string, error) {
+	out, err := g.output("rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", fmt.Errorf("failed to locate the git directory: %w", err)
+	}
+	dir := strings.TrimSpace(out)
+	if dir == "" {
+		return "", fmt.Errorf("git reported no git directory")
+	}
+	return dir, nil
+}
+
 // SnapshotBranch returns the files under dir on ref, keyed by repo-relative
 // path.
 //

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"peterw.io/dingles/internal/audit"
 	"peterw.io/dingles/internal/commands"
 	"peterw.io/dingles/internal/editor"
 	"peterw.io/dingles/internal/git"
@@ -969,6 +970,11 @@ func main() {
 }
 
 func run() error {
+	// Every audit-log line names the build that wrote it. The 2026-11-11
+	// postmortem could not tell which binary had been installed, and it turned
+	// out to be 38 commits behind the fix; the log now answers that itself.
+	audit.Version = version
+
 	showHelp, helpCmd := parseGlobalFlagsAndFilter()
 
 	if showHelp && helpCmd == "" {
@@ -1529,6 +1535,12 @@ func cmdInit() error {
 	info("Initialized dingles in %s", dinglesPath)
 	info("Storage: %s (%s)", cfg.StorageMode, storageDetail)
 	info("Auto-commit: %v, Auto-fetch: %v, Auto-push: %v (edit %s)", cfg.AutoCommit, cfg.AutoFetch, cfg.AutoPush, filepath.Join(dinglesDir, "config.json"))
+	if cfg.StorageMode == types.ModeBranch {
+		// Say it once, where the store is created: the working copy looks like
+		// the issues, is not, and is one `git clean -xdf` from being gone.
+		info("Note: %s holds only a cache of the %q branch and is gitignored; `git clean -xdf` deletes it, and only the branch can restore it.",
+			filepath.Join(dinglesDir, "issues"), cfg.IssuesBranch)
+	}
 
 	if flagAgents {
 		if err := updateAgentsFile(wd, dinglesPath); err != nil {
@@ -1646,7 +1658,19 @@ func getDingablesReadme() string {
 		"- **Never read or handle dingles storage files directly (neither `.dingles/events.jsonl` nor\n" +
 		"  `.dingles/issues/`). Only use the dingles cli tool.**\n" +
 		"- **Never check out or switch to any dingles-related branch (e.g. an \"issues\" branch).**\n" +
-		"  Issues are managed only through the `dingles` CLI from your normal working branch.\n"
+		"  Issues are managed only through the `dingles` CLI from your normal working branch.\n\n" +
+		"## Where the record lives (for diagnosis only)\n\n" +
+		"- `.dingles/issues/` is a **cache** of the storage branch, not the store. It is gitignored,\n" +
+		"  so `git clean -xdf` deletes it. Never treat it as a backup, and never remove a ticket by\n" +
+		"  deleting its file — use `dingles delete`.\n" +
+		"- In branch mode a command log sits in the git directory, outside the cache, at\n" +
+		"  `$(git rev-parse --git-dir)/dingles-audit.jsonl`: one JSON line per store write (time,\n" +
+		"  argv, directory, pid, build, event, detail). It answers \"which command did this\" and is\n" +
+		"  the first place to look after anything unexplained. It is local-only and never pushed.\n" +
+		"- A commit that removes issues keeps the tip it replaced as\n" +
+		"  `refs/dingles/backup/<branch>-<timestamp>`, and every commit message carries\n" +
+		"  `issue files: added N, removed M`. `git for-each-ref refs/dingles/backup` lists what is\n" +
+		"  recoverable; `dingles merge <ref>` restores it.\n"
 }
 
 // getDefaultHook returns the git hook scripts that `dingles init` and

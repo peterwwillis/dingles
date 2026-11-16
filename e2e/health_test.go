@@ -480,3 +480,122 @@ func TestDinglesE2E_DoctorFixBranchesTrimsCode(t *testing.T) {
 		t.Errorf("doctor touched the working tree: %v", err)
 	}
 }
+
+// findIssueFileMentioning locates the working-copy file whose JSON mentions
+// text, which is how a test picks a ticket without knowing its ID.
+func findIssueFileMentioning(t *testing.T, r *storageRepo, text string) string {
+	t.Helper()
+	var found string
+	err := filepath.WalkDir(filepath.Join(r.dir, ".dingles", "issues"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if strings.Contains(string(data), text) {
+			found = path
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("failed to walk the issue working copy: %v", err)
+	}
+	if found == "" {
+		t.Fatalf("no issue file mentions %q", text)
+	}
+	return found
+}
+
+// TestDinglesE2E_DoctorFixRestoresIncompleteWorkingCopy verifies the repair for
+// the condition that made the 2026-11-11 data loss possible: doctor --fix
+// rebuilds the issue files the storage branch holds and the working copy lost,
+// and status stops reporting the loss afterwards.
+//
+// It also pins the warning that the cache is not a backup: the incident's most
+// likely trigger was a `git clean -xdf` over a gitignored directory, and
+// nothing said so.
+func TestDinglesE2E_DoctorFixRestoresIncompleteWorkingCopy(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+	r.mustRun("create", "--commit", "Kept ticket")
+	r.mustRun("create", "--commit", "Lost ticket")
+
+	lostFile := findIssueFileMentioning(t, r, "Lost ticket")
+	if err := os.Remove(lostFile); err != nil {
+		t.Fatal(err)
+	}
+
+	// status names the dangerous direction, and says the cache is not a backup.
+	statusOut, _, code := r.runSplit("status")
+	if code != 0 {
+		t.Fatalf("status failed: code=%d", code)
+	}
+	if !strings.Contains(statusOut, "incomplete-issue-working-copy") {
+		t.Errorf("status does not report the incomplete working copy:\n%s", statusOut)
+	}
+	if !strings.Contains(statusOut, "git clean -xdf") {
+		t.Errorf("status does not warn that the cache is not a backup:\n%s", statusOut)
+	}
+
+	stdout, stderr, code := r.runSplit("doctor", "--fix")
+	if code != 0 {
+		t.Fatalf("doctor --fix failed: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "incomplete-issue-working-copy: restored 1 issue file") {
+		t.Errorf("doctor --fix did not report the rebuild:\n%s", stdout)
+	}
+
+	// Both tickets are on the branch and back in the working copy.
+	listing := r.mustRun("list")
+	for _, want := range []string{"Kept ticket", "Lost ticket"} {
+		if !strings.Contains(listing, want) {
+			t.Errorf("list lost %q after the repair:\n%s", want, listing)
+		}
+	}
+	branchFiles := r.git("ls-tree", "-r", "--name-only", "issues")
+	if got := strings.Count(branchFiles, "ding-"); got != 2 {
+		t.Errorf("the storage branch holds %d issue file(s), want 2:\n%s", got, branchFiles)
+	}
+
+	after, _, code := r.runSplit("status")
+	if code != 0 {
+		t.Fatalf("status failed after repair: code=%d", code)
+	}
+	if !strings.Contains(after, "No problems found.") {
+		t.Errorf("the loss is still reported after doctor --fix:\n%s", after)
+	}
+}
+
+// TestDinglesE2E_CommitRecordsDeltaAndKeepsBackup verifies a --commit says what
+// it changed and keeps the tip it shrinks: a removal is then recoverable even
+// after the storage branch was pushed.
+func TestDinglesE2E_CommitRecordsDeltaAndKeepsBackup(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+
+	created := r.mustRun("create", "--commit", "Doomed ticket")
+	id := extractCreateID(t, created)
+
+	message := r.git("log", "-1", "--format=%B", "issues")
+	if !strings.Contains(message, "issue files: added 1, removed 0") {
+		t.Errorf("a create commit does not report its delta:\n%s", message)
+	}
+	if refs := strings.TrimSpace(r.git("for-each-ref", "refs/dingles/backup")); refs != "" {
+		t.Errorf("a commit that only adds must not keep a backup ref:\n%s", refs)
+	}
+
+	r.mustRun("delete", "--commit", id)
+
+	message = r.git("log", "-1", "--format=%B", "issues")
+	if !strings.Contains(message, "issue files: added 0, removed 1") {
+		t.Errorf("the delete commit hides its delta:\n%s", message)
+	}
+	if !strings.Contains(message, "previous tip kept as refs/dingles/backup/") {
+		t.Errorf("the delete commit does not name the backup ref:\n%s", message)
+	}
+	if refs := strings.TrimSpace(r.git("for-each-ref", "refs/dingles/backup")); refs == "" {
+		t.Error("removing a ticket left no backup ref behind")
+	}
+}

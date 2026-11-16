@@ -205,7 +205,7 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 			Message: fmt.Sprintf(
 				"%s on the %q branch %s missing from the issue working copy (for example %s); they are restored before the next commit, and committing without that repair would delete them from the branch",
 				pluralCount(len(missingIssues), "issue"), cfg.IssuesBranch, verbIs(missingIssues), missingExample(missingIssues)),
-			Repair: "rebuild the working copy with `dingles merge <storage-branch>` after restoring a backup ref, or let the next --commit restore it automatically",
+			Repair: "dingles doctor --fix restores them from the storage branch, and the next commit restores them automatically",
 		})
 	}
 	return nil

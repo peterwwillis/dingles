@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"peterw.io/dingles/internal/audit"
 	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/types"
 )
@@ -412,8 +413,15 @@ func (s *BranchStore) refresh() error {
 		return nil
 	}
 
-	if err := s.applySnapshot(baseline, current); err != nil {
+	if changed, err := s.applySnapshot(baseline, current); err != nil {
 		return err
+	} else if changed > 0 {
+		// A refresh that wrote files is how a thin working copy gets
+		// repopulated (or how a fresh clone appears). Worth a log line: the
+		// incident's root cause was a cache that lost files while nothing
+		// recorded the moment it happened.
+		s.recordAudit("refresh", fmt.Sprintf("updated %s from the %q branch",
+			pluralCount(changed, "issue file"), s.issuesBranch))
 	}
 
 	if tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch); err == nil {
@@ -431,13 +439,17 @@ func (s *BranchStore) refresh() error {
 // Only files that match the baseline are updated, and only files the branch
 // never had are created: anything else is uncommitted local work (an edit or a
 // deletion) and is preserved.
-func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) error {
+//
+// It returns how many files it wrote or removed, which is zero on the common
+// path where the working copy already matches the branch.
+func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) (int, error) {
+	changed := 0
 	for relPath, want := range branchFiles {
 		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
 		have, err := os.ReadFile(local)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				return fmt.Errorf("failed to read %s: %w", local, err)
+				return changed, fmt.Errorf("failed to read %s: %w", local, err)
 			}
 			// A file the branch already had and the working copy lost holds a
 			// local deletion that has not been committed yet: keep it deleted.
@@ -445,8 +457,9 @@ func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) err
 				continue
 			}
 			if err := writeFileAll(local, want); err != nil {
-				return err
+				return changed, err
 			}
+			changed++
 			continue
 		}
 		if bytes.Equal(have, want) {
@@ -457,8 +470,9 @@ func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) err
 			continue
 		}
 		if err := writeFileAll(local, want); err != nil {
-			return err
+			return changed, err
 		}
+		changed++
 	}
 
 	for relPath, was := range baseline {
@@ -471,11 +485,12 @@ func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) err
 			continue
 		}
 		if err := os.Remove(local); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to remove %s: %w", local, err)
+			return changed, fmt.Errorf("failed to remove %s: %w", local, err)
 		}
+		changed++
 	}
 
-	return nil
+	return changed, nil
 }
 
 func writeFileAll(path string, data []byte) error {
@@ -494,6 +509,12 @@ func writeFileAll(path string, data []byte) error {
 // the working copy lost is written back, unless this run removed it. Committing
 // a working copy that is merely incomplete would otherwise delete the missing
 // tickets from the branch — the branch is the only complete copy, so it wins.
+//
+// Two further guards make the dangerous direction visible and reversible, since
+// the incident's commit said only `create issue ...` while deleting 92 tickets:
+// the message carries how many issue files the commit adds and removes, and a
+// commit that removes any keeps the tip it shrinks as refs/dingles/backup/...
+// so the tickets survive even after the branch was pushed.
 func (s *BranchStore) Commit(message string) error {
 	if s.git == nil {
 		return fmt.Errorf("git is not available")
@@ -502,12 +523,43 @@ func (s *BranchStore) Commit(message string) error {
 	if dir == "" {
 		return fmt.Errorf("cannot determine the issue storage path")
 	}
-	if err := s.restoreMissingFromBranch(); err != nil {
+
+	// The branch as it is now: the base for the delta and for the backup ref.
+	// Nothing is stored yet on a fresh repository, where there is no delta to
+	// report and no history to keep.
+	before, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
+	if err != nil {
 		return err
+	}
+	if !exists {
+		before = map[string][]byte{}
+	}
+
+	restored, err := s.restoreMissingFromBranch()
+	if err != nil {
+		return err
+	}
+	if len(restored) > 0 {
+		s.recordProblem(
+			"restored %s missing from the issue working copy using the %q branch; committing the working copy as it was would have deleted them",
+			pluralCount(len(restored), "issue file"), s.issuesBranch)
 	}
 	if _, err := os.Stat(s.issuesPath); os.IsNotExist(err) {
 		return nil
 	}
+
+	local, err := s.localSnapshot()
+	if err != nil {
+		return err
+	}
+	added, removed := countIssueDelta(before, local)
+
+	backupRef, err := s.preserveShrinkingTip(removed)
+	if err != nil {
+		return err
+	}
+	message = describeCommit(message, added, removed, len(restored), backupRef)
+
 	if err := s.git.CommitToBranch(s.issuesBranch, message, []string{dir}); err != nil {
 		return err
 	}
@@ -515,31 +567,132 @@ func (s *BranchStore) Commit(message string) error {
 	if tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch); err == nil {
 		s.saveSyncedTip(tip)
 	}
+	s.recordAudit("commit", commitAuditDetail(added, removed, len(restored), backupRef))
 	return nil
 }
 
-// restoreMissingFromBranch puts back issue files that the storage branch holds
-// and the working copy does not, skipping the files this run deleted.
+// preserveShrinkingTip keeps the storage-branch tip this commit is about to
+// shrink, so removing tickets stays undoable after the branch was pushed.
 //
-// It is what makes Commit safe when the working copy is incomplete: without it
-// the commit's tree is built from the working copy alone, so every ticket the
-// copy is missing is deleted from the branch. Restoring is announced through
-// Problems() so status/doctor report it — silently repairing a store hides the
-// cleanup or crash that emptied it, and that is worth knowing about.
-func (s *BranchStore) restoreMissingFromBranch() error {
+// removed is how many issue files the commit takes off the branch; zero means
+// the commit only adds, which needs no way back. A commit that removes tickets
+// but cannot record where they were is refused outright: the storage branch is
+// the only complete copy, so a removal must never be the last word.
+func (s *BranchStore) preserveShrinkingTip(removed int) (string, error) {
+	if removed == 0 {
+		return "", nil
+	}
+	tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch)
+	if err != nil {
+		// Nothing has ever been stored there: there is no tip to keep.
+		return "", nil
+	}
+	ref, err := s.git.BackupRef(s.issuesBranch, tip)
+	if err != nil {
+		return "", fmt.Errorf("refusing to remove issue files from %q without a way back: %w",
+			s.issuesBranch, err)
+	}
+	return ref, nil
+}
+
+// countIssueDelta counts the issue files a commit adds to and removes from the
+// storage branch. A file whose content changed counts as neither: the point of
+// the numbers is to make additions and deletions visible, which is the shape of
+// the data-loss incident.
+func countIssueDelta(before, local map[string][]byte) (added, removed int) {
+	for relPath := range local {
+		if _, ok := before[relPath]; !ok {
+			added++
+		}
+	}
+	for relPath := range before {
+		if _, ok := local[relPath]; !ok {
+			removed++
+		}
+	}
+	return added, removed
+}
+
+// describeCommit appends what the commit actually does to the storage branch.
+//
+// The message a command passes in names the command that asked for the commit,
+// which is how `create issue ding-da756679` once deleted 92 tickets without
+// saying so. The delta is not decoration: it is the only part of the history
+// that describes a deletion.
+func describeCommit(message string, added, removed, restored int, backupRef string) string {
+	var b strings.Builder
+	b.WriteString(message)
+	fmt.Fprintf(&b, "\n\nissue files: added %d, removed %d", added, removed)
+	if restored > 0 {
+		fmt.Fprintf(&b, "\nrestored %s the working copy had lost", pluralCount(restored, "issue file"))
+	}
+	if backupRef != "" {
+		fmt.Fprintf(&b, "\nprevious tip kept as %s", backupRef)
+	}
+	return b.String()
+}
+
+// commitAuditDetail is the one-line detail the audit log records for a commit.
+func commitAuditDetail(added, removed, restored int, backupRef string) string {
+	detail := fmt.Sprintf("added %d, removed %d", added, removed)
+	if restored > 0 {
+		detail += fmt.Sprintf(", restored %d lost from the working copy", restored)
+	}
+	if backupRef != "" {
+		detail += ", previous tip kept as " + backupRef
+	}
+	return detail
+}
+
+// recordAudit appends one line to the repository's dingles audit log.
+//
+// Branch mode keeps no event log, so nothing used to record that a command ran
+// at all: after the incident the branch showed the damage and the working copy
+// could not even say when it had thinned. The log lives in the git directory
+// (see internal/audit), and a failure to write it never fails the command — it
+// explains the store, it is not the store.
+func (s *BranchStore) recordAudit(event, detail string) {
 	if s.git == nil {
-		return nil
+		return
+	}
+	gitDir, err := s.git.GitDir()
+	if err != nil {
+		debug("audit log unavailable: %v", err)
+		return
+	}
+	entry := audit.Entry{
+		Dir:    s.basePath,
+		Event:  event,
+		Detail: detail,
+	}
+	if err := audit.Append(gitDir, entry); err != nil {
+		debug("failed to append to the audit log: %v", err)
+	}
+}
+
+// restoreMissingFromBranch puts back issue files that the storage branch holds
+// and the working copy does not, skipping the files this working copy removed on
+// purpose. It returns the repo-relative paths it restored, sorted.
+//
+// It is what makes a commit safe when the working copy is incomplete: the
+// commit's tree is built from the working copy alone, so every ticket the copy
+// is missing is deleted from the branch. Only the removal ledger can say a
+// deletion was intended, so everything else is restored — the branch is the
+// only complete copy.
+func (s *BranchStore) restoreMissingFromBranch() ([]string, error) {
+	if s.git == nil {
+		return nil, nil
 	}
 	dir := s.storageDir()
 	if dir == "" {
-		return nil
+		return nil, nil
 	}
 	files, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
 	if err != nil || !exists {
-		return err
+		return nil, err
 	}
 
-	restored := 0
+	var restored []string
 	removed := s.pendingRemovals()
 	for relPath, want := range files {
 		if removed[relPath] {
@@ -550,21 +703,23 @@ func (s *BranchStore) restoreMissingFromBranch() error {
 			continue
 		}
 		if err := writeFileAll(local, want); err != nil {
-			return fmt.Errorf("failed to restore %s from %q: %w", relPath, s.issuesBranch, err)
+			return restored, fmt.Errorf("failed to restore %s from %q: %w", relPath, s.issuesBranch, err)
 		}
-		restored++
+		restored = append(restored, relPath)
 	}
-	if restored > 0 {
-		s.recordProblem(
-			"restored %s missing from the issue working copy using the %q branch; commiting the working copy as it was would have deleted them",
-			pluralCount(restored, "issue file"), s.issuesBranch)
-	}
-	return nil
+	sort.Strings(restored)
+	return restored, nil
 }
 
 // missingFromWorkingCopy lists issue files the storage branch holds and the
-// working copy lacks. A non-empty result means the next commit would delete
-// those tickets from the branch if they were not restored first.
+// working copy lacks, excluding the files this working copy removed on purpose.
+// A non-empty result means the next commit would delete those tickets from the
+// branch if they were not restored first.
+//
+// The removal ledger is what tells a lost file from a deleted one: without it,
+// `dingles delete` followed by `status` would report the ticket it just deleted
+// as the dangerous direction. A pending delete is reported by
+// FindingPendingChanges instead — it is uncommitted work, not data loss.
 func (s *BranchStore) missingFromWorkingCopy() ([]string, error) {
 	if s.git == nil {
 		return nil, nil
@@ -577,8 +732,12 @@ func (s *BranchStore) missingFromWorkingCopy() ([]string, error) {
 	if err != nil || !exists {
 		return nil, err
 	}
+	removed := s.pendingRemovals()
 	missing := make([]string, 0, len(files))
 	for relPath := range files {
+		if removed[relPath] {
+			continue
+		}
 		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
 		if _, statErr := os.Stat(local); os.IsNotExist(statErr) {
 			missing = append(missing, relPath)
@@ -904,6 +1063,7 @@ func (s *BranchStore) dropIssue(id string) error {
 	if err := os.Remove(s.issuePath(id)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to delete issue file: %w", err)
 	}
+	s.recordAudit("remove", "removed "+id+" from the issue working copy")
 	return nil
 }
 
@@ -1196,7 +1356,16 @@ func (s *BranchStore) MergeIssues(ref string, dryRun bool) (MergeOutcome, error)
 	if err != nil {
 		return MergeOutcome{}, err
 	}
-	return mergeIssuesInto(s, files, where, dryRun)
+	outcome, err := mergeIssuesInto(s, files, where, dryRun)
+	if err != nil {
+		return outcome, err
+	}
+	if !dryRun {
+		s.recordAudit("merge", fmt.Sprintf("merged %s from %s (%s skipped as already present)",
+			pluralCount(len(outcome.Added), "issue"), outcome.Where,
+			pluralCount(len(outcome.Present), "issue")))
+	}
+	return outcome, nil
 }
 
 // importIssue writes an issue exactly as the source holds it, which a merge
