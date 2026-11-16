@@ -4,9 +4,11 @@
   "description": "Decisions 6 and 15. parseIssueFromEditor returns an empty tag list, cmdUpdate joins it to \"\", the no-change guard sees nil and reports 'No changes'. Dependencies clear correctly because they pass an explicit empty slice; tags must too.",
   "type": "bug",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "created_at": "2026-11-12T18:03:30.726307476Z",
-  "updated_at": "2026-11-12T18:03:30.726307476Z",
-  "version": 1,
-  "hash": "25eb2e4e7b0b6918570ec9b11e94eaaf8d4ab2df40577421875e9867455fb90e"
+  "updated_at": "2026-11-16T06:49:26.181547504Z",
+  "closed_at": "2026-11-16T06:49:26.181547504Z",
+  "closed_reason": "Editor's emptied tags section now reaches the store via tagsEdited; same commit.",
+  "version": 2,
+  "hash": "5e7dd7d78c9f393d8eefdd2ce36afa259d9750bef484467efdb3c159d5b0c42f"
 }
