@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.4.1 (2026-11-16)
+
+### Fixes
+
+- a commit no longer deletes issues the working copy merely lost, and restores them instead (7a2c0d9)
+- a shrinking commit says what it removed and keeps the tip it replaced under `refs/dingles/backup/` (34d01de)
+- `doctor --fix` rebuilds an incomplete issue working copy, and commits, status and doctor say what a missing file means (34d01de)
+- branch mode keeps an append-only command log in the git directory (34d01de)
+
+### Other changes
+
+- record that a commit never propagates a missing issue (7852f21)
+- record the commit guardrails and resolve the incident postmortem (613e986)
+- name the tickets the postmortem resolution closed (40e97be)
+- run the unit layer with git so git-backed tests cannot skip (fad0ee1)
+
 ## v2.4.0 (2026-11-16)
 
 ### Features
