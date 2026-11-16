@@ -4,15 +4,25 @@
   "description": "Postmortem item \"No automatic backup ref before a shrinking commit\": refs/dingles/backup/... is already the pattern doctor --fix --fix-branches uses (internal/git/repair.go BackupRef), but a commit that REMOVES issue files writes no backup. In the incident the thinned tip became the branch and the loss would have been unrecoverable after a push.\n\nFix: BranchStore.Commit computes the delta against the branch tip it is about to replace. When it is about to remove issue files, it first preserves the current tip under refs/dingles/backup/\u003cbranch\u003e-\u003ctimestamp\u003e via git.BackupRef, and names the ref in the commit message body so the way back is discoverable from git log alone. Also record it through Problems()/the audit log so status shows what happened.\n\nAcceptance: delete --commit (and compact) leaves a backup ref pointing at the pre-commit tip while the branch still removes the ticket; a commit that adds only issues writes no backup ref.",
   "type": "task",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "storage",
     "audit",
     "backup"
   ],
+  "comments": [
+    {
+      "id": "cmt-eec0d1ae",
+      "author": "peterw",
+      "body": "A commit that removes issue files now writes refs/dingles/backup/\u003cbranch\u003e-\u003ctimestamp\u003e at the tip it is about to drop, before moving the branch, and refuses the removal if it cannot (Commit → keepPreviousTip). The ref makes a removal recoverable with `dingles merge \u003cref\u003e` even after the storage branch was pushed — the case the incident only survived because nothing had been pushed.\n\nPruning policy: backup refs are NOT cleaned up automatically. The incident's damage was spread over eight commits, and a cleanup on the next add-only commit would have deleted the only surviving copy about a minute after it was created; the refs are tiny next to that.\n\nTest: TestCommitKeepsTheTipItShrinks asserts one ref for a shrinking commit, none for an add-only one, that the ref holds the removed ticket, and that the branch really did shrink.",
+      "created_at": "2026-11-16T16:56:04.978958493Z"
+    }
+  ],
   "created_at": "2026-11-16T16:37:25.653729871Z",
-  "updated_at": "2026-11-16T16:37:25.653729871Z",
-  "version": 1,
-  "hash": "9b36c02b17d5f235e7a543a3eae27a39abc717d222043cbab64f10ce041b2a45"
+  "updated_at": "2026-11-16T16:56:04.978959064Z",
+  "closed_at": "2026-11-16T16:56:04.978947713Z",
+  "closed_reason": "fixed in 34d01de",
+  "version": 2,
+  "hash": "d024b64b96836dffc10727e03a12e33778696de130a90d5337a1dd78911afd07"
 }
