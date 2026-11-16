@@ -275,6 +275,90 @@ func TestBranchStoreRefreshKeepsLocalDeletion(t *testing.T) {
 	}
 }
 
+// TestCommitRestoresIssuesLostFromWorkingCopy is the 2026-11-11 incident.
+//
+// A working copy that lost ticket files to something outside dingles — a
+// `git clean -xdf` over the gitignored cache, a crash, an interrupted sync —
+// used to be read as "these tickets were deleted", and the next --commit
+// published that loss as the branch's new state. Absence is not intent, so the
+// branch copy is restored before the commit instead.
+func TestCommitRestoresIssuesLostFromWorkingCopy(t *testing.T) {
+	repo := gitRepo(t)
+	s, gitClient := newGitBackedStore(t, repo)
+
+	kept, err := s.CreateIssue("Kept", "", types.TypeTask, types.PriorityP3, "", "", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	victim, err := s.CreateIssue("Lost", "", types.TypeTask, types.PriorityP3, "", "", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Commit("seed"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Someone else's cleanup removes one file behind dingles' back.
+	removedFile := findIssueFile(t, repo, victim.ID)
+	if err := os.Remove(removedFile); err != nil {
+		t.Fatal(err)
+	}
+
+	// A normal write, committed the way --commit does it.
+	if _, err := s.CreateIssue("Created after the loss", "", types.TypeTask, types.PriorityP3, "", "", nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Commit("dingles: create issue"); err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := gitClient.SnapshotBranch("refs/heads/issues", ".dingles/issues")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make(map[string]bool, len(stored))
+	for relPath := range stored {
+		ids[filepath.Base(relPath)] = true
+	}
+	if !ids[victim.ID+".json"] {
+		t.Fatalf("commit deleted an issue the working copy had merely lost; branch holds %d issue(s)", len(stored))
+	}
+	if !ids[kept.ID+".json"] {
+		t.Fatalf("unrelated issue disappeared from the branch")
+	}
+	if _, err := os.Stat(removedFile); err != nil {
+		t.Errorf("lost issue file was not restored to the working copy: %v", err)
+	}
+
+	// The repair is reported rather than done in silence.
+	restored := strings.Join(s.Problems(), "\n")
+	if !strings.Contains(restored, victim.ID) && !strings.Contains(restored, "restored") {
+		t.Errorf("restoring a lost issue was not reported through Problems(): %q", restored)
+	}
+}
+
+// findIssueFile locates the on-disk file for an issue id.
+func findIssueFile(t *testing.T, repo, id string) string {
+	t.Helper()
+	var found string
+	err := filepath.WalkDir(filepath.Join(repo, ".dingles", "issues"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if d.Name() == id+".json" {
+			found = path
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == "" {
+		t.Fatalf("no file on disk for %s", id)
+	}
+	return found
+}
+
 // TestBranchStoreCustomIssuesBranch verifies issues_branch is honoured.
 func TestBranchStoreCustomIssuesBranch(t *testing.T) {
 	repo := gitRepo(t)

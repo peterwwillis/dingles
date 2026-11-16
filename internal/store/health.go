@@ -53,6 +53,12 @@ const (
 	FindingStrayEventLog FindingCode = "stray-event-log"
 	// FindingPendingChanges: the working copy differs from the storage branch.
 	FindingPendingChanges FindingCode = "pending-issue-changes"
+	// FindingIncompleteWorkingCopy: the storage branch holds issues the working
+	// copy does not. This is the dangerous direction of FindingPendingChanges:
+	// a commit made from such a working copy deletes those issues from the
+	// branch unless they are restored first, and nothing about a missing file
+	// distinguishes a cleanup from a deliberate delete.
+	FindingIncompleteWorkingCopy FindingCode = "incomplete-issue-working-copy"
 	// FindingRemoteDivergence: the storage branch and its remote disagree.
 	FindingRemoteDivergence FindingCode = "remote-divergence"
 )
@@ -187,7 +193,48 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 			Repair:   "commit them with --commit or --sync (or set auto_commit)",
 		})
 	}
+
+	missingIssues, err := s.missingFromWorkingCopy()
+	if err != nil {
+		return err
+	}
+	if len(missingIssues) > 0 {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingIncompleteWorkingCopy,
+			Severity: SeverityWarning,
+			Message: fmt.Sprintf(
+				"%s on the %q branch %s missing from the issue working copy (for example %s); they are restored before the next commit, and committing without that repair would delete them from the branch",
+				pluralCount(len(missingIssues), "issue"), cfg.IssuesBranch, verbIs(missingIssues), missingExample(missingIssues)),
+			Repair: "rebuild the working copy with `dingles merge <storage-branch>` after restoring a backup ref, or let the next --commit restore it automatically",
+		})
+	}
 	return nil
+}
+
+// verbIs keeps the finding's grammar honest for the one-issue case.
+func verbIs(missing []string) string {
+	if len(missing) == 1 {
+		return "is"
+	}
+	return "are"
+}
+
+// missingExample names one or two of the missing files, so the report is
+// actionable without printing a hundred paths.
+func missingExample(missing []string) string {
+	shown := missing
+	if len(shown) > 2 {
+		shown = shown[:2]
+	}
+	ids := make([]string, 0, len(shown))
+	for _, relPath := range shown {
+		base := filepath.Base(relPath)
+		ids = append(ids, strings.TrimSuffix(base, ".json"))
+	}
+	if len(missing) > len(shown) {
+		return strings.Join(ids, ", ") + fmt.Sprintf(" and %d more", len(missing)-len(shown))
+	}
+	return strings.Join(ids, ", ")
 }
 
 // appendStorageBranchFindings reports problems with the storage branch itself.
