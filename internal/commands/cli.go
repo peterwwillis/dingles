@@ -278,8 +278,11 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 	return issue, c.persist("dingles: comment issue "+issue.ID, autoCommit)
 }
 
-func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn, tags []string, status, reason, comment, author string, autoCommit, force bool) (*types.Issue, error) {
-	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil || tags != nil || status != ""
+// Update applies an edit. clears names the fields the caller asked to empty:
+// an empty description or parent means "unchanged" otherwise, so the command
+// line tells us which it has (decision 15).
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn, tags []string, status, reason, comment, author string, autoCommit, force bool, clears ...store.ClearField) (*types.Issue, error) {
+	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil || tags != nil || status != "" || len(clears) > 0
 	if !hasChanges && comment == "" {
 		return nil, fmt.Errorf("no changes provided")
 	}
@@ -326,7 +329,7 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	if hasChanges {
 		// Fields and comment (if any) land in a single store write so the
 		// update is all-or-nothing.
-		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, tags, st, reason, comment, author, force)
+		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, tags, st, reason, comment, author, force, clears...)
 		if err != nil {
 			return nil, err
 		}

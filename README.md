@@ -146,8 +146,11 @@ Options:
   --priority int        New priority (0-4)
   --type string         New issue type (task, bug, epic)
   --parent string       New parent issue ID
-  --depends-on string   Comma-separated dependency IDs
+  --depends-on string   Comma-separated dependency IDs (an empty value clears them)
   --tags string         Comma-separated tags (an empty value clears them)
+  --clear-description   Empty the description
+  --clear-parent        Detach the issue from its parent
+  --clear-depends-on    Remove every dependency
   --status string       New status (open, in_progress, closed)
   --reason string       Close reason (requires --status closed)
   --comment string      Add a progress comment
@@ -160,6 +163,14 @@ Options:
                         or record a parent or dependency that does not exist
   --edit                Open editor to edit full issue
 ```
+
+An empty value means "unchanged" for every text field — `--description ""`
+leaves the description alone — so emptying one is an explicit flag. The
+`--edit` form is the other way to say it: it clears a field by emptying that
+field's section, so the form and the flags reach the same store write. The two
+halves of a field can't be combined: `--clear-description` with `--description`,
+`--clear-parent` with `--parent`, or `--clear-depends-on` with `--depends-on` is
+an error rather than a silent precedence rule.
 
 ### Assign Options
 

@@ -23,7 +23,9 @@ type Store interface {
 	// UpdateIssueWithComment takes the close reason alongside the status: a
 	// ticket that becomes closed in the same write records why, and one that
 	// leaves closed drops the reason it no longer has (applyStatusFields).
-	UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool) (*types.Issue, error)
+	// clears names fields to empty, which is otherwise indistinguishable from
+	// "unchanged" — see ClearField.
+	UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool, clears ...ClearField) (*types.Issue, error)
 	DeleteIssue(id string, force bool) error
 	// AssignIssue sets who holds the issue. An empty assignee unassigns it:
 	// unlike UpdateIssueWithComment, where an empty field means "unchanged",

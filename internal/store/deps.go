@@ -159,7 +159,27 @@ func checkCircularDeps(listIssues func() ([]*types.Issue, error), id string, dep
 // applyIssueFields applies the settable fields of an update to issue in
 // place; empty strings, nil pointers and nil slices mean "unchanged".
 // Shared by the update write paths of both store implementations.
-func applyIssueFields(issue *types.Issue, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, tags []string) {
+// ClearField names a field an update resets to empty.
+//
+// A string cannot say "set this to empty" without also saying "leave this
+// alone": the empty value is a legitimate setting for a description or a
+// parent, and it is the value a caller sends when it has nothing to say. Only
+// the command line knows which of those it means (decision 15), so that intent
+// travels here as an explicit argument instead of being guessed from the value.
+// A field absent from the clear list keeps the usual "empty means unchanged"
+// rule.
+type ClearField int
+
+const (
+	// ClearDescription empties the description.
+	ClearDescription ClearField = iota
+	// ClearParent detaches the ticket from its parent.
+	ClearParent
+)
+
+// applyIssueFields applies the field changes an update carries. Empty strings
+// mean "unchanged" unless the field is named in clears.
+func applyIssueFields(issue *types.Issue, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, tags []string, clears []ClearField) {
 	if title != "" {
 		issue.Title = title
 	}
@@ -181,6 +201,14 @@ func applyIssueFields(issue *types.Issue, title, description, assignee, parent s
 	if tags != nil {
 		// A non-nil empty slice clears the tag list; nil leaves it alone.
 		issue.Tags = tags
+	}
+	for _, clear := range clears {
+		switch clear {
+		case ClearDescription:
+			issue.Description = ""
+		case ClearParent:
+			issue.Parent = ""
+		}
 	}
 }
 

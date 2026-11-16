@@ -57,7 +57,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `create` | `--description`, `--from-file`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
-| `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--tags`, `--status`, `--reason`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--tags`, `--clear-description`, `--clear-parent`, `--clear-depends-on`, `--status`, `--reason`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | every `update` flag, plus `--reason`; a contradicting `--status` is refused | N/A | `--commit`, `--sync` |
 | `open` | every `update` flag; a contradicting `--status` is refused | N/A | `--commit`, `--sync` |
 | `assign` | `--none`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force`; positionals are `<id> [user]` | N/A | `--commit`, `--sync` |
@@ -234,6 +234,16 @@ but untouched form is still a no-op rather than an empty version bump.
   somebody else (silently; `--assignee` asks for a named person).
 - Circular dependency detection prevents creation of cycles.
 - `tree` displays hierarchy and respects `--all`.
+
+### Clearing Fields
+
+- **Explicit clearing** (`internal/store/clear_fields_test.go`,
+  `e2e/clear_flags_test.go`): `--clear-description`, `--clear-parent` and
+  `--clear-depends-on` empty their field, while `--description ""` leaves it
+  alone and writes nothing; `--depends-on ""` clears like `--tags ""`; a clear
+  flag combined with a value for the same field (`--clear-parent --parent x`) is
+  refused; and emptying a section in the `--edit` form clears the same field the
+  flags do.
 
 ### Edge Cases & Error Handling
 

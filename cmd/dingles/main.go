@@ -54,6 +54,10 @@ var (
 	flagCommentFile string
 	flagFromFile    string
 	flagAuthor      string
+
+	flagClearDescription bool
+	flagClearParent      bool
+	flagClearDependsOn   bool
 	flagNone        bool
 
 	// Ownership conditions shared by the mutating commands.
@@ -594,7 +598,11 @@ Options:
   --assignee string       New assignee
   --priority int          New priority (0-4)
   --status string         New status (open, in_progress, closed)
-  --depends-on string     Comma-separated dependency IDs
+  --depends-on string     Comma-separated dependency IDs (an empty value
+                          clears them)
+  --clear-description     Empty the description
+  --clear-parent          Detach the issue from its parent
+  --clear-depends-on      Remove every dependency
   --comment string        Add a comment
   --comment-file string   Read the comment from file ('-' for stdin)
   --author string         Comment author (defaults to $USER)
@@ -603,6 +611,9 @@ Options:
   --commit                Auto-commit changes
   --force                 Take the issue over even if someone else holds it
   --edit                  Open editor to edit full issue
+
+An empty value means "unchanged" for every text field, so emptying one is an
+explicit flag; the --edit form clears a field by emptying its section.
 
 Example:
   dingles update --priority 0 ding-abc123
@@ -1901,6 +1912,9 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagTags, "tags", "", "Comma-separated tags (empty string clears)")
 	flagUpdate.StringVar(&flagReason, "reason", "", "Close reason (requires --status closed)")
 	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
+	flagUpdate.BoolVar(&flagClearDescription, "clear-description", false, "Empty the description")
+	flagUpdate.BoolVar(&flagClearParent, "clear-parent", false, "Detach the issue from its parent")
+	flagUpdate.BoolVar(&flagClearDependsOn, "clear-depends-on", false, "Remove every dependency")
 	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
@@ -1925,6 +1939,9 @@ func cmdUpdate() error {
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
 		fmt.Println("  --tags string           Comma-separated tags (empty string clears)")
 		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
+		fmt.Println("  --clear-description     Empty the description")
+		fmt.Println("  --clear-parent          Detach the issue from its parent")
+		fmt.Println("  --clear-depends-on      Remove every dependency")
 		fmt.Println("  --comment-file string   Read comment from file ('-' for stdin)")
 		fmt.Println("  --author string         Comment author (defaults to $USER)")
 		fmt.Println("  --if-unassigned         Refuse if the issue already has an assignee")
@@ -1945,6 +1962,9 @@ func cmdUpdate() error {
 	flagStatus = ""
 	flagTags = ""
 	flagReason = ""
+	flagClearDescription = false
+	flagClearParent = false
+	flagClearDependsOn = false
 	parseCommandArgs(flagUpdate, os.Args[2:])
 	if err := validateExpectVersion(flagUpdate); err != nil {
 		return err
@@ -1965,9 +1985,27 @@ func cmdUpdate() error {
 		return commands.ErrReasonWithoutClosedStatus
 	}
 
+	// A clear flag and a value for the same field contradict each other: one says
+	// "empty it", the other says "set it to this" (decision 15).
+	if flagClearDescription && (flagDescription != "" || flagFromFile != "") {
+		return fmt.Errorf("--clear-description cannot be combined with --description or --from-file")
+	}
+	if flagClearParent && flagParent != "" {
+		return fmt.Errorf("--clear-parent cannot be combined with --parent")
+	}
+	if flagClearDependsOn && flagDependsOn != "" {
+		return fmt.Errorf("--clear-depends-on cannot be combined with --depends-on")
+	}
+
 	// tagsEdited records that the --edit form differs from the stored tags, which
 	// is the only way an empty tag list (flagTags == "") can mean "clear them".
 	tagsEdited := false
+	// descriptionCleared and parentCleared are the same fact for the fields whose
+	// empty value is a legitimate setting: an emptied form field is a clear, and
+	// only the form knows it, because "" is also what an unmentioned field
+	// carries.
+	descriptionCleared := false
+	parentCleared := false
 
 	description, err := textFromFlags(flagDescription, flagFromFile, "--description", "--from-file")
 	if err != nil {
@@ -1997,6 +2035,11 @@ func cmdUpdate() error {
 			}
 		}
 		debug("Updating dependencies to: %v", dependsOn)
+	}
+	// A dependency list is a comma list like --tags: given but empty means
+	// "none left", which is why --depends-on "" clears too (decision 15).
+	if flagClearDependsOn || (flagWasSet(flagUpdate, "depends-on") && len(dependsOn) == 0) {
+		dependsOn = []string{}
 	}
 
 	commentBody, err := textFromFlags(flagComment, flagCommentFile, "--comment", "--comment-file")
@@ -2035,12 +2078,14 @@ func cmdUpdate() error {
 		}
 		if description != existing.Description {
 			flagDescription = description
+			descriptionCleared = description == ""
 		}
 		if assignee != existing.Assignee {
 			flagAssignee = assignee
 		}
 		if parent != existing.Parent {
 			flagParent = parent
+			parentCleared = parent == ""
 		}
 		if issueType != string(existing.Type) {
 			flagType = issueType
@@ -2078,16 +2123,26 @@ func cmdUpdate() error {
 		updateTags = splitCSV(flagTags)
 	}
 
+	// The clear intent is what makes an emptied field reach the store; without
+	// it the empty value would read as "unchanged".
+	var clears []store.ClearField
+	if flagClearDescription || descriptionCleared {
+		clears = append(clears, store.ClearDescription)
+	}
+	if flagClearParent || parentCleared {
+		clears = append(clears, store.ClearParent)
+	}
+
 	// An --edit session that changed nothing is a successful no-op, not an
 	// error: the user opened the form, looked, and saved it unchanged.
 	if flagTitle == "" && flagDescription == "" && flagAssignee == "" && flagParent == "" &&
 		flagType == "" && priorityPtr == nil && dependsOn == nil && updateTags == nil &&
-		flagStatus == "" && commentBody == "" {
+		flagStatus == "" && commentBody == "" && len(clears) == 0 {
 		info("No changes to issue %s", id)
 		return nil
 	}
 
-	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, updateTags, flagStatus, flagReason, commentBody, author, flagAutoCommit, flagForce)
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, updateTags, flagStatus, flagReason, commentBody, author, flagAutoCommit, flagForce, clears...)
 	if err != nil {
 		return err
 	}
