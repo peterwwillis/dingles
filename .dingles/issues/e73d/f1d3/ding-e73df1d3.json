@@ -4,14 +4,23 @@
   "description": "## Problem\n\nThe rule \"a requested commit that cannot be made is an error, a failed push is a\nwarning\" was implemented in one place (`CLI.persist`) and tested only on one of\nits four paths:\n\n- **`--sync` push failure.** Untested. The required behaviour: the commit lands\n  on the storage branch, the push failure is a warning on stderr, and the command\n  exits 0 — because the commit it was asked to make did happen.\n- **`auto_commit: true` from config.** Untested. Only `--commit` (the explicit\n  flag) is covered at CLI level; the config path must fail identically, exit 1\n  with \"issue change saved locally but not committed\".\n- **`status` reporting failure.** Untested. `status` must exit 1 when it cannot\n  produce a report (store/config unreadable), which is the only documented reason\n  it may ever exit non-zero.\n- **`-q`.** Registered as a shorthand for `--quiet` in the global parser and\n  nowhere tested; a typo in the flag case would be invisible.\n\n## Scope\n\n- E2E: a local bare origin whose `issues` branch is made unpushable (e.g. a\n  pre-receive hook that rejects, or a remote URL pointing at a directory with no\n  write permission) → `create --commit --sync` exits 0, the issue is on the\n  storage branch, and stderr carries the push warning.\n- E2E: `auto_commit: true` with git unavailable (`--no-git`) → command exits 1\n  with the \"saved locally but not committed\" message; the issue is still listed.\n- E2E: `status` with an unreadable `config.json` (chmod 000) or with\n  `config.json` replaced by a directory → exits 1, message names the problem.\n- E2E: a drifted repository (the `driftStorage` fixture) with `-q` instead of\n  `--quiet` → no drift warning, command output intact.\n\n## Acceptance criteria\n\n- No test mocks git: every failure is produced by a real repository state.\n- The `auto_commit` case asserts exit code *and* that the issue exists, so the\n  \"change landed, commit did not\" distinction is proven, not assumed.",
   "type": "task",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "tests",
     "git"
   ],
+  "comments": [
+    {
+      "id": "cmt-47a39ef4",
+      "author": "peterw",
+      "body": "Landed as 0bb9b79. Gate 13 (make build: unit+integration+e2e) green, e2e 44.3s. e2e/persist_test.go adds SyncPushFailureIsAWarning (pre-receive hook rejects the push; exit 0, warning on stderr, storage branch read to prove the commit landed), AutoCommitFailureIsAnError (config path; exit 1, change still listable), StatusFailsOnlyWhenItCannotReport (config replaced by a directory so it fails for root too), QuietShorthandSilencesDrift (-q and --quiet both silence drift, output survives). Also repaired e2e/show_fields_test.go, whose two fixtures built a dangling edge with delete --force — now refused by decision 22 — to use --allow-dangling-refs.",
+      "created_at": "2026-11-16T15:39:10.907347989Z"
+    }
+  ],
   "created_at": "2026-11-09T02:56:21.323987715Z",
-  "updated_at": "2026-11-16T15:35:31.146643486Z",
-  "version": 2,
-  "hash": "e4a0424554daa3d1d44cf3e5894a41149b2df749b687f7c864c56c8a22b3ac0b"
+  "updated_at": "2026-11-16T15:39:10.90734855Z",
+  "closed_at": "2026-11-16T15:39:10.907336097Z",
+  "version": 3,
+  "hash": "71e03be7e5f6e632a03a3c5c31939fb05e309bd68ee71589d8d36e34eab6f5d9"
 }
