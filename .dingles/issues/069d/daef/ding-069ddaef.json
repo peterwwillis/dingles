@@ -4,14 +4,16 @@
   "description": "## Problem\n\nThe claim guards shipped with three flags on three commands, but the tests only\nprove a few cells of that 3×3 matrix:\n\n- `--if-unassigned` is exercised on `claim` only; it is registered on `update`\n  and `close` too, with no test.\n- `--expect-version` is exercised on `update` only; it is registered on `claim`\n  and `close` too, with no test. The documented rule that `--force` does **not**\n  relax a version assertion is unit-tested at `CheckOwnership` level but never\n  through a command.\n- `close` derives its identity from `$USER` (it has no `--assignee` flag). The\n  \"foreign holder is refused\" case is covered; the \"the holder closes their own\n  ticket\" case is not, and that is the path every normal workflow takes.\n\n## Scope\n\nE2E, through the real binary, one behaviour per case:\n\n- `update --status in_progress --if-unassigned` on an assigned ticket: refused,\n  message names the flag; on an unassigned ticket: allowed.\n- `close --if-unassigned` on an assigned ticket: refused even when the acting\n  identity *is* the holder; `--force` closes it.\n- `claim --expect-version \u003ccurrent\u003e`: accepted; `\u003ccurrent - 1\u003e`: refused naming\n  both versions; `--force` alongside a stale `--expect-version`: still refused.\n- `close --expect-version \u003cstale\u003e`: refused; `\u003ccurrent\u003e`: closes.\n- `claim --assignee \"$USER\"` then `close` (no flags): succeeds — the identity\n  path that `$USER`-based close relies on.\n- `update --status in_progress --expect-version \u003ccurrent\u003e` after another\n  identity claimed it: refused as a foreign holder (the ownership check must not\n  be short-circuited by a matching version).\n\n## Acceptance criteria\n\n- `$USER` is read from the test process and can be overridden per case (the e2e\n  harness needs an env-override hook on the command runner; add it if missing).\n- No case relies on the developer's own username.\n- Every flag in the 3×3 matrix has at least one refusal and one allow case.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "tests",
     "cli"
   ],
   "created_at": "2026-11-09T02:56:21.175749161Z",
-  "updated_at": "2026-11-16T06:20:07.26311996Z",
-  "version": 2,
-  "hash": "8ae86c2237247d5a458f879f022e4cee07838e65f8c1550d0b7feec0c3d60408"
+  "updated_at": "2026-11-16T06:29:25.274440974Z",
+  "closed_at": "2026-11-16T06:29:25.274440974Z",
+  "closed_reason": "Guard matrix covered in e2e/guard_matrix_test.go: per-flag refusal/allow cases, stale-version under --force, foreign holder with matching version, holder-closes-own-work. Commit ad27ccd.",
+  "version": 3,
+  "hash": "c61ce16395111f2d2189cd91e537c3217eb906b59c0cc2942ba29ee5a29aca8c"
 }
