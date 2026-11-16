@@ -4,10 +4,11 @@
   "description": "Decisions 22 and 23. delete/compact demand --update-deps for referenced tickets, --allow-dangling-refs to leave broken refs, --allow-orphans for children; --force overrides none of it.",
   "type": "feature",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.635825434Z",
-  "updated_at": "2026-11-16T15:23:57.253402749Z",
-  "version": 2,
-  "hash": "a34182052559645436f639dbfd1efd5495a52a5a8ad8ea241fdb38eac8f9e7fb"
+  "updated_at": "2026-11-16T15:35:27.757853658Z",
+  "closed_at": "2026-11-16T15:35:27.757853558Z",
+  "version": 3,
+  "hash": "fcceaf1dbd9a38a644c9d62f68eb4981d2d65e19e2593943c58d8e6985d85425"
 }
