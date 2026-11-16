@@ -4,14 +4,24 @@
   "description": "Commit 7a2c0d9 made a commit restore branch issues that the issue working copy lost (finding: incomplete-issue-working-copy), but doctor --fix still declines that finding entirely: the only documented repair is 'the next --commit' or a manual 'dingles merge \u003cstorage_branch\u003e' from a restored backup ref.\n\nFollow-up (recorded in that commit message, never ticketed): give doctor --fix a repair for this finding that rebuilds only the missing files from the storage branch, mirroring the commit-side restore, without touching files whose working-copy content differs. Keep 'status --strict' failing on the condition (it must stay visible in CI) and keep the repair off unless --fix is passed.\n\nAcceptance: e2e case where working-copy files are removed behind dingles' back; doctor --fix restores exactly those files, leaves edited files byte-identical, and the finding disappears; a deliberate delete recorded in removed_paths (delete/compact) is NOT resurrected by the repair.",
   "type": "bug",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "tags": [
     "doctor",
     "storage",
     "backlog"
   ],
+  "comments": [
+    {
+      "id": "cmt-f9153829",
+      "author": "peterw",
+      "body": "`doctor --fix` now rebuilds an incomplete working copy (internal/store/repair.go). RestoreLostIssueFiles unions the branch tree with the files on disk and drops anything the removal ledger records, so it writes back only what nothing accounts for: a lost file comes back, a local edit (file still present) is never rewritten, and a recorded delete stays deleted with its ledger entry intact so the next commit still propagates it. It reports the count through Problems(), so status/doctor show what was restored.\n\nmissingFromWorkingCopy also stopped counting recorded removals, so `dingles delete` followed by `status` no longer reports the ticket it just deleted as possible data loss (a pending delete is pending-issue-changes, which is what it is).\n\nTests: TestRepairRestoresIncompleteWorkingCopy (internal/store/repair_incomplete_test.go, all three cases in one working copy) and TestDinglesE2E_DoctorFixRestoresIncompleteWorkingCopy (e2e/health_test.go: finding, repair, finding gone).",
+      "created_at": "2026-11-16T16:56:04.627688339Z"
+    }
+  ],
   "created_at": "2026-11-16T16:01:08.603885348Z",
-  "updated_at": "2026-11-16T16:01:28.714278385Z",
-  "version": 2,
-  "hash": "202989cc1a6de3fc045a70323148ba48ab242014fd044de9165bcc34ab6f243f"
+  "updated_at": "2026-11-16T16:56:04.627693609Z",
+  "closed_at": "2026-11-16T16:56:04.627680003Z",
+  "closed_reason": "fixed in 34d01de",
+  "version": 3,
+  "hash": "6a74c0874530b78624ab0860edaf0a283ea24aaa71b7494994950c23bb62d8e4"
 }
