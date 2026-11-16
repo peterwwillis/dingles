@@ -4,9 +4,10 @@
   "description": "Decision 24. Read events from current-mode storage and branch storage, determine the configured mode, merge every issue found into it.",
   "type": "feature",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.756999278Z",
-  "updated_at": "2026-11-12T18:03:31.756999278Z",
-  "version": 1,
-  "hash": "fc95a0440830f9e85f9cf053e591bcd9638dcef262aeca785ac1689f7ea3b06d"
+  "updated_at": "2026-11-16T08:27:06.956713073Z",
+  "version": 2,
+  "hash": "9656c02e3a23ea33fd6646b232f40f921f996016836906962692871834c70ecf"
 }
