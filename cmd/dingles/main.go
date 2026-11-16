@@ -983,19 +983,27 @@ func getCLI() (*commands.CLI, error) {
 // `--expect-version 0` must not be mistaken for a no-op: it would silently skip
 // the check the caller asked for. Versions start at 1, hence the minimum.
 func validateExpectVersion(fs *flag.FlagSet) error {
-	explicit := false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "expect-version" {
-			explicit = true
-		}
-	})
-	if !explicit {
+	if !flagWasSet(fs, "expect-version") {
 		return nil
 	}
 	if flagExpectVersion < 1 {
 		return fmt.Errorf("--expect-version must be 1 or greater (versions start at 1); omit the flag to skip the version check")
 	}
 	return nil
+}
+
+// flagWasSet reports whether name was given on the command line, which is not
+// the same question as "is its value non-empty". A string flag whose documented
+// way to clear a list is the empty value cannot use the value as the sentinel:
+// absent and explicitly-empty would look identical.
+func flagWasSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
 }
 
 func applyOwnershipGuard(cli *commands.CLI, identity string) {
@@ -1853,6 +1861,10 @@ func cmdUpdate() error {
 		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", flagStatus)
 	}
 
+	// tagsEdited records that the --edit form differs from the stored tags, which
+	// is the only way an empty tag list (flagTags == "") can mean "clear them".
+	tagsEdited := false
+
 	description, err := textFromFlags(flagDescription, flagFromFile, "--description", "--from-file")
 	if err != nil {
 		return err
@@ -1941,7 +1953,11 @@ func cmdUpdate() error {
 			}
 		}
 		if !slices.Equal(tags2, existing.Tags) {
+			// Emptying the tags field has to reach the store even though the
+			// joined form is "": that string is what --tags would carry, and
+			// tagsEdited is what says the user meant it.
 			flagTags = strings.Join(tags2, ",")
+			tagsEdited = true
 		}
 		if editComment != "" && commentBody == "" {
 			commentBody = editComment
@@ -1951,8 +1967,10 @@ func cmdUpdate() error {
 	debug("Updating issue: %s", id)
 	verbose("Updating issue: %s", id)
 
+	// splitCSV never returns nil, so "present but empty" reaches the store as an
+	// explicit clear. nil means the caller did not touch the tag list at all.
 	var updateTags []string
-	if flagTags != "" {
+	if flagWasSet(flagUpdate, "tags") || tagsEdited {
 		updateTags = splitCSV(flagTags)
 	}
 

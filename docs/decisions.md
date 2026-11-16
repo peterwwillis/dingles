@@ -80,8 +80,15 @@ Rule numbers refer to nothing; the order is the order they were settled.
     ambiguity, so the tool grew explicit clearing rather than sentinel
     semantics. `--clear-assignee`, `--clear-description`, `--clear-parent`,
     `--clear-depends-on`, `--clear-tags` mirror the editor's clear-by-emptying.
-    *(Pending: `--tags ""` still cannot clear despite its help text; the editor's
-    cleared-tags path is dropped by the no-change guard.)*
+    *(Resolved for tags: the ambiguity was between "flag absent" and "flag given
+    empty", which is a question about the command line rather than about the
+    value — `flagWasSet` answers it with the flag set's own record of what was
+    given, so `--tags ""` clears and an unmentioned `--tags` changes nothing.
+    The editor's cleared-tags path carries the same information as an explicit
+    "the form differs", which is what keeps it out of the no-change guard. The
+    `--clear-*` family remains the plan for fields whose empty value is a
+    legitimate setting: `--assignee ""` is an unassigned ticket, not a request
+    to clear it.)*
 16. **`--format` is always validated.** An unknown format is an error, never a
     silent fallback to the table renderer.
 

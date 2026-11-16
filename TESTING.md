@@ -40,7 +40,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `assignee` | `--assignee` | Displayed | `--assignee` | Correct after update |
 | `parent` | `--parent` | Displayed in `show` | Must be updatable | Correct after update |
 | `depends_on` | `--depends-on` | Displayed in `show`/`tree` | `dep add/remove`, `--depends-on` | Correct after update |
-| `tags` | `--tags` | Displayed | `--tags` | Correct after update |
+| `tags` | `--tags` | Displayed | `--tags` (empty value clears), `--edit` (emptying the section clears) | Correct after update |
 | `comments` | `--comment`, `--comment-file`, `--from-file` (`claim`) | Displayed in `show` | `--comment`, `--comment-file` | Correct after comment add |
 | `created_at` | Auto-set to UTC | Displayed | Immutable | Correct in file/events |
 | `updated_at` | Auto-set to UTC | Displayed | Updated on every mutation | Correct after update |
@@ -69,6 +69,12 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `compact` | `--commit`, `--quiet` | Text | `--commit` |
 | `merge` | `--dry-run`, `--commit` | Text | `--commit` |
 | `hooks` | `--shared` | Text | N/A |
+
+**Clearing a list field** (`e2e/tags_test.go`): `--tags ""` reaches the store
+and clears, while an `update` that never mentions `--tags` leaves the list
+alone — the flag's *presence* is the signal, not its value. The `--edit` form
+carries the same information: emptying the tags section clears it, and a saved
+but untouched form is still a no-op rather than an empty version bump.
 
 ### Storage Modes
 

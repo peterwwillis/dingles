@@ -143,6 +143,8 @@ Options:
   --type string         New issue type (task, bug, epic)
   --parent string       New parent issue ID
   --depends-on string   Comma-separated dependency IDs
+  --tags string         Comma-separated tags (an empty value clears them)
+  --status string       New status (open, in_progress, closed)
   --comment string      Add a progress comment
   --comment-file string Read comment from a file ('-' for stdin)
   --author string       Comment author (defaults to $USER)
