@@ -4,10 +4,12 @@
   "description": "Decision 15. cmdUpdate builds updateTags only when flagTags != \"\", so an empty value never reaches the store, which can clear with a non-nil empty slice. Fix the flag path and keep the help text honest.",
   "type": "bug",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-12T18:03:30.603915455Z",
-  "updated_at": "2026-11-16T06:40:42.765796651Z",
-  "version": 2,
-  "hash": "a792c3fb9a20fe8d37f13c44553faa78387a72012a787c8734f14f851cb0772d"
+  "updated_at": "2026-11-16T06:49:26.033301328Z",
+  "closed_at": "2026-11-16T06:49:26.033301328Z",
+  "closed_reason": "Presence-based --tags: empty value clears, unmentioned flag does not. e2e/tags_test.go.",
+  "version": 3,
+  "hash": "6d8f1055bc30cfa8032050ca5a922f882c803472a51d47e6d52f4aa91a13a395"
 }
