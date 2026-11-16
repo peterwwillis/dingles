@@ -1,0 +1,18 @@
+{
+  "id": "ding-34426f6b",
+  "title": "commit message hides the issue delta of the commit",
+  "description": "The 2026-11-11 postmortem (docs/postmortem/2026-11-11-issue-branch-data-loss.md, \"Still open\") notes that a commit whose tree removes issue files still carries only the operation that triggered it: \"dingles: create issue ding-da756679\" for a commit that dropped 92 of 124 tickets.\n\nFix: the store knows the delta, so Commit appends it to the message body: \"added N, removed M issue files\". Subject line stays unchanged so existing log/CI matching keeps working. When the commit restored files the working copy had lost, say so too (\"restored N issues the working copy had lost\"), and when a backup ref was written, name it.\n\nAcceptance: a create --commit shows \"added 1, removed 0 issue files\"; a delete --commit shows \"added 0, removed 1\"; a commit that repaired a thin working copy names the restored count; a no-op commit writes no commit at all.",
+  "type": "bug",
+  "priority": 2,
+  "status": "open",
+  "assignee": "peterw",
+  "tags": [
+    "storage",
+    "audit",
+    "commit"
+  ],
+  "created_at": "2026-11-16T16:37:25.645845471Z",
+  "updated_at": "2026-11-16T16:37:25.645845471Z",
+  "version": 1,
+  "hash": "ed6fcd1527696a3e588a667ac05b1455e8a6667e740b0c50941c8dfab7bca827"
+}
