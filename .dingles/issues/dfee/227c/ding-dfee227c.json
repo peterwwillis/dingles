@@ -4,9 +4,10 @@
   "description": "Decision 11. applyStatusFields already takes a reason; both stores pass \"\". Thread --reason from update, error when the resulting status is not closed, and make close an alias of update --status closed.",
   "type": "task",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "created_at": "2026-11-12T18:03:30.838764364Z",
-  "updated_at": "2026-11-12T18:03:30.838764364Z",
-  "version": 1,
-  "hash": "083a9b2b8461279f0d0e19b5eed3aed747cfcc19fde7398cd9e5091c83fdab83"
+  "updated_at": "2026-11-16T07:07:40.225255586Z",
+  "version": 2,
+  "hash": "6cad300420f3284b506740e0dd9c44f0cfab56a3ef53563d6fc4405f2f433285"
 }
