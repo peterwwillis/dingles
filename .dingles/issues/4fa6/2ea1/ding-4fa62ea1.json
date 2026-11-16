@@ -4,12 +4,13 @@
   "description": "Decision 17 in docs/decisions.md (the part ding-ab8a5872 does not cover).\n\nDangling dependencies are validated at write time: adding or changing\ndependencies or a parent verifies the referenced tickets exist and fails with a\nnamed missing ID unless `--force` is passed or the config option\n`allow_dangling_refs` (validation off) is set. The option exists for workflows\nthat keep tickets on separate branches or remotes.\n\nGaps today:\n- `(*CLI).Update` (internal/commands/cli.go:179) validates priority and status\n  only; `parent` and `dependsOn` are passed straight to the store, so\n  `update --parent ding-missing` succeeds and creates a dangling reference.\n- `create --parent/--depends-on` has the same hole.\n- The `allow_dangling_refs` config option does not exist: there is no such key in\n  internal/types/config.go, so decision 19's `doctor --fix` exception cannot be\n  expressed either.\n\nding-ab8a5872 covers only `dep add`/`dep remove`; this ticket covers the update\nand create paths plus the config option they and `doctor --fix` share.",
   "type": "bug",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "tags": [
     "validation"
   ],
   "created_at": "2026-11-13T23:08:39.375603619Z",
-  "updated_at": "2026-11-13T23:08:39.375603619Z",
-  "version": 1,
-  "hash": "31a5a2470c678dfd4c06273686d8ae47ac441ccdebd68971ce215e2e8d99469b"
+  "updated_at": "2026-11-16T08:09:22.033736126Z",
+  "version": 2,
+  "hash": "20fac31aad2b38a591ffec190bb8c17244ef956048a497fddefd14b906e5222e"
 }
