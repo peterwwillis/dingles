@@ -68,6 +68,15 @@ How it works:
     `compact`) are applied to them. Files that *differ* hold uncommitted local
     work — an edit or a deletion — and are kept. A command never silently
     discards issue work.
+- `refresh` protects local *edits*; `--commit` protects *deletions*. A missing
+  file cannot say whether it was cleaned up or deliberately deleted, so before
+  writing a tree the commit restores every branch issue the working copy does
+  not have — unless `state.json` records that removal in `removed_paths`, which
+  `delete` and `compact` write at the moment they apply. Without that ledger a
+  working copy that lost files (a restored backup, a partially hydrated clone, a
+  wiped cache) published its absence and deleted those tickets from the branch.
+  Restores are reported through the usual finding channel, so a commit that had
+  to repair can never look like a clean one.
 - `--commit` / `auto_commit` writes the working copy to the storage branch with
   git plumbing: a throwaway index (`GIT_INDEX_FILE`), `git write-tree`,
   `git commit-tree` and `git update-ref`. The branch is never checked out, so
@@ -368,6 +377,7 @@ only one answer.
 | `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
 | `pending-issue-changes` | info | the working copy has changes not on the storage branch |
+| `incomplete-issue-working-copy` | warning | the working copy is missing issue files the storage branch still has; the next `--commit` restores them instead of deleting those tickets |
 | `remote-divergence` | info | the storage branch is ahead of or behind `origin/<branch>` |
 | `dangling-dependency` | warning | an issue depends on an ID that does not exist (or on itself), so it can never be ready; the fix is a runnable `dingles dep remove` |
 | `unknown-parent` | warning | an issue names a parent that does not exist, so it never appears under a tree root; `--fix` clears the pointer |
@@ -391,9 +401,12 @@ files dingles owns:
 
 Findings it declines are as deliberate as the ones it performs:
 `corrupt-issue-data` names a file and says *repair it by hand*, because a repair
-that rewrote unparseable data would be inventing content; the command still
-exits 0, since a report is not a failure. `status --strict` is the exit-code
-door for CI.
+that rewrote unparseable data would be inventing content; the
+`incomplete-issue-working-copy` finding is declined for the opposite reason —
+rebuilding it from the branch would overwrite whatever local work made it
+incomplete, so the restore belongs to the next commit (which reports it) or to an
+explicit `dingles merge`; the command still exits 0, since a report is not a
+failure. `status --strict` is the exit-code door for CI.
 
 `config.json` is **not** in that list. Both config findings — `legacy-config`
 and `schema-ahead` — are reported and declined: a repair that regenerated the

@@ -518,6 +518,15 @@ dingles create --commit "New issue"     # commit to the issues branch
 dingles create --sync "New issue"       # commit and push the issues branch
 ```
 
+Committing never deletes a ticket just because its file is gone from
+`.dingles/issues/`. A missing file cannot distinguish a cleanup from a
+deliberate delete, so the commit restores every issue the storage branch has and
+the working copy lost, and says so on stderr. Deliberate deletions still
+propagate: `delete` and `compact` record the removal, and that record is what the
+next commit acts on. See
+[`incomplete-issue-working-copy`](#storage-health) for the warning that reports
+the condition.
+
 ## AI Agent Setup
 
 When you run `dingles init --agents`, it creates or updates an `AGENTS.md` file in your project with instructions for AI agents. This tells AI coding agents (like Claude Code, Copilot, etc.) to use dingles for task tracking instead of markdown TODO lists.
@@ -752,6 +761,16 @@ dangling dependencies and unknown parents are reported as
 intended` and left in place — pruning them would delete exactly the references
 the option was set to keep. See [DESIGN.md](DESIGN.md#storage-invariants-and-health)
 for the full list of findings and repairs.
+
+`incomplete-issue-working-copy` reports the one dangerous difference between the
+working copy and the storage branch: issue files that exist on the branch but not
+locally. Left alone, the next `--commit` would republish that absence and delete
+the tickets from the store (it happened: 92 of 124). The commit now restores them
+first and reports the repair instead of performing it silently, and
+`status --strict` fails on the condition, so CI sees it too. `doctor --fix` does
+not rebuild the working copy — that would overwrite whatever local work made it
+incomplete — so the repair path is the next `--commit`, or
+`dingles merge <storage_branch>` from a restored backup ref.
 
 ### Sync Behavior
 

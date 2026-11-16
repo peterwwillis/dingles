@@ -238,6 +238,21 @@ Rule numbers refer to nothing; the order is the order they were settled.
     not fail merely because there is no git repository when the mode is
     `current`.
 
+## Storage
+
+33. **A commit never propagates the *absence* of an issue.** `refresh` already
+    protects local work in one direction: a file that differs from the last sync
+    point is kept, never overwritten. The other direction needed the same care —
+    a working copy that is *missing* issue files the storage branch has (a
+    restored backup, a partially hydrated clone, a wiped cache) used to publish
+    that absence, and a single `--commit` deleted 92 of 124 tickets. A missing
+    file cannot say whether it was cleaned up or deliberately deleted, so before
+    writing a tree the commit restores every branch issue the working copy does
+    not have, and `delete`/`compact` record their removals in `state.json`
+    (`removed_paths`) so a deliberate delete still propagates. The condition is
+    surfaced as `incomplete-issue-working-copy` — a warning, because it is a
+    data-loss path — and never repaired silently.
+
 ## Review findings
 
 The full review report (design analysis, 25 numbered findings, verified

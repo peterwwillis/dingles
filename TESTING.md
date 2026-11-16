@@ -112,6 +112,14 @@ but untouched form is still a no-op rather than an empty version bump.
     `refs/remotes/origin/<issues_branch>` with no network access.
   - Local work is never discarded: files that differ from the recorded sync
     state (`.dingles/state.json`) — including local deletions — are preserved.
+  - A commit never propagates the *absence* of an issue. Branch files missing
+    from the working copy are restored before the tree is written, unless
+    `state.json` records the removal in `removed_paths` (written by `delete` and
+    `compact`). `TestCommitRestoresIssuesLostFromWorkingCopy`
+    (`internal/store/branch_git_test.go`) deletes files behind dingles' back and
+    asserts the branch keeps them plus an `incomplete-issue-working-copy`
+    finding, while `TestBranchStoreRefreshKeepsLocalDeletion` guards the opposite
+    direction (a local deletion is still preserved, not re-hydrated).
   - `--commit` commits to the storage branch via a temporary index; the working
     branch's HEAD, index and working tree are untouched.
   - `--sync`/`auto_push` pushes `refs/heads/<issues_branch>`.
@@ -314,9 +322,19 @@ go test ./...
 ### In Docker (isolated, CI)
 
 ```bash
+make build                          # the gate: unit + integration + e2e
 docker build --target test-runner -t dingles-test .
 docker run --rm dingles-test
 ```
+
+`make test-unit` runs in the **git-enabled** image (`scripts/docker-test-git`),
+because every git-backed test in `internal/store` and `internal/git` skips itself
+when git is missing. The offline image has no git, so running the unit layer in
+it reported success while 38 tests — including the regression test for a
+data-loss bug — never ran. `make test-unit-offline` keeps that no-network path
+available as a smoke check; it is not the gate. If you add a git-backed unit
+test, it belongs to a package the gate runs, so verify it appears as `PASS` (not
+`SKIP`) in the `make build` output.
 
 The `Dockerfile` uses a multi-stage build:
 1. Build the binary.
