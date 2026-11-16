@@ -20,9 +20,9 @@
     }
   ],
   "created_at": "2026-11-16T16:37:44.109078025Z",
-  "updated_at": "2026-11-16T16:56:05.340454262Z",
+  "updated_at": "2026-11-16T16:56:17.59466284Z",
   "closed_at": "2026-11-16T16:56:05.340445194Z",
   "closed_reason": "fixed in 34d01de",
-  "version": 2,
-  "hash": "a94cc7b2b6431b7e6884c27da5186b1489202a4637e73d53f7d61628f0fd7e3b"
+  "version": 3,
+  "hash": "8843c79d0c879675a2ec7d6c2babeccbecce7fd5a03b72167494b7c7653a10b3"
 }
