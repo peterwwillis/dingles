@@ -10,7 +10,7 @@ import (
 func TestDinglesE2E_UpdateValidatesParent(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Child"))
+	id := extractCreateID(t, r.mustRun("create", "Child"))
 
 	stdout, stderr, code := r.runSplit("update", "--parent", "ding-missing", id)
 	if code == 0 {
@@ -63,8 +63,8 @@ func TestDinglesE2E_CreateValidatesReferences(t *testing.T) {
 	}
 
 	// A real parent is accepted, and the created ticket records it.
-	parentID := extractCreateID(r.mustRun("create", "Parent"))
-	childID := extractCreateID(r.mustRun("create", "--parent", parentID, "Child"))
+	parentID := extractCreateID(t, r.mustRun("create", "Parent"))
+	childID := extractCreateID(t, r.mustRun("create", "--parent", parentID, "Child"))
 	if got, _ := r.issueFields(t, childID)["parent"].(string); got != parentID {
 		t.Errorf("parent = %q, want %q", got, parentID)
 	}
@@ -78,14 +78,13 @@ func TestDinglesE2E_AllowDanglingRefsConfig(t *testing.T) {
 	r.mustRun("init", "--mode", "branch")
 
 	// A config file cannot be rewritten by dingles, so it is edited directly.
-	// Created before the option is switched on: with dangling references
-	// enabled, `list` warns before `create` prints anything, and
-	// extractCreateID reads only the first line.
-	other := extractCreateID(r.mustRun("create", "Other"))
+	// Created before the option is switched on, so its own invocation carries no
+	// dangling-reference warning of its own.
+	other := extractCreateID(t, r.mustRun("create", "Other"))
 
 	r.setConfigValue("allow_dangling_refs", true)
 
-	id := extractCreateID(r.mustRun("create", "--parent", "ding-missing", "Child"))
+	id := extractCreateID(t, r.mustRun("create", "--parent", "ding-missing", "Child"))
 	if got, _ := r.issueFields(t, id)["parent"].(string); got != "ding-missing" {
 		t.Errorf("parent = %q, want ding-missing with allow_dangling_refs on", got)
 	}
@@ -102,7 +101,7 @@ func TestDinglesE2E_AllowDanglingRefsConfig(t *testing.T) {
 func TestDinglesE2E_DoctorKeepsDanglingRefsWhenConfigured(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Child"))
+	id := extractCreateID(t, r.mustRun("create", "Child"))
 	r.mustRun("update", "--force", "--parent", "ding-missing", id)
 
 	r.setConfigValue("allow_dangling_refs", true)

@@ -11,7 +11,7 @@ import (
 func TestDinglesE2E_AssignForms(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Assign me"))
+	id := extractCreateID(t, r.mustRun("create", "Assign me"))
 	r.env = []string{"USER=alice"}
 
 	// No user: assign to the caller.
@@ -61,7 +61,7 @@ func TestDinglesE2E_AssignForms(t *testing.T) {
 func TestDinglesE2E_AssignRefusesForeignHolder(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Held by alice"))
+	id := extractCreateID(t, r.mustRun("create", "Held by alice"))
 	r.env = []string{"USER=alice"}
 	r.mustRun("claim", id)
 
@@ -88,7 +88,7 @@ func TestDinglesE2E_AssignRefusesForeignHolder(t *testing.T) {
 func TestDinglesE2E_AssignArgumentForms(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Argument forms"))
+	id := extractCreateID(t, r.mustRun("create", "Argument forms"))
 
 	for _, args := range [][]string{
 		{"assign"},
@@ -112,7 +112,7 @@ func TestDinglesE2E_AssignArgumentForms(t *testing.T) {
 func TestDinglesE2E_ClaimIsAssignPlusInProgress(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Claim me"))
+	id := extractCreateID(t, r.mustRun("create", "Claim me"))
 	r.env = []string{"USER=alice"}
 
 	r.mustRun("claim", id)

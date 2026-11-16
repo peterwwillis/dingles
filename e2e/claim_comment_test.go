@@ -60,7 +60,7 @@ func TestDinglesE2E_ClaimComment(t *testing.T) {
 
 	createID := func(title string) string {
 		out := run("create", title).out
-		id := extractCreateID(out)
+		id := extractCreateID(t, out)
 		if id == "" {
 			t.Fatalf("Failed to extract ID from: %s", out)
 		}

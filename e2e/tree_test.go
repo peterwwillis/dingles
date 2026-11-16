@@ -20,8 +20,8 @@ func treeLine(out, id string) string {
 func TestDinglesE2E_TreeExcludesClosed(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	open := extractCreateID(r.mustRun("create", "Open ticket"))
-	closed := extractCreateID(r.mustRun("create", "Closed ticket"))
+	open := extractCreateID(t, r.mustRun("create", "Open ticket"))
+	closed := extractCreateID(t, r.mustRun("create", "Closed ticket"))
 	r.mustRun("close", closed)
 
 	stdout := r.mustRun("tree")
@@ -46,9 +46,9 @@ func TestDinglesE2E_TreeExcludesClosed(t *testing.T) {
 func TestDinglesE2E_TreeNestsDependents(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	firstBlocker := extractCreateID(r.mustRun("create", "First blocker"))
-	secondBlocker := extractCreateID(r.mustRun("create", "Second blocker"))
-	shared := extractCreateID(r.mustRun("create", "Shared dependent"))
+	firstBlocker := extractCreateID(t, r.mustRun("create", "First blocker"))
+	secondBlocker := extractCreateID(t, r.mustRun("create", "Second blocker"))
+	shared := extractCreateID(t, r.mustRun("create", "Shared dependent"))
 	r.mustRun("dep", "add", shared, firstBlocker)
 	r.mustRun("dep", "add", shared, secondBlocker)
 

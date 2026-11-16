@@ -12,8 +12,8 @@ import (
 func TestDinglesE2E_EveryOperationIsGuarded(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	held := extractCreateID(r.mustRun("create", "Held ticket"))
-	free := extractCreateID(r.mustRun("create", "Free ticket"))
+	held := extractCreateID(t, r.mustRun("create", "Held ticket"))
+	free := extractCreateID(t, r.mustRun("create", "Free ticket"))
 	if out, _, code := r.runSplit("claim", "--assignee", "ticket-holder", held); code != 0 {
 		t.Fatalf("claim failed:\n%s", out)
 	}
@@ -70,8 +70,8 @@ func TestDinglesE2E_EveryOperationIsGuarded(t *testing.T) {
 func TestDinglesE2E_UnaffectedTicketsStayEditable(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Free ticket"))
-	other := extractCreateID(r.mustRun("create", "Another free ticket"))
+	id := extractCreateID(t, r.mustRun("create", "Free ticket"))
+	other := extractCreateID(t, r.mustRun("create", "Another free ticket"))
 
 	r.mustRun("update", "--title", "Renamed", id)
 	r.mustRun("update", "--comment", "a note", id)

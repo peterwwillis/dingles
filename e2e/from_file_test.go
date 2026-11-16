@@ -67,7 +67,7 @@ func TestDinglesE2E_FromFile(t *testing.T) {
 
 	createID := func(title string) string {
 		out := run("create", title).out
-		id := extractCreateID(out)
+		id := extractCreateID(t, out)
 		if id == "" {
 			t.Fatalf("failed to extract ID from: %s", out)
 		}
@@ -111,7 +111,7 @@ func TestDinglesE2E_FromFile(t *testing.T) {
 		if r.code != 0 {
 			t.Fatalf("create --from-file failed: %s", r.out)
 		}
-		id := extractCreateID(r.out)
+		id := extractCreateID(t, r.out)
 		got, _ := showIssue(id)["description"].(string)
 		want := strings.TrimRight(hostile, "\r\n")
 		if got != want {
@@ -124,7 +124,7 @@ func TestDinglesE2E_FromFile(t *testing.T) {
 		if r.code != 0 {
 			t.Fatalf("create --from-file - failed: %s", r.out)
 		}
-		id := extractCreateID(r.out)
+		id := extractCreateID(t, r.out)
 		got, _ := showIssue(id)["description"].(string)
 		want := strings.TrimRight(hostile, "\r\n")
 		if got != want {

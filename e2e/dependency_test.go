@@ -39,8 +39,8 @@ func showJSON(t *testing.T, r *storageRepo, id string) map[string]any {
 func TestDinglesE2E_ShowJSONIsOneDocument(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	base := extractCreateID(r.mustRun("create", "Base"))
-	dependent := extractCreateID(r.mustRun("create", "Dependent"))
+	base := extractCreateID(t, r.mustRun("create", "Base"))
+	dependent := extractCreateID(t, r.mustRun("create", "Dependent"))
 	r.mustRun("dep", "add", dependent, base)
 
 	stdout := strings.TrimSpace(r.mustRun("show", "--format", "json", dependent))
@@ -73,12 +73,11 @@ func TestDinglesE2E_ShowJSONIsOneDocument(t *testing.T) {
 func TestDinglesE2E_DepAddValidatesParent(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	// Every ticket is created before any dangling reference exists: a read
-	// warning would become the first line of the output, and extractCreateID
-	// reads the created ID from the first line only.
-	child := extractCreateID(r.mustRun("create", "Child"))
-	parent := extractCreateID(r.mustRun("create", "Parent"))
-	other := extractCreateID(r.mustRun("create", "Second child"))
+	// Every ticket is created while the repository is still clean, so the
+	// dangling reference below is the only finding in play.
+	child := extractCreateID(t, r.mustRun("create", "Child"))
+	parent := extractCreateID(t, r.mustRun("create", "Parent"))
+	other := extractCreateID(t, r.mustRun("create", "Second child"))
 
 	stdout, stderr, code := r.runSplit("dep", "add", child, "ding-ffffffff")
 	if code == 0 {
@@ -123,7 +122,7 @@ func TestDinglesE2E_DepAddValidatesParent(t *testing.T) {
 func TestDinglesE2E_DepAddRejectsSelfDependency(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Lonely"))
+	id := extractCreateID(t, r.mustRun("create", "Lonely"))
 
 	for _, args := range [][]string{
 		{"dep", "add", id, id},
@@ -152,8 +151,8 @@ func TestDinglesE2E_DepAddRejectsSelfDependency(t *testing.T) {
 func TestDinglesE2E_DepRemoveIsIdempotent(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	parent := extractCreateID(r.mustRun("create", "Parent"))
-	child := extractCreateID(r.mustRun("create", "Child"))
+	parent := extractCreateID(t, r.mustRun("create", "Parent"))
+	child := extractCreateID(t, r.mustRun("create", "Child"))
 	r.mustRun("dep", "add", child, parent)
 	r.mustRun("dep", "remove", child, parent)
 
@@ -169,7 +168,7 @@ func TestDinglesE2E_DepRemoveIsIdempotent(t *testing.T) {
 	}
 
 	// Nothing follows from a missing dependency, either.
-	absent := extractCreateID(r.mustRun("create", "Never a parent"))
+	absent := extractCreateID(t, r.mustRun("create", "Never a parent"))
 	if out, stderr, code := r.runSplit("dep", "remove", child, absent); code != 0 {
 		t.Fatalf("removing a dependency that never existed should succeed: code=%d\n%s%s", code, out, stderr)
 	}
@@ -181,8 +180,8 @@ func TestDinglesE2E_DepRemoveIsIdempotent(t *testing.T) {
 func TestDinglesE2E_ClosedTicketTakesDependencyEdits(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	parent := extractCreateID(r.mustRun("create", "Parent"))
-	child := extractCreateID(r.mustRun("create", "Closed child"))
+	parent := extractCreateID(t, r.mustRun("create", "Parent"))
+	child := extractCreateID(t, r.mustRun("create", "Closed child"))
 	r.mustRun("close", "--reason", "done", child)
 
 	r.mustRun("dep", "add", child, parent)

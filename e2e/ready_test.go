@@ -14,9 +14,9 @@ func TestDinglesE2E_ReadyIsPerPerson(t *testing.T) {
 	r.env = []string{"USER=carol"}
 	r.mustRun("init", "--mode", "branch")
 
-	alices := extractCreateID(r.mustRun("create", "--assignee", "alice", "Alice's ticket"))
-	bobs := extractCreateID(r.mustRun("create", "--assignee", "bob", "Bob's ticket"))
-	free := extractCreateID(r.mustRun("create", "Nobody's ticket yet"))
+	alices := extractCreateID(t, r.mustRun("create", "--assignee", "alice", "Alice's ticket"))
+	bobs := extractCreateID(t, r.mustRun("create", "--assignee", "bob", "Bob's ticket"))
+	free := extractCreateID(t, r.mustRun("create", "Nobody's ticket yet"))
 
 	// Default: carol's readiness. She holds nothing, so she sees the unclaimed
 	// ticket and neither colleague's.
@@ -59,10 +59,10 @@ func TestDinglesE2E_ReadyReportsMissingDependency(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
 
-	// Create first: a read warning would otherwise become the first output line
-	// and extractCreateID only reads the first line.
-	orphan := extractCreateID(r.mustRun("create", "Orphan"))
-	free := extractCreateID(r.mustRun("create", "Free"))
+	// Created before the dangling reference exists, so the stored data matches
+	// what `ready` is meant to see.
+	orphan := extractCreateID(t, r.mustRun("create", "Orphan"))
+	free := extractCreateID(t, r.mustRun("create", "Free"))
 	r.mustRun("dep", "add", "--force", orphan, "ding-ffffffff")
 
 	stdout, stderr, code := r.runSplit("ready", "--format", "json")

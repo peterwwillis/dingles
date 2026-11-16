@@ -40,7 +40,7 @@ func TestDinglesE2E_CorruptIssueFileIsReportedNotRepaired(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
 	r.mustRun("create", "--commit", "Healthy issue")
-	damagedID := extractCreateID(r.mustRun("create", "--commit", "Damaged issue"))
+	damagedID := extractCreateID(t, r.mustRun("create", "--commit", "Damaged issue"))
 
 	// The working copy is the cache the store reads, so damaging it is enough to
 	// make the ticket unreadable.
@@ -150,8 +150,8 @@ func TestDinglesE2E_DoctorDeclinesConfigRewrite(t *testing.T) {
 func TestDinglesE2E_ExpectVersionRejectsUnrepresentableValues(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Guarded work"))
-	other := extractCreateID(r.mustRun("create", "Other work"))
+	id := extractCreateID(t, r.mustRun("create", "Guarded work"))
+	other := extractCreateID(t, r.mustRun("create", "Other work"))
 	current := r.issueByID(t, id).Version
 
 	// Flags come before positionals: Go's flag package stops at the first

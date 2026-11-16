@@ -65,7 +65,7 @@ func TestDinglesE2E_EditorFormIsSectioned(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("create --edit failed: %s", out)
 		}
-		id := extractCreateID(out)
+		id := extractCreateID(t, out)
 		if id == "" {
 			t.Fatalf("could not extract issue ID from: %s", out)
 		}
@@ -84,7 +84,7 @@ func TestDinglesE2E_EditorFormIsSectioned(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("create failed: %s", out)
 		}
-		id := extractCreateID(out)
+		id := extractCreateID(t, out)
 		if id == "" {
 			t.Fatalf("could not extract issue ID from: %s", out)
 		}

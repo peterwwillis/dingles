@@ -60,7 +60,7 @@ func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 	}
 
 	createOut := run("create", "Parse Target").out
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}
@@ -174,7 +174,7 @@ func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 
 	t.Run("CloseReopenLifecycle", func(t *testing.T) {
 		createOut := run("create", "Lifecycle Target").out
-		lid := extractCreateID(createOut)
+		lid := extractCreateID(t, createOut)
 		if lid == "" {
 			t.Fatalf("Failed to extract ID from: %s", createOut)
 		}

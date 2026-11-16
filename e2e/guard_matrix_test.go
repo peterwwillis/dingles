@@ -26,12 +26,12 @@ func TestDinglesE2E_UpdateIfUnassigned(t *testing.T) {
 	actingIdentity(r, "carol")
 	r.mustRun("init", "--mode", "branch")
 
-	free := extractCreateID(r.mustRun("create", "Free work"))
+	free := extractCreateID(t, r.mustRun("create", "Free work"))
 	if out, _, code := r.runSplit("update", "--status", "in_progress", "--if-unassigned", free); code != 0 {
 		t.Fatalf("--if-unassigned must allow an unassigned ticket:\n%s", out)
 	}
 
-	held := extractCreateID(r.mustRun("create", "Held work"))
+	held := extractCreateID(t, r.mustRun("create", "Held work"))
 	r.mustRun("claim", "--assignee", "alice", held)
 
 	stdout, stderr, code := r.runSplit("update", "--status", "in_progress", "--if-unassigned", held)
@@ -56,7 +56,7 @@ func TestDinglesE2E_CloseIfUnassigned(t *testing.T) {
 	actingIdentity(r, "carol")
 	r.mustRun("init", "--mode", "branch")
 
-	id := extractCreateID(r.mustRun("create", "Held by me"))
+	id := extractCreateID(t, r.mustRun("create", "Held by me"))
 	r.mustRun("claim", "--assignee", "carol", id)
 
 	stdout, stderr, code := r.runSplit("close", "--if-unassigned", id)
@@ -85,7 +85,7 @@ func TestDinglesE2E_ClaimExpectVersion(t *testing.T) {
 	actingIdentity(r, "carol")
 	r.mustRun("init", "--mode", "branch")
 
-	id := extractCreateID(r.mustRun("create", "Versioned claim"))
+	id := extractCreateID(t, r.mustRun("create", "Versioned claim"))
 	first := r.onlyIssue(t).Version
 
 	if out, _, code := r.runSplit("claim", "--assignee", "alice", "--expect-version", strconv.Itoa(first), id); code != 0 {
@@ -127,7 +127,7 @@ func TestDinglesE2E_CloseExpectVersion(t *testing.T) {
 	actingIdentity(r, "carol")
 	r.mustRun("init", "--mode", "branch")
 
-	id := extractCreateID(r.mustRun("create", "Versioned close"))
+	id := extractCreateID(t, r.mustRun("create", "Versioned close"))
 	current := r.onlyIssue(t).Version
 
 	stale := strconv.Itoa(current + 1)
@@ -158,7 +158,7 @@ func TestDinglesE2E_HolderClosesOwnWork(t *testing.T) {
 	actingIdentity(r, "carol")
 	r.mustRun("init", "--mode", "branch")
 
-	id := extractCreateID(r.mustRun("create", "My ticket"))
+	id := extractCreateID(t, r.mustRun("create", "My ticket"))
 	if out, _, code := r.runSplit("claim", "--assignee", "carol", id); code != 0 {
 		t.Fatalf("claim as the acting identity should work:\n%s", out)
 	}
@@ -178,7 +178,7 @@ func TestDinglesE2E_ForeignHolderWithMatchingVersion(t *testing.T) {
 	actingIdentity(r, "carol")
 	r.mustRun("init", "--mode", "branch")
 
-	id := extractCreateID(r.mustRun("create", "Alice's ticket"))
+	id := extractCreateID(t, r.mustRun("create", "Alice's ticket"))
 	r.mustRun("claim", "--assignee", "alice", id)
 	current := r.onlyIssue(t).Version
 

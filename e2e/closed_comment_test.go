@@ -55,7 +55,7 @@ func TestDinglesE2ECommentOnClosedIssue(t *testing.T) {
 	if !strings.Contains(createOut, "Created issue") {
 		t.Fatalf("Create failed: %s", createOut)
 	}
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("could not extract issue ID from: %s", createOut)
 	}

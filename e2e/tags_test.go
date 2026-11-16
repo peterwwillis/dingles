@@ -37,7 +37,7 @@ func (r *storageRepo) tagsOf(t *testing.T, id string) []string {
 func TestDinglesE2E_TagsFlagCanClear(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "--tags", "alpha, beta", "Tagged work"))
+	id := extractCreateID(t, r.mustRun("create", "--tags", "alpha, beta", "Tagged work"))
 
 	if got := r.tagsOf(t, id); len(got) != 2 || got[0] != "alpha" || got[1] != "beta" {
 		t.Fatalf("create stored tags %v, want [alpha beta]", got)
@@ -74,7 +74,7 @@ func TestDinglesE2E_TagsFlagCanClear(t *testing.T) {
 func TestDinglesE2E_EditorCanClearEveryTag(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "--tags", "one, two, three", "Editor tags"))
+	id := extractCreateID(t, r.mustRun("create", "--tags", "one, two, three", "Editor tags"))
 
 	clearTags := filepath.Join(t.TempDir(), "clear-tags.sh")
 	script := "#!/bin/sh\nsed -i -E '/:tags>>>$/{n;s/.*//}' \"$1\"\n"

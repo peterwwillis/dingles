@@ -374,7 +374,7 @@ func TestDinglesE2E_BranchModeIsolation(t *testing.T) {
 	}
 
 	createOut = r.mustRun("create", "--commit", "Committed issue")
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("could not read the issue id from: %s", createOut)
 	}
@@ -496,7 +496,7 @@ func TestDinglesE2E_AutoFetchRefreshesWithoutLosingLocalWork(t *testing.T) {
 	r.mustGit("push", "origin", "main")
 
 	createOut := r.mustRun("create", "--commit", "--sync", "Shared issue")
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("could not read the issue id from: %s", createOut)
 	}

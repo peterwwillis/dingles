@@ -11,7 +11,7 @@ import (
 func TestDinglesE2E_OpenAliasReopens(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Reopen me"))
+	id := extractCreateID(t, r.mustRun("create", "Reopen me"))
 
 	r.mustRun("close", "--reason", "done for now", id)
 	if got, _ := r.issueFields(t, id)["status"].(string); got != "closed" {
@@ -38,7 +38,7 @@ func TestDinglesE2E_OpenAliasReopens(t *testing.T) {
 func TestDinglesE2E_AliasRejectsConflictingStatus(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Contradict me"))
+	id := extractCreateID(t, r.mustRun("create", "Contradict me"))
 
 	for _, args := range [][]string{
 		{"close", "--status", "open", id},
@@ -72,7 +72,7 @@ func TestDinglesE2E_AliasRejectsConflictingStatus(t *testing.T) {
 func TestDinglesE2E_CloseAliasEnforcesClosedUnderEdit(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Edit while closing"))
+	id := extractCreateID(t, r.mustRun("create", "Edit while closing"))
 	r.env = []string{"EDITOR=true"}
 
 	r.mustRun("close", "--edit", "--title", "Edited while closing", "--reason", "tidy up", id)
@@ -95,7 +95,7 @@ func TestDinglesE2E_CloseAliasEnforcesClosedUnderEdit(t *testing.T) {
 func TestDinglesE2E_CloseForceKeepsClosedAt(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Close me twice"))
+	id := extractCreateID(t, r.mustRun("create", "Close me twice"))
 
 	r.mustRun("close", "--reason", "first", id)
 	first, _ := r.issueFields(t, id)["closed_at"].(string)

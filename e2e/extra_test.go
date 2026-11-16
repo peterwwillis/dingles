@@ -8,17 +8,61 @@ import (
 	"testing"
 )
 
-func extractCreateID(out string) string {
-	lines := strings.Split(out, "\n")
-	if len(lines) == 0 {
-		return ""
+// extractCreateID returns the ID `create` reported.
+//
+// It scans every line, because a read-time warning (a dangling dependency, a
+// stale storage mode) is printed on stderr before `Created issue ding-…` and so
+// becomes the first line of the combined output; reading only the first line
+// silently returned an empty ID and the test then failed somewhere else with
+// `invalid issue ID ""`. Nothing found is a hard failure here, where the
+// output is still available to show.
+func extractCreateID(t *testing.T, out string) string {
+	t.Helper()
+	const prefix = "Created issue "
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if name, ok := strings.CutPrefix(trimmed, prefix); ok {
+			return strings.TrimSpace(name)
+		}
 	}
-	first := strings.TrimSpace(lines[0])
-	prefix := "Created issue "
-	if strings.HasPrefix(first, prefix) {
-		return strings.TrimSpace(strings.TrimPrefix(first, prefix))
-	}
+	t.Fatalf("create printed no %q line:\n%s", strings.TrimSpace(prefix), out)
 	return ""
+}
+
+// TestExtractCreateIDSkipsWarningLines pins the helper's contract: the ID is
+// found on whichever line carries it, whatever warning came first.
+func TestExtractCreateIDSkipsWarningLines(t *testing.T) {
+	tests := []struct {
+		name string
+		out  string
+		want string
+	}{
+		{
+			name: "clean output",
+			out:  "Created issue ding-1a2b3c4d\nWarning: Issue changes are local.\n",
+			want: "ding-1a2b3c4d",
+		},
+		{
+			name: "warning before the ID",
+			out: "[WARN] dependency ding-ffffffff does not exist\n" +
+				"  fix: dingles dep add ... or --force\n" +
+				"Created issue ding-1a2b3c4d\nWarning: Issue changes are local.\n",
+			want: "ding-1a2b3c4d",
+		},
+		{
+			name: "indented line",
+			out:  "\n   Created issue ding-1a2b3c4d   \n",
+			want: "ding-1a2b3c4d",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := extractCreateID(t, test.out); got != test.want {
+				t.Errorf("extractCreateID(%q) = %q, want %q", test.out, got, test.want)
+			}
+		})
+	}
 }
 
 func TestDinglesE2EUpdateFields(t *testing.T) {
@@ -56,14 +100,14 @@ func TestDinglesE2EUpdateFields(t *testing.T) {
 
 	run("init")
 	createOut := run("create", "Original Title")
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}
 
 	// The parent must be a ticket that exists, and a ticket cannot be its own
 	// parent (decision 17).
-	parentID := extractCreateID(run("create", "Parent Title"))
+	parentID := extractCreateID(t, run("create", "Parent Title"))
 	if parentID == "" {
 		t.Fatal("Failed to create the parent ticket")
 	}
@@ -123,7 +167,7 @@ func TestDinglesE2EReopenViaStatus(t *testing.T) {
 
 	run("init")
 	createOut := run("create", "Lifecycle")
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}
@@ -178,7 +222,7 @@ func TestDinglesE2EReopenViaStatusWithoutForce(t *testing.T) {
 
 	run("init")
 	createOut := run("create", "Reopen without force")
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}
@@ -233,9 +277,9 @@ func TestDinglesE2ECircularDep(t *testing.T) {
 	runGit("commit", "--allow-empty", "-m", "Initial")
 
 	run("init")
-	a := extractCreateID(run("create", "A"))
-	b := extractCreateID(run("create", "B"))
-	c := extractCreateID(run("create", "C"))
+	a := extractCreateID(t, run("create", "A"))
+	b := extractCreateID(t, run("create", "B"))
+	c := extractCreateID(t, run("create", "C"))
 
 	run("dep", "add", b, a)
 	run("dep", "add", c, b)
@@ -280,8 +324,8 @@ func TestDinglesE2EDepRemove(t *testing.T) {
 	runGit("commit", "--allow-empty", "-m", "Initial")
 
 	run("init")
-	parent := extractCreateID(run("create", "Parent"))
-	child := extractCreateID(run("create", "Child"))
+	parent := extractCreateID(t, run("create", "Parent"))
+	child := extractCreateID(t, run("create", "Child"))
 
 	addOut := run("dep", "add", child, parent)
 	if !strings.Contains(addOut, "Added dependency") {
@@ -333,7 +377,7 @@ func TestDinglesE2EClosedUpdateNeedsNoForce(t *testing.T) {
 	runGit("commit", "--allow-empty", "-m", "Initial")
 
 	run("init")
-	id := extractCreateID(run("create", "Closed Issue"))
+	id := extractCreateID(t, run("create", "Closed Issue"))
 	run("close", "--reason", "done", id)
 
 	// Closed is a state, not a lock (decision 21): the edit lands without

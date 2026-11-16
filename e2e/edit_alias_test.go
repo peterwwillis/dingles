@@ -62,7 +62,7 @@ func TestDinglesE2E_EditAlias(t *testing.T) {
 	}
 
 	createOut := run(nil, "create", "Edit Alias Target").out
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}

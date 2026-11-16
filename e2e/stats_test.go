@@ -21,9 +21,9 @@ func TestDinglesE2E_StatsFourCounts(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
 	r.mustRun("create", "Stays open")
-	claimed := extractCreateID(r.mustRun("create", "Work in flight"))
+	claimed := extractCreateID(t, r.mustRun("create", "Work in flight"))
 	r.mustRun("claim", claimed)
-	done := extractCreateID(r.mustRun("create", "Finished"))
+	done := extractCreateID(t, r.mustRun("create", "Finished"))
 	r.mustRun("close", done)
 
 	stdout := r.mustRun("stats")
@@ -45,9 +45,9 @@ func TestDinglesE2E_StatsJSON(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
 	r.mustRun("create", "Stays open")
-	claimed := extractCreateID(r.mustRun("create", "Work in flight"))
+	claimed := extractCreateID(t, r.mustRun("create", "Work in flight"))
 	r.mustRun("claim", claimed)
-	done := extractCreateID(r.mustRun("create", "Finished"))
+	done := extractCreateID(t, r.mustRun("create", "Finished"))
 	r.mustRun("close", done)
 
 	stdout, stderr, code := r.runSplit("stats", "--format", "json")

@@ -12,8 +12,8 @@ import (
 func TestDinglesE2E_ShowRendersEveryField(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	blocker := extractCreateID(r.mustRun("create", "Blocker"))
-	id := extractCreateID(r.mustRun("create", "Everything",
+	blocker := extractCreateID(t, r.mustRun("create", "Blocker"))
+	id := extractCreateID(t, r.mustRun("create", "Everything",
 		"--priority", "2", "--assignee", "alice",
 		"--depends-on", blocker, "--tags", "ui,api",
 		"--description", "the body"))
@@ -54,8 +54,8 @@ func TestDinglesE2E_ShowRendersEveryField(t *testing.T) {
 func TestDinglesE2E_ShowWarnsMissingDependency(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	blocker := extractCreateID(r.mustRun("create", "Blocker"))
-	dependent := extractCreateID(r.mustRun("create", "Dependent", "--depends-on", blocker))
+	blocker := extractCreateID(t, r.mustRun("create", "Blocker"))
+	dependent := extractCreateID(t, r.mustRun("create", "Dependent", "--depends-on", blocker))
 	r.mustRun("delete", "--force", blocker)
 
 	stdout, stderr, code := r.runSplit("show", dependent)
@@ -79,8 +79,8 @@ func TestDinglesE2E_ShowWarnsMissingDependency(t *testing.T) {
 func TestDinglesE2E_ShowJSONStaysParseableWithWarnings(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	blocker := extractCreateID(r.mustRun("create", "Blocker"))
-	dependent := extractCreateID(r.mustRun("create", "Dependent", "--depends-on", blocker))
+	blocker := extractCreateID(t, r.mustRun("create", "Blocker"))
+	dependent := extractCreateID(t, r.mustRun("create", "Dependent", "--depends-on", blocker))
 	r.mustRun("delete", "--force", blocker)
 
 	stdout, stderr, code := r.runSplit("show", "--format", "json", dependent)

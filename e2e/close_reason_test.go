@@ -30,7 +30,7 @@ func (r *storageRepo) issueFields(t *testing.T, id string) map[string]any {
 func TestDinglesE2E_UpdateStatusClosedRecordsReason(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Reasoned close"))
+	id := extractCreateID(t, r.mustRun("create", "Reasoned close"))
 
 	r.mustRun("update", "--status", "closed", "--reason", "shipped in v2.3.0", id)
 
@@ -60,7 +60,7 @@ func TestDinglesE2E_UpdateStatusClosedRecordsReason(t *testing.T) {
 func TestDinglesE2E_ReasonRequiresClosedStatus(t *testing.T) {
 	r := newStorageRepo(t)
 	r.mustRun("init", "--mode", "branch")
-	id := extractCreateID(r.mustRun("create", "Reason without close"))
+	id := extractCreateID(t, r.mustRun("create", "Reason without close"))
 
 	for _, args := range [][]string{
 		{"update", "--reason", "why", id},

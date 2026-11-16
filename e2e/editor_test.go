@@ -63,7 +63,7 @@ func TestDinglesE2E_EditorWithArguments(t *testing.T) {
 	}
 
 	createOut := run(nil, "create", "--priority", "2", "Editor Args Target").out
-	id := extractCreateID(createOut)
+	id := extractCreateID(t, createOut)
 	if id == "" {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}
