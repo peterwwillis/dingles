@@ -62,7 +62,9 @@ dingles update --status open ding-abc123
 | `dingles edit <id>` | Edit an issue in $EDITOR (alias of `update --edit`) |
 | `dingles close <id>` | Close an issue (alias of `update --status closed`) |
 | `dingles open <id>` | Reopen an issue (alias of `update --status open`) |
-| `dingles claim <id>` | Claim an issue (mark in_progress) |
+| `dingles assign <id> [user]` | Set who holds an issue (`--none` to clear) |
+| `dingles unassign <id>` | Unassign an issue (alias of `assign --none`) |
+| `dingles claim <id>` | Claim an issue (assign to yourself, mark in_progress) |
 | `dingles ready [--assignee <who>]` | List the work you can start: open, unblocked, and not held by somebody else |
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
 | `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
@@ -156,6 +158,26 @@ Options:
   --force               Take the issue over even if someone else holds it
   --edit                Open editor to edit full issue
 ```
+
+### Assign Options
+
+```bash
+dingles assign [options] <issue-id> [user]
+
+Options:
+  --none                 Unassign the issue
+  --if-unassigned        Refuse if the issue already has an assignee
+  --expect-version int   Refuse unless the issue is at this version
+  --commit               Auto-commit changes
+  --sync                 Commit and push changes
+  --force                Take the issue over even if someone else holds it
+```
+
+`dingles assign <id>` assigns to you, `dingles assign <id> alice` to alice, and
+`dingles assign --none <id>` (or `dingles unassign <id>`) leaves it held by
+nobody. Assigning changes the holder only: it never moves the status, so
+assigning a closed ticket leaves it closed. `claim` is the combination — assign
+to yourself *and* `update --status in_progress` — in one write.
 
 ### Claim Options
 
@@ -263,7 +285,8 @@ dingles update --status <open|in_progress|closed> [options] <issue-id>
 
 `claim`, `close` and `open` remain the shorthands for "start work", "finish
 work" and "this came back", and each is the `update` call with the status
-preset. Entering `closed` stamps `closed_at` and records `--reason`; leaving
+preset. `assign` is the exception that is not a transition at all: it changes
+who holds the ticket and nothing else. Entering `closed` stamps `closed_at` and records `--reason`; leaving
 `closed` clears both.
 
 Closed is a state, not a lock: an issue can be edited, commented on, and have
@@ -524,7 +547,7 @@ commands run and commits them itself when configured to:
 ## Environment Variables
 
 - `DINGLES_DIR` - Override the `.dingles` directory location
-- `USER` - Used as default assignee for `claim` command
+- `USER` - Used as the default assignee for `claim` and `assign`, and as the acting identity for the ownership guard
 
 ## Configuration
 

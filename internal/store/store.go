@@ -25,6 +25,10 @@ type Store interface {
 	// leaves closed drops the reason it no longer has (applyStatusFields).
 	UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool) (*types.Issue, error)
 	DeleteIssue(id string, force bool) error
+	// AssignIssue sets who holds the issue. An empty assignee unassigns it:
+	// unlike UpdateIssueWithComment, where an empty field means "unchanged",
+	// this call has one job and therefore no ambiguity to resolve (decision 14).
+	AssignIssue(id, assignee string, force bool) (*types.Issue, error)
 	ClaimIssue(id, assignee string, force bool) (*types.Issue, error)
 	ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error)
 

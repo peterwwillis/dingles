@@ -352,6 +352,29 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	return issue, c.persist("dingles: "+action+" issue "+issue.ID, autoCommit)
 }
 
+// Assign hands the issue to assignee, or unassigns it when assignee is empty.
+//
+// Decision 14 makes this the one ownership write: claim is assignment to the
+// caller plus the in_progress transition, and unassign is assignment to
+// nobody. The ownership guard still applies, so taking a ticket away from its
+// holder needs --force.
+func (c *CLI) Assign(id, assignee string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.checkGuard(id, force); err != nil {
+		return nil, err
+	}
+
+	issue, err := c.store.AssignIssue(id, assignee, force)
+	if err != nil {
+		return nil, err
+	}
+
+	action := "assign"
+	if assignee == "" {
+		action = "unassign"
+	}
+	return issue, c.persist("dingles: "+action+" issue "+issue.ID, autoCommit)
+}
+
 func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {
 	if err := c.checkGuard(id, force); err != nil {
 		return nil, err

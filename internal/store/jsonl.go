@@ -416,6 +416,31 @@ func (s *JSONLStore) ClaimIssue(id, assignee string, force bool) (*types.Issue, 
 
 // ClaimIssueWithComment claims the issue and appends a comment as a single
 // atomic write: either both land or neither does.
+// AssignIssue sets the holder, or clears it when assignee is empty.
+//
+// Ownership is the only thing it touches: a closed ticket keeps its status
+// (decision 21), and reopening stays an explicit `--status`. force is part of
+// the shared mutation signature and is unused here: whether the caller is
+// allowed to reassign somebody else's ticket is decided by the ownership guard
+// before the write, like every other mutation.
+func (s *JSONLStore) AssignIssue(id, assignee string, force bool) (*types.Issue, error) {
+	issue, err := s.GetIssue(id)
+	if err != nil {
+		return nil, err
+	}
+
+	issue.Assignee = assignee
+	issue.UpdatedAt = time.Now().UTC()
+	issue.Version++
+	issue.Hash = issue.CalculateHash()
+
+	if err := s.appendEvent("update", issue, nil); err != nil {
+		return nil, err
+	}
+
+	return issue, nil
+}
+
 func (s *JSONLStore) ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {

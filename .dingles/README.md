@@ -6,7 +6,8 @@
 
 - `dingles ready` - Check for ready work
 - `dingles create --commit --description "Details" --priority 0 "Title"` - Create issue and commit to Git
-- `dingles claim <id>` - Claim an issue
+- `dingles claim <id>` - Claim an issue (assign to yourself and start it)
+- `dingles assign <id> [user]` / `dingles unassign <id>` - Set or clear the holder without changing status
 - `dingles update --comment "progress update" <id>` - Add a progress comment
 - `dingles close --reason "Done" <id>` - Close issue when done
 - `dingles update --status open <id>` - Change status (also in_progress, closed)
@@ -60,7 +61,7 @@
 
 - Use dingles for ALL task tracking
 - Create issues when discovering new work.
-- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set priority with `dingles update --priority`.
+- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set the holder with `dingles assign <id> [user]` or `dingles unassign <id>`, and priority with `dingles update --priority`.
 - Use `dingles ready` before asking "what should I work on?"
 - Use `--depends-on` to link discovered work and prevent duplicating effort.
 - Add progress comments as work proceeds with `dingles update --comment`.

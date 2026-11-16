@@ -60,6 +60,8 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--tags`, `--status`, `--reason`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | every `update` flag, plus `--reason`; a contradicting `--status` is refused | N/A | `--commit`, `--sync` |
 | `open` | every `update` flag; a contradicting `--status` is refused | N/A | `--commit`, `--sync` |
+| `assign` | `--none`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force`; positionals are `<id> [user]` | N/A | `--commit`, `--sync` |
+| `unassign` | every `assign` flag (alias of `assign --none`) | N/A | `--commit`, `--sync` |
 | `claim` | `--assignee`, `--comment`, `--comment-file`, `--from-file`, `--author`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `ready` | `--format`, `--quiet`, `--assignee` | `table`, `json` | N/A |
 | `stats` | None | Text | N/A |
@@ -70,6 +72,15 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `compact` | `--commit`, `--quiet` | Text | `--commit` |
 | `merge` | `--dry-run`, `--commit` | Text | `--commit` |
 | `hooks` | `--shared` | Text | N/A |
+
+**Ownership is not a transition** (`e2e/assign_test.go`): `assign <id>` gives the
+ticket to `$USER`, `assign <id> <user>` to that user, `--none`/`unassign` leaves
+it held by nobody, and none of them moves the status — assigning a closed ticket
+keeps it closed, and unassigning an `in_progress` ticket keeps it in progress.
+The identity that has to pass the guard is the *caller's*, not the target's: the
+holder may hand its ticket to somebody else, while taking a foreign ticket still
+needs `--force`. `--none` together with a user, and a wrong positional count, are
+usage errors.
 
 **Clearing a list field** (`e2e/tags_test.go`): `--tags ""` reaches the store
 and clears, while an `update` that never mentions `--tags` leaves the list

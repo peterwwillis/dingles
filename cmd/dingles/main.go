@@ -54,6 +54,7 @@ var (
 	flagCommentFile string
 	flagFromFile    string
 	flagAuthor      string
+	flagNone        bool
 
 	// Ownership conditions shared by the mutating commands.
 	flagIfUnassigned  bool
@@ -667,10 +668,45 @@ command: closed -> open, in_progress -> open, open -> in_progress, etc.
 Example:
   dingles update --status open ding-abc123
 `)
+	case "assign":
+		fmt.Print(`Usage: dingles assign [options] <issue-id> [user]
+
+Set who holds an issue.
+
+  dingles assign <issue-id>          assign to yourself
+  dingles assign <issue-id> <user>   assign to that user
+  dingles assign --none <issue-id>   unassign
+  dingles unassign <issue-id>        same as --none
+
+Options:
+  --none                 Unassign the issue
+  --if-unassigned        Refuse if the issue already has an assignee
+  --expect-version int   Refuse unless the issue is at this version
+  --commit               Auto-commit changes
+  --sync                 Commit and push changes
+  --force                Take the issue over even if someone else holds it
+
+Assigning changes the holder, not the status: 'dingles claim' is assignment
+to yourself plus the in_progress transition.
+
+Example:
+  dingles assign ding-abc123
+  dingles assign ding-abc123 alice
+  dingles unassign ding-abc123
+`)
+	case "unassign":
+		fmt.Print(`Usage: dingles unassign [options] <issue-id>
+
+Unassign an issue. This is the alias of 'dingles assign --none <issue-id>':
+every assign option applies.
+
+Example:
+  dingles unassign ding-abc123
+`)
 	case "claim":
 		fmt.Print(`Usage: dingles claim [options] <issue-id>
 
-Claim an issue (marks it as in_progress and assigns it).
+Claim an issue: assign it to yourself and move it to in_progress.
 
 Options:
   --assignee string      Assignee (default: current user)
@@ -930,6 +966,14 @@ func run() error {
 	case "reopen":
 		// Removed in favour of a general status transition (ding-dc18dec7).
 		return fmt.Errorf("'reopen' was removed: use 'dingles update --status open <issue-id>' instead")
+	case "assign":
+		return cmdAssign()
+	case "unassign":
+		// 'dingles unassign <id>' is the alias of 'dingles assign --none <id>':
+		// unassigning is the one assignment whose argument is the absence of a
+		// user, which reads badly as a positional (decision 14).
+		os.Args = append([]string{os.Args[0], "assign", "--none"}, os.Args[2:]...)
+		return cmdAssign()
 	case "claim":
 		return cmdClaim()
 	case "ready":
@@ -1473,8 +1517,9 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 		"layout is an implementation detail; hand-handling it corrupts state.\n\n" +
 		"**State changes:** `claim` moves an issue to in_progress, `close` closes it,\n" +
 		"and every other transition — including reopening — is\n" +
-		"`dingles update --status <open|in_progress|closed>`. Set priority with\n" +
-		"`dingles update --priority`, reassign with `dingles claim --assignee`.\n" +
+		"`dingles update --status <open|in_progress|closed>`. Set the holder with\n" +
+		"`dingles assign <id> [user]` (or `dingles unassign <id>`), set priority with\n" +
+		"`dingles update --priority`.\n" +
 		"A ticket another assignee holds is refused, not silently taken over: use\n" +
 		"`--force` to take it over deliberately.\n\n" +
 		"**The issue working copy is a cache.** `.dingles/issues/` and\n" +
@@ -1490,7 +1535,8 @@ func getDingablesReadme() string {
 		"## Quick Start\n\n" +
 		"- `dingles ready` - Check for ready work\n" +
 		"- `dingles create --commit --description \"Details\" --priority 0 \"Title\"` - Create issue and commit to Git\n" +
-		"- `dingles claim <id>` - Claim an issue\n" +
+		"- `dingles claim <id>` - Claim an issue (assign to yourself and start it)\n" +
+		"- `dingles assign <id> [user]` / `dingles unassign <id>` - Set or clear the holder without changing status\n" +
 		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
 		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n" +
 		"- `dingles update --status open <id>` - Change status (also in_progress, closed)\n\n" +
@@ -1535,7 +1581,7 @@ func getDingablesReadme() string {
 		"## Rules\n\n" +
 		"- Use dingles for ALL task tracking\n" +
 		"- Create issues when discovering new work.\n" +
-		"- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set priority with `dingles update --priority`.\n" +
+		"- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set the holder with `dingles assign <id> [user]` or `dingles unassign <id>`, and priority with `dingles update --priority`.\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
@@ -2121,6 +2167,78 @@ func parseStatusFlag(arg string) (name, value string, hasValue, ok bool) {
 		return prefix, strings.TrimPrefix(arg, prefix+"="), true, true
 	}
 	return "", "", false, false
+}
+
+func cmdAssign() error {
+	flagAssign := flag.NewFlagSet("assign", flag.ExitOnError)
+	flagAssign.BoolVar(&flagNone, "none", false, "Unassign the issue")
+	flagAssign.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
+	flagAssign.BoolVar(&flagForce, "force", false, "Take the issue over even if someone else holds it")
+	flagAssign.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagAssign.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
+	flagAssign.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
+
+	flagAssign.Usage = func() {
+		fmt.Println("Usage: dingles assign [options] <issue-id> [user]")
+		fmt.Println("\nSet who holds the issue. With no user it is assigned to you;")
+		fmt.Println("with --none (or the unassign alias) it is assigned to nobody.")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --none                 Unassign the issue")
+		fmt.Println("  --if-unassigned        Refuse if the issue already has an assignee")
+		fmt.Println("  --expect-version int   Refuse unless the issue is at this version")
+		fmt.Println("  --commit               Auto-commit changes")
+		fmt.Println("  --sync                 Commit and push changes")
+		fmt.Println("  --force                Take the issue over even if someone else holds it")
+	}
+	parseCommandArgs(flagAssign, os.Args[2:])
+	if err := validateExpectVersion(flagAssign); err != nil {
+		return err
+	}
+
+	// assign takes an optional second positional, so it cannot use the fixed-arity
+	// helper: 1 argument is the issue, 2 are the issue and the user.
+	if flagAssign.NArg() < 1 || flagAssign.NArg() > 2 {
+		return fmt.Errorf("assign takes an issue ID and an optional user: dingles assign <issue-id> [user]")
+	}
+	if flagNone && flagAssign.NArg() > 1 {
+		return fmt.Errorf("assign --none takes no user: --none already means no one holds it")
+	}
+
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	issueID := flagAssign.Arg(0)
+	assignee := ""
+	switch {
+	case flagNone:
+		// Unassignment is the one form that carries an empty assignee.
+	case flagAssign.NArg() == 2:
+		assignee = flagAssign.Arg(1)
+	default:
+		assignee = currentAuthor()
+	}
+
+	// The caller is $USER, not the target: handing your own ticket to somebody
+	// else is yours to do, while taking theirs needs --force. (`claim` is the
+	// one command where --assignee names the caller, and it does its own guard.)
+	applyOwnershipGuard(cli, "")
+
+	issue, err := cli.Assign(issueID, assignee, flagAutoCommit, flagForce)
+	if err != nil {
+		return err
+	}
+
+	if issue.Assignee == "" {
+		info("Unassigned issue %s", issue.ID)
+	} else {
+		info("Assigned issue %s to %s", issue.ID, issue.Assignee)
+	}
+
+	finishChange(cli)
+
+	return nil
 }
 
 func cmdClaim() error {
@@ -2778,7 +2896,10 @@ Commands:
   show              Show issue details
   update            Update an issue
   edit              Edit an issue in $EDITOR (alias of 'update --edit')
-  close             Close an issue
+  close             Close an issue (alias of 'update --status closed')
+  open              Reopen an issue (alias of 'update --status open')
+  assign            Set who holds an issue ('assign <id> [user]', --none to clear)
+  unassign          Unassign an issue (alias of 'assign --none')
   claim             Claim an issue (mark as in_progress)
   ready             List issues with no open dependencies
   status            Report issue-storage health (read-only)
