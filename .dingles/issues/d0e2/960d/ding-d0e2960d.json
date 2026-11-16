@@ -4,10 +4,12 @@
   "description": "Decisions 10 and 12. close and open call the update path with a preset status, accept update's options, reject a conflicting --status, enforce closed status under --edit, and close --force stops restamping closed_at unless the reason differs.",
   "type": "task",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-12T18:03:30.951557877Z",
-  "updated_at": "2026-11-16T07:56:15.761737157Z",
-  "version": 2,
-  "hash": "ff97d8d226e5c22fe56e8dda2083eecb1b6b952ae53bf68e853acb33986a1353"
+  "updated_at": "2026-11-16T08:03:33.807346991Z",
+  "closed_at": "2026-11-16T08:03:33.80734663Z",
+  "closed_reason": "close/open are update --status presets; CLI.Close and store.CloseIssue removed; conflicting --status refused; close --edit stays closed; close --force no longer restamps closed_at.",
+  "version": 3,
+  "hash": "bf513bfc237b703a345d9228849b1ce4fe8bcc45fa74068c9ddb7f7102c2e3c8"
 }
