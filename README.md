@@ -145,6 +145,7 @@ Options:
   --depends-on string   Comma-separated dependency IDs
   --tags string         Comma-separated tags (an empty value clears them)
   --status string       New status (open, in_progress, closed)
+  --reason string       Close reason (requires --status closed)
   --comment string      Add a progress comment
   --comment-file string Read comment from a file ('-' for stdin)
   --author string       Comment author (defaults to $USER)

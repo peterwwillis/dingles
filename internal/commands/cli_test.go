@@ -117,7 +117,7 @@ func TestCLI_Update_AllFields(t *testing.T) {
 	created, _ := cli.Create("Original", "desc", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
 	priority := 2
-	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", "parent-123", string(types.TypeBug), &priority, nil, nil, "", "", "", false, false)
+	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", "parent-123", string(types.TypeBug), &priority, nil, nil, "", "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestCLI_Update_ClosedIssueIsNotLocked(t *testing.T) {
 		t.Fatalf("close failed: %v", err)
 	}
 
-	updated, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "post-close note", "bob", false, false)
+	updated, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "", "post-close note", "bob", false, false)
 	if err != nil {
 		t.Fatalf("editing a closed issue should work: %v", err)
 	}
@@ -187,7 +187,7 @@ func TestCLI_CloseAndReopen(t *testing.T) {
 		t.Error("closed_at should be set")
 	}
 
-	reopened, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", false, false)
+	reopened, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("reopen via update --status failed: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestCLI_UpdateStatusTransitions(t *testing.T) {
 	if _, err := cli.Claim(created.ID, "alice", "", "", false, false); err != nil {
 		t.Fatalf("claim failed: %v", err)
 	}
-	backToOpen, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", false, false)
+	backToOpen, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("in_progress -> open failed: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestCLI_UpdateStatusTransitions(t *testing.T) {
 		t.Errorf("status: got %s, want open", backToOpen.Status)
 	}
 
-	closed, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusClosed), "", "", false, false)
+	closed, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusClosed), "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("open -> closed failed: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestCLI_UpdateStatusTransitions(t *testing.T) {
 	}
 
 	// A status change and a comment land in one write.
-	inProgress, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusInProgress), "restarting", "bob", false, false)
+	inProgress, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusInProgress), "", "restarting", "bob", false, false)
 	if err != nil {
 		t.Fatalf("closed -> in_progress failed: %v", err)
 	}
@@ -243,11 +243,47 @@ func TestCLI_UpdateStatusTransitions(t *testing.T) {
 	}
 }
 
+// TestCLI_UpdateWithReason verifies `update --status closed --reason ...`
+// records the reason, and that a reason without the closed status is refused
+// rather than stored in a field the reopen would clear (ding-dfee227c).
+func TestCLI_UpdateWithReason(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Reasoned", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+
+	if _, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, "", "because", "", "", false, false); err == nil {
+		t.Fatal("a reason without --status closed should be refused")
+	}
+	if _, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusInProgress), "because", "", "", false, false); err == nil {
+		t.Fatal("a reason must not be accepted for a non-closed status")
+	}
+
+	closed, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusClosed), "shipped in v2", "done", "alice", false, false)
+	if err != nil {
+		t.Fatalf("update --status closed --reason failed: %v", err)
+	}
+	if closed.Status != types.StatusClosed || closed.ClosedReason != "shipped in v2" {
+		t.Errorf("got status=%s reason=%q", closed.Status, closed.ClosedReason)
+	}
+	if closed.ClosedAt == nil {
+		t.Error("closed_at should be stamped")
+	}
+
+	// Leaving closed drops the reason, so it cannot come back attached to an
+	// open ticket.
+	reopened, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", "", false, false)
+	if err != nil {
+		t.Fatalf("reopen failed: %v", err)
+	}
+	if reopened.ClosedReason != "" || reopened.ClosedAt != nil {
+		t.Errorf("reopen should clear the close metadata, got reason=%q", reopened.ClosedReason)
+	}
+}
+
 func TestCLI_UpdateInvalidStatus(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Invalid status", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	_, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, "bogus", "", "", false, false)
+	_, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, "bogus", "", "", "", false, false)
 	if err == nil {
 		t.Fatal("expected invalid status to be rejected")
 	}
@@ -676,7 +712,7 @@ func TestCLI_UpdateWithComment(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Update + Comment", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	issue, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "Started work", "alice", false, false)
+	issue, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "", "Started work", "alice", false, false)
 	if err != nil {
 		t.Fatalf("Update with comment failed: %v", err)
 	}
@@ -698,7 +734,7 @@ func TestCLI_AddComment_Only(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Comment Only", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	issue, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, "", "Just a comment", "bob", false, false)
+	issue, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, "", "", "Just a comment", "bob", false, false)
 	if err != nil {
 		t.Fatalf("Update with only comment failed: %v", err)
 	}
@@ -756,7 +792,7 @@ func TestCLI_Update_AllOrNothing(t *testing.T) {
 
 	// A rejected field change + comment must apply nothing: the write is one
 	// atomic update, not a field write followed by a comment.
-	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", ptrInt(99), nil, nil, "", "should not land", "bob", false, true); err == nil {
+	if _, err := cli.Update(created.ID, "New Title", "", "", "", "", ptrInt(99), nil, nil, "", "", "should not land", "bob", false, true); err == nil {
 		t.Fatal("expected error for invalid priority")
 	}
 	issue, err := cli.GetIssue(created.ID)
@@ -914,15 +950,15 @@ func TestCLI_ClaimGuardCoversUpdateAndClose(t *testing.T) {
 
 	t.Run("StartingIsGuarded", func(t *testing.T) {
 		cli, id := newClaimed(t)
-		if _, err := cli.Update(id, "", "", "", "", "", nil, nil, nil, string(types.StatusInProgress), "", "", false, false); err == nil {
+		if _, err := cli.Update(id, "", "", "", "", "", nil, nil, nil, string(types.StatusInProgress), "", "", "", false, false); err == nil {
 			t.Fatal("bob must not be able to start alice's ticket")
 		}
 		// An ordinary field edit is guarded too: decision 13 has no "field
 		// edits are not a takeover" exemption (ding-f08d45b1).
-		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, false); err == nil {
+		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", "", false, false); err == nil {
 			t.Fatal("bob must not be able to edit alice's ticket")
 		}
-		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, true); err != nil {
+		if _, err := cli.Update(id, "New title", "", "", "", "", nil, nil, nil, "", "", "", "", false, true); err != nil {
 			t.Fatalf("--force should allow the edit: %v", err)
 		}
 	})
@@ -985,7 +1021,7 @@ func TestCLI_GuardCoversCommentDepAndDelete(t *testing.T) {
 		cli, held, _ := heldBy(t)
 		// A comment-only update carries no field changes, so it takes the
 		// AddComment path; it must be refused the same way.
-		_, err := cli.Update(held, "", "", "", "", "", nil, nil, nil, "", "a note", "bob", false, false)
+		_, err := cli.Update(held, "", "", "", "", "", nil, nil, nil, "", "", "a note", "bob", false, false)
 		refusal(t, err, "comment on")
 	})
 
@@ -1042,13 +1078,13 @@ func TestCLI_ExpectVersion(t *testing.T) {
 	}
 
 	cli.SetOwnershipGuard(store.OwnershipGuard{ExpectVersion: created.Version + 1})
-	_, err = cli.Update(created.ID, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, false)
+	_, err = cli.Update(created.ID, "New title", "", "", "", "", nil, nil, nil, "", "", "", "", false, false)
 	if err == nil || !strings.Contains(err.Error(), "version mismatch") {
 		t.Fatalf("expected a version mismatch: %v", err)
 	}
 
 	cli.SetOwnershipGuard(store.OwnershipGuard{ExpectVersion: created.Version})
-	if _, err := cli.Update(created.ID, "New title", "", "", "", "", nil, nil, nil, "", "", "", false, false); err != nil {
+	if _, err := cli.Update(created.ID, "New title", "", "", "", "", nil, nil, nil, "", "", "", "", false, false); err != nil {
 		t.Fatalf("the matching version should be accepted: %v", err)
 	}
 }

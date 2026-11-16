@@ -353,7 +353,7 @@ type eventLine struct {
 }
 
 func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, force bool) (*types.Issue, error) {
-	return s.UpdateIssueWithComment(id, title, description, assignee, parent, issueType, priority, dependsOn, tags, status, "", "", force)
+	return s.UpdateIssueWithComment(id, title, description, assignee, parent, issueType, priority, dependsOn, tags, status, "", "", "", force)
 }
 
 func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
@@ -388,7 +388,7 @@ func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, er
 
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
-func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, comment, author string, force bool) (*types.Issue, error) {
+func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool) (*types.Issue, error) {
 	issue, err := s.GetIssue(id)
 	if err != nil {
 		return nil, err
@@ -404,7 +404,7 @@ func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, pa
 	}
 
 	applyIssueFields(issue, title, description, assignee, parent, issueType, priority, tags)
-	applyStatusFields(issue, status, "")
+	applyStatusFields(issue, status, reason)
 	if dependsOn != nil {
 		issue.DependsOn = dependsOn
 	}

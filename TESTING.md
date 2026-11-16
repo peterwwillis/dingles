@@ -45,7 +45,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `created_at` | Auto-set to UTC | Displayed | Immutable | Correct in file/events |
 | `updated_at` | Auto-set to UTC | Displayed | Updated on every mutation | Correct after update |
 | `closed_at` | Set by `close` | Displayed | Set via `close`/`update --status closed`, cleared on any transition out of `closed` | Correct after close |
-| `closed_reason` | `--reason`, `--from-file` on `close` | Displayed | Set via `close` | Correct after close |
+| `closed_reason` | `--reason`, `--from-file` on `close` | Displayed | Set via `close`, `update --status closed --reason`; cleared on reopen | Correct after close |
 | `version` | Starts at `1` | Internal | Incremented on every mutation | Correct after update |
 | `hash` | SHA-256 of deterministic fields | Internal | Recalculated on every mutation | Correct after update |
 
@@ -57,7 +57,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | `create` | `--description`, `--from-file`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
-| `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--status`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
+| `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--tags`, `--status`, `--reason`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `close` | `--reason`, `--from-file`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `claim` | `--assignee`, `--comment`, `--comment-file`, `--from-file`, `--author`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `ready` | `--format`, `--quiet`, `--assignee` | `table`, `json` | N/A |

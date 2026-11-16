@@ -52,9 +52,10 @@ Rule numbers refer to nothing; the order is the order they were settled.
     conflicting `--status` (`close --status open` is an error), and `close
     --edit` must enforce the closed status.
 11. **A close reason is optional.** `--reason` belongs to `update`, not only to
-    `close`, and both record it identically. (`applyStatusFields` takes a reason
-    that both store paths currently pass as `""` — the plumbing exists, the flag
-    does not.)
+    `close`, and both record it identically. *(Settled: `update --reason` is
+    threaded through `CLI.Update` into `UpdateIssueWithComment`, which passes it
+    to `applyStatusFields` in both stores. A reason without `--status closed` is
+    a usage error rather than a stored note the next reopen would clear.)*
 12. **Closing an already-closed ticket via the `close` alias failing is fine.**
     Aliases are allowed to refuse what they cannot do.
 13. **Ownership is enforced almost everywhere.** Every operation on a ticket is

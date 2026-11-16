@@ -46,7 +46,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 
 	// 4. Update
 	priority := 2
-	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &priority, nil, nil, "", "", "", false, false)
+	updated, err := cli.Update(issue2.ID, "Task One Updated", "Updated desc", "charlie", "", string(types.TypeBug), &priority, nil, nil, "", "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestReopenClosedIssue(t *testing.T) {
 	issue, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	cli.Close(issue.ID, "done", false, false)
 
-	reopened, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", false, false)
+	reopened, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("reopen via update --status failed: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestStatusTransitionRoundTrip(t *testing.T) {
 	}
 
 	for _, tr := range transitions {
-		updated, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, nil, string(tr.to), "", "", false, false)
+		updated, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, nil, string(tr.to), "", "", "", false, false)
 		if err != nil {
 			t.Fatalf("%s -> %s failed: %v", tr.from, tr.to, err)
 		}

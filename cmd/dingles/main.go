@@ -45,6 +45,7 @@ var (
 	flagDescription string
 	flagTitle       string
 	flagStatus      string
+	flagReason      string
 	flagAgents      bool
 	flagShared      bool
 	flagEdit        bool
@@ -1807,6 +1808,7 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagStatus, "status", "", "New status (open, in_progress, closed)")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagUpdate.StringVar(&flagTags, "tags", "", "Comma-separated tags (empty string clears)")
+	flagUpdate.StringVar(&flagReason, "reason", "", "Close reason (requires --status closed)")
 	flagUpdate.StringVar(&flagComment, "comment", "", "Add a comment to the issue")
 	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
@@ -1828,6 +1830,7 @@ func cmdUpdate() error {
 		fmt.Println("  --type string           New issue type (task, bug, epic)")
 		fmt.Println("  --parent string         New parent issue ID")
 		fmt.Println("  --status string         New status (open, in_progress, closed)")
+		fmt.Println("  --reason string         Close reason (requires --status closed)")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
 		fmt.Println("  --tags string           Comma-separated tags (empty string clears)")
 		fmt.Println("  --comment string        Add a comment (also allowed on closed issues)")
@@ -1848,6 +1851,7 @@ func cmdUpdate() error {
 	flagType = ""
 	flagStatus = ""
 	flagTags = ""
+	flagReason = ""
 	parseCommandArgs(flagUpdate, os.Args[2:])
 	if err := validateExpectVersion(flagUpdate); err != nil {
 		return err
@@ -1859,6 +1863,13 @@ func cmdUpdate() error {
 
 	if flagStatus != "" && !types.Status(flagStatus).IsValid() {
 		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", flagStatus)
+	}
+
+	// Checked here as well as in Update: --reason on its own is not one of the
+	// fields the no-change guard looks at, so without this it would be dropped
+	// as "no changes" instead of refused.
+	if flagReason != "" && flagStatus != string(types.StatusClosed) {
+		return commands.ErrReasonWithoutClosedStatus
 	}
 
 	// tagsEdited records that the --edit form differs from the stored tags, which
@@ -1983,7 +1994,7 @@ func cmdUpdate() error {
 		return nil
 	}
 
-	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, updateTags, flagStatus, commentBody, author, flagAutoCommit, flagForce)
+	issue, err := cli.Update(id, flagTitle, flagDescription, flagAssignee, flagParent, flagType, priorityPtr, dependsOn, updateTags, flagStatus, flagReason, commentBody, author, flagAutoCommit, flagForce)
 	if err != nil {
 		return err
 	}

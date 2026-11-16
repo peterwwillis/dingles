@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -12,6 +13,12 @@ import (
 	"peterw.io/dingles/internal/store"
 	"peterw.io/dingles/internal/types"
 )
+
+// ErrReasonWithoutClosedStatus is the single spelling of the close-reason
+// requirement: the command layer checks it before doing any work so the flag is
+// never silently dropped, and Update enforces it for callers that do not go
+// through the command line.
+var ErrReasonWithoutClosedStatus = errors.New("--reason requires --status closed: only a closing ticket has a close reason to record")
 
 type CLI struct {
 	store store.Store
@@ -271,7 +278,7 @@ func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*type
 	return issue, c.persist("dingles: comment issue "+issue.ID, autoCommit)
 }
 
-func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn, tags []string, status, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+func (c *CLI) Update(id, title, description, assignee, parent, issueType string, priority *int, dependsOn, tags []string, status, reason, comment, author string, autoCommit, force bool) (*types.Issue, error) {
 	hasChanges := title != "" || description != "" || assignee != "" || parent != "" || issueType != "" || priority != nil || dependsOn != nil || tags != nil || status != ""
 	if !hasChanges && comment == "" {
 		return nil, fmt.Errorf("no changes provided")
@@ -281,6 +288,13 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	// never leave a partially applied update behind.
 	if priority != nil && (*priority < 0 || *priority > 4) {
 		return nil, fmt.Errorf("invalid priority: %d (valid range: 0-4)", *priority)
+	}
+
+	// A close reason belongs to the closed state: recording one while the
+	// ticket stays open would be a note the model has nowhere to put, and the
+	// next reopen would clear it anyway (decision 11).
+	if reason != "" && status != string(types.StatusClosed) {
+		return nil, ErrReasonWithoutClosedStatus
 	}
 
 	var p *types.Priority
@@ -312,7 +326,7 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 	if hasChanges {
 		// Fields and comment (if any) land in a single store write so the
 		// update is all-or-nothing.
-		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, tags, st, comment, author, force)
+		issue, err = c.store.UpdateIssueWithComment(id, title, description, assignee, parent, it, p, dependsOn, tags, st, reason, comment, author, force)
 		if err != nil {
 			return nil, err
 		}
