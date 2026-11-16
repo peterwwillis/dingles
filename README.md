@@ -402,6 +402,10 @@ dingles --verbose list
 # One ticket, every field, with comment IDs
 dingles show ding-abc123
 
+# The same ticket as one JSON document: its fields plus `depends_on`, so a
+# stream decoder reads a single value and then EOF
+dingles show --format json ding-abc123
+
 # A ticket whose dependency was deleted: the ticket still prints, and the
 # missing dependency is a warning on stderr (exit code stays 0)
 dingles show ding-abc123

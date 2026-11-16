@@ -2,26 +2,68 @@ package e2e
 
 import (
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 )
 
 // showJSON returns the parsed `dingles show --format json` document.
+//
+// The whole output must be one JSON document: consumers decode the stream, and
+// a second document after the first makes every decoder but the first fail.
+// This helper used to skip to the first `{` because the dependency list
+// followed as a separate document (ding-ab41e269); it now demands the whole
+// output decode, with nothing trailing it.
 func showJSON(t *testing.T, r *storageRepo, id string) map[string]any {
 	t.Helper()
-	out := r.mustRun("show", "--format", "json", id)
-	// `show --format json` writes the ticket object and then its dependency
-	// list as a second document, so decode exactly one value instead of
-	// demanding the whole output be a single JSON document.
-	start := strings.Index(out, "{")
-	if start < 0 {
-		t.Fatalf("show --format json printed no object:\n%s", out)
-	}
-	var document map[string]any
-	if err := json.NewDecoder(strings.NewReader(out[start:])).Decode(&document); err != nil {
+	out := strings.TrimSpace(r.mustRun("show", "--format", "json", id))
+	decoder := json.NewDecoder(strings.NewReader(out))
+	var documents []map[string]any
+	if err := decoder.Decode(&documents); err != nil {
 		t.Fatalf("show --format json is not JSON: %v\n%s", err, out)
 	}
-	return document
+	if len(documents) != 1 {
+		t.Fatalf("show --format json returned %d tickets, want 1:\n%s", len(documents), out)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		t.Fatalf("show --format json printed more than one JSON document:\n%s", out)
+	}
+	return documents[0]
+}
+
+// TestDinglesE2E_ShowJSONIsOneDocument pins what ding-ab41e269 was about: the
+// dependency list travels inside the ticket object, so `show --format json` is
+// a single document that a plain decoder can read to the end. A second
+// document would make every consumer but the first decode fail.
+func TestDinglesE2E_ShowJSONIsOneDocument(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+	base := extractCreateID(r.mustRun("create", "Base"))
+	dependent := extractCreateID(r.mustRun("create", "Dependent"))
+	r.mustRun("dep", "add", dependent, base)
+
+	stdout := strings.TrimSpace(r.mustRun("show", "--format", "json", dependent))
+	decoder := json.NewDecoder(strings.NewReader(stdout))
+	var documents []map[string]any
+	if err := decoder.Decode(&documents); err != nil {
+		t.Fatalf("show --format json is not JSON: %v\n%s", err, stdout)
+	}
+	if len(documents) != 1 {
+		t.Fatalf("show --format json returned %d tickets, want 1:\n%s", len(documents), stdout)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		t.Fatalf("show --format json printed content after the ticket document:\n%s", stdout)
+	}
+
+	dependencies, ok := documents[0]["depends_on"].([]any)
+	if !ok || len(dependencies) != 1 || dependencies[0] != base {
+		t.Fatalf("depends_on = %v, want [%s] inside the ticket object", documents[0]["depends_on"], base)
+	}
+	if _, ok := documents[0]["dependencies"]; ok {
+		t.Fatalf("the ticket object still carries a separate dependencies field: %v", documents[0])
+	}
 }
 
 // TestDinglesE2E_DepAddValidatesParent covers decision 17 at the CLI: a

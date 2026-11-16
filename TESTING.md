@@ -54,7 +54,7 @@ Every field of an issue must be tested for creation, display, update, and persis
 | Command | Flags to Test | Output Formats | Sync Flags |
 |---------|---------------|----------------|------------|
 | `init` | `--mode` (`current`/`branch`/`jsonl` alias), `--agents` | Text | N/A |
-| `create` | `--description`, `--from-file`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--edit`, `--commit`, `--sync` | N/A | `--commit`, `--sync` |
+| `create` | `--description`, `--from-file`, `--type`, `--priority`, `--assignee`, `--parent`, `--depends-on`, `--tags`, `--edit`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
 | `list` | `--status`, `--type`, `--all`, `--format` | `table`, `json` | N/A |
 | `show` | `--format` | `table`, `json` | N/A |
 | `update` | `--title`, `--description`, `--from-file`, `--assignee`, `--priority`, `--type`, `--parent`, `--depends-on`, `--tags`, `--status`, `--reason`, `--comment`, `--comment-file`, `--author`, `--edit`, `--if-unassigned`, `--expect-version`, `--commit`, `--sync`, `--force` | N/A | `--commit`, `--sync` |
@@ -224,6 +224,10 @@ but untouched form is still a no-op rather than an empty version bump.
   checked, so a ticket that already carries a dangling edge can still be edited
   and commented on. `doctor --fix` under `allow_dangling_refs` reports the
   findings as skipped and leaves the references in place.
+- **`show --format json` is one document** (`e2e/dependency_test.go`): a ticket
+  with dependencies decodes as a single JSON value that a stream decoder reads
+  to EOF, with `depends_on` inside the ticket object and no second document
+  after it.
 - Add/remove dependencies.
 - `ready` excludes issues with open dependencies, issues whose dependencies do
   not exist (reported on stderr with the repair commands), and issues held by
