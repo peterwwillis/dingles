@@ -5,8 +5,16 @@
   "type": "task",
   "priority": 3,
   "status": "open",
+  "comments": [
+    {
+      "id": "cmt-e5b0c6f2",
+      "author": "peterw",
+      "body": "The assignee case is now covered: `dingles assign --none \u003cid\u003e` / `dingles unassign \u003cid\u003e` clear the holder through Store.AssignIssue, since update's empty-means-unchanged cannot express it. This ticket is left with --clear-description, --clear-parent and --clear-depends-on (--tags already has its own form).",
+      "created_at": "2026-11-16T08:09:01.672682374Z"
+    }
+  ],
   "created_at": "2026-11-12T18:03:31.06301527Z",
-  "updated_at": "2026-11-12T18:03:31.06301527Z",
-  "version": 1,
-  "hash": "e2c4df22ac639ec3f7439917a088028a0b0a073fed35dd1751fe6e1f563cf185"
+  "updated_at": "2026-11-16T08:09:01.672682885Z",
+  "version": 2,
+  "hash": "3dfe19f2a24a63e4c0efe51a8dfef677c1f38e81219e63981238b7a34f6484d5"
 }
