@@ -4,15 +4,25 @@
   "description": "The 2026-11-11 postmortem (docs/postmortem/2026-11-11-issue-branch-data-loss.md, \"Still open\") notes that a commit whose tree removes issue files still carries only the operation that triggered it: \"dingles: create issue ding-da756679\" for a commit that dropped 92 of 124 tickets.\n\nFix: the store knows the delta, so Commit appends it to the message body: \"added N, removed M issue files\". Subject line stays unchanged so existing log/CI matching keeps working. When the commit restored files the working copy had lost, say so too (\"restored N issues the working copy had lost\"), and when a backup ref was written, name it.\n\nAcceptance: a create --commit shows \"added 1, removed 0 issue files\"; a delete --commit shows \"added 0, removed 1\"; a commit that repaired a thin working copy names the restored count; a no-op commit writes no commit at all.",
   "type": "bug",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "storage",
     "audit",
     "commit"
   ],
+  "comments": [
+    {
+      "id": "cmt-413b0bae",
+      "author": "peterw",
+      "body": "Every commit now carries the delta of the tree it wrote, whatever message the command asked for:\n\n    dingles: create issue ding-da756679\n    issue files: added 1, removed 0\n\ndescribeCommit compares the written tree with the one it replaced, so the fatal commit of the incident (\"create issue X\" while deleting 92 tickets) is now the kind of history that names its own removal. The counts are the only part of a commit message that describes a deletion, which is why they are appended rather than left to the diff.\n\nTest: TestCommitMessageNamesTheIssueDelta (internal/store/branch_commit_guardrails_test.go) pins both directions and that the command's own subject survives; TestDinglesE2E_CommitRecordsDeltaAndKeepsBackup covers the CLI path.",
+      "created_at": "2026-11-16T16:56:04.804012123Z"
+    }
+  ],
   "created_at": "2026-11-16T16:37:25.645845471Z",
-  "updated_at": "2026-11-16T16:37:25.645845471Z",
-  "version": 1,
-  "hash": "ed6fcd1527696a3e588a667ac05b1455e8a6667e740b0c50941c8dfab7bca827"
+  "updated_at": "2026-11-16T16:56:04.804012784Z",
+  "closed_at": "2026-11-16T16:56:04.80400024Z",
+  "closed_reason": "fixed in 34d01de",
+  "version": 2,
+  "hash": "64fe89b69a1d6975641e178d92aa198ab38a9dec67d8a224ca39ed503f61de76"
 }
