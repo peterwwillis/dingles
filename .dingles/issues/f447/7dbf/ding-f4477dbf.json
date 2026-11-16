@@ -4,10 +4,12 @@
   "description": "Decision 14. assign \u003cid\u003e = self, assign \u003cid\u003e \u003cuser\u003e = that user, assign --none \u003cid\u003e and unassign \u003cid\u003e unassign. claim becomes assign-to-self plus update --status in_progress.",
   "type": "feature",
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-12T18:03:31.1774409Z",
-  "updated_at": "2026-11-16T08:03:33.941111959Z",
-  "version": 2,
-  "hash": "3f4615a16fbe2b393341358e55aa113284d45b4bbea61694a0c717e5fe8df773"
+  "updated_at": "2026-11-16T08:09:01.549010626Z",
+  "closed_at": "2026-11-16T08:09:01.549010356Z",
+  "closed_reason": "assign/unassign landed as decision 14 describes (090419e)",
+  "version": 3,
+  "hash": "fc9b38a562a9af69d6364f93a0e50c50b335c0bab36789ab80ef30f5eba2cc73"
 }
