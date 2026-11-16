@@ -214,6 +214,16 @@ but untouched form is still a no-op rather than an empty version bump.
 
 ### Dependency System
 
+- **Reference validation at write time** (`internal/store/references_test.go`,
+  `e2e/references_test.go`): `create --parent`, `create --depends-on` and
+  `update --parent`/`--depends-on` naming a ticket that does not exist are
+  refused, naming the missing ID and both escapes; a refused write leaves the
+  ticket untouched (no file, no version bump). `--force` and
+  `allow_dangling_refs` both let the reference through. A ticket may not be its
+  own parent, `--force` included. Only the references a write *sets* are
+  checked, so a ticket that already carries a dangling edge can still be edited
+  and commented on. `doctor --fix` under `allow_dangling_refs` reports the
+  findings as skipped and leaves the references in place.
 - Add/remove dependencies.
 - `ready` excludes issues with open dependencies, issues whose dependencies do
   not exist (reported on stderr with the repair commands), and issues held by

@@ -115,9 +115,11 @@ func TestCLI_GetIssue(t *testing.T) {
 func TestCLI_Update_AllFields(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Original", "desc", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	// A parent must name a ticket this clone holds (decision 17).
+	parent, _ := cli.Create("Parent", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
 	priority := 2
-	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", "parent-123", string(types.TypeBug), &priority, nil, nil, "", "", "", "", false, false)
+	updated, err := cli.Update(created.ID, "New Title", "New desc", "bob", parent.ID, string(types.TypeBug), &priority, nil, nil, "", "", "", "", false, false)
 	if err != nil {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -130,8 +132,8 @@ func TestCLI_Update_AllFields(t *testing.T) {
 	if updated.Assignee != "bob" {
 		t.Errorf("assignee: got %q, want %q", updated.Assignee, "bob")
 	}
-	if updated.Parent != "parent-123" {
-		t.Errorf("parent: got %q, want %q", updated.Parent, "parent-123")
+	if updated.Parent != parent.ID {
+		t.Errorf("parent: got %q, want %q", updated.Parent, parent.ID)
 	}
 	if updated.Type != types.TypeBug {
 		t.Errorf("type: got %s, want %s", updated.Type, types.TypeBug)

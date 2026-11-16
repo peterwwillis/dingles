@@ -528,6 +528,16 @@ func (s *BranchStore) CreateIssue(title, description string, issueType types.Iss
 
 	id := generateID(title)
 
+	// A reference given at create time is validated like any other write
+	// (decision 17), against the tickets this clone can see.
+	exists := func(ref string) bool {
+		_, err := s.getIssueNoRefresh(ref)
+		return err == nil
+	}
+	if err := validateReferenceTargets(id, parent, dependsOn, exists, force, allowsDanglingRefs(s.config)); err != nil {
+		return nil, err
+	}
+
 	now := time.Now().UTC()
 	issue := &types.Issue{
 		ID:          id,
@@ -661,6 +671,14 @@ func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, p
 	// Closed is a state, not a lock (decision 21): an edit or a comment on a
 	// closed ticket is allowed and leaves the status alone. Reopening is still
 	// an explicit --status; nothing here changes the status on its own.
+	// References this write changes must resolve (decision 17).
+	exists := func(ref string) bool {
+		_, err := s.getIssueNoRefresh(ref)
+		return err == nil
+	}
+	if err := validateUpdatedReferences(issue, parent, dependsOn, exists, force, allowsDanglingRefs(s.config)); err != nil {
+		return nil, err
+	}
 	if dependsOn != nil {
 		if err := checkCircularDeps(s.ListIssues, id, dependsOn); err != nil {
 			return nil, err
@@ -815,8 +833,7 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 		_, err := s.getIssueNoRefresh(id)
 		return err == nil
 	}
-	allowDangling := s.config != nil && s.config.AllowDanglingRefs
-	if err := validateDependencyTarget(childID, parentID, exists, force, allowDangling); err != nil {
+	if err := validateDependencyTarget(childID, parentID, exists, force, allowsDanglingRefs(s.config)); err != nil {
 		return err
 	}
 

@@ -156,6 +156,10 @@ func summarizeClear(cleared []string) string {
 // parents in branch mode by rewriting the affected issue files. Doctor commits
 // nothing here: the working copy is the cache the next command syncs.
 func (s *BranchStore) repairUnresolvableReferences() RepairResult {
+	if intended, skip := danglingRefsIntended(s.config); skip {
+		return intended
+	}
+
 	result := RepairResult{Code: FindingDanglingDependency}
 	issues, err := s.listIssuesNoRefresh()
 	if err != nil {

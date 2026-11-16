@@ -83,8 +83,10 @@ func TestBranchStore(t *testing.T) {
 
 	t.Run("UpdateIssue_AllFields", func(t *testing.T) {
 		created, _ := s.CreateIssue("All Fields", "desc", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
+		// A parent must name a ticket this clone holds (decision 17).
+		parent, _ := s.CreateIssue("Parent", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		priority := types.PriorityP2
-		updated, err := s.UpdateIssue(created.ID, "New Title", "New Desc", "bob", "parent-1", types.TypeBug, &priority, nil, nil, nil, false)
+		updated, err := s.UpdateIssue(created.ID, "New Title", "New Desc", "bob", parent.ID, types.TypeBug, &priority, nil, nil, nil, false)
 		if err != nil {
 			t.Fatalf("failed to update: %v", err)
 		}
@@ -97,8 +99,8 @@ func TestBranchStore(t *testing.T) {
 		if updated.Assignee != "bob" {
 			t.Errorf("assignee: got %q, want %q", updated.Assignee, "bob")
 		}
-		if updated.Parent != "parent-1" {
-			t.Errorf("parent: got %q, want %q", updated.Parent, "parent-1")
+		if updated.Parent != parent.ID {
+			t.Errorf("parent: got %q, want %q", updated.Parent, parent.ID)
 		}
 		if updated.Type != types.TypeBug {
 			t.Errorf("type: got %s, want %s", updated.Type, types.TypeBug)

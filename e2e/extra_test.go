@@ -61,7 +61,14 @@ func TestDinglesE2EUpdateFields(t *testing.T) {
 		t.Fatalf("Failed to extract ID from: %s", createOut)
 	}
 
-	updateOut := run("update", "--title", "New Title", "--type", "bug", "--priority", "2", "--parent", id, id)
+	// The parent must be a ticket that exists, and a ticket cannot be its own
+	// parent (decision 17).
+	parentID := extractCreateID(run("create", "Parent Title"))
+	if parentID == "" {
+		t.Fatal("Failed to create the parent ticket")
+	}
+
+	updateOut := run("update", "--title", "New Title", "--type", "bug", "--priority", "2", "--parent", parentID, id)
 	if !strings.Contains(updateOut, "Updated issue") {
 		t.Fatalf("Update failed: %s", updateOut)
 	}
@@ -76,7 +83,7 @@ func TestDinglesE2EUpdateFields(t *testing.T) {
 	if !strings.Contains(showOut, `"priority": 2`) {
 		t.Errorf("Priority not updated in show output: %s", showOut)
 	}
-	if !strings.Contains(showOut, `"parent": "`+id+`"`) {
+	if !strings.Contains(showOut, `"parent": "`+parentID+`"`) {
 		t.Errorf("Parent not updated in show output: %s", showOut)
 	}
 }

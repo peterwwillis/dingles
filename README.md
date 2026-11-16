@@ -119,6 +119,7 @@ Options:
   --depends-on string   Comma-separated dependency IDs
   --tags string         Comma-separated tags
   --commit             Auto-commit changes
+  --force              Record a parent or dependency this clone cannot resolve
 ```
 
 ### List Options
@@ -155,7 +156,8 @@ Options:
   --if-unassigned       Refuse if the issue already has an assignee
   --expect-version int  Refuse unless the issue is at this version
   --commit              Auto-commit changes
-  --force               Take the issue over even if someone else holds it
+  --force               Take the issue over even if someone else holds it,
+                        or record a parent or dependency that does not exist
   --edit                Open editor to edit full issue
 ```
 
@@ -315,7 +317,9 @@ dingles dep add $TASK $EPIC
 
 `dep add` checks that the ticket it names exists, and says so by name if it
 does not (a typo and a ticket living on another branch or remote look exactly
-alike, so the refusal also prints the two ways to mean it):
+alike, so the refusal also prints the two ways to mean it). `create` and
+`update` validate the references they set — `--parent` and `--depends-on` — the
+same way, and a ticket may never be its own parent or its own dependency:
 
 ```bash
 # The parent is on another branch, another clone, or not synced yet
@@ -590,7 +594,7 @@ up.
 | `auto_commit` | `false` | Commit issue changes after every command that changes an issue |
 | `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
 | `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
-| `allow_dangling_refs` | `false` | `true` lets `dep add` record a dependency whose target this clone cannot see (a ticket on another branch or remote) without `--force` on every command |
+| `allow_dangling_refs` | `false` | `true` lets `create`, `update` and `dep add` record a parent or dependency whose target this clone cannot see (a ticket on another branch or remote) without `--force` on every command; `doctor --fix` then leaves those references alone instead of pruning them |
 | `fail_on_newer_schema` | `false` | `true` turns a `schema_version` newer than this binary into a fatal error instead of a warning: the binary refuses to run against a configuration it does not fully understand |
 
 `dingles init` writes `config.json` only when the file is absent; it never
@@ -651,8 +655,12 @@ is not a failure, while `status --strict` (the CI door) exits 1.
 
 Ordinary commands warn once on stderr when a finding that can pollute the
 repository is present, and `--quiet` silences that warning. `doctor` never
-pushes. See [DESIGN.md](DESIGN.md#storage-invariants-and-health) for the full
-list of findings and repairs.
+pushes. One repair is deliberately withheld: when `allow_dangling_refs` is on,
+dangling dependencies and unknown parents are reported as
+`not repaired: allow_dangling_refs is on, so unresolvable references are
+intended` and left in place — pruning them would delete exactly the references
+the option was set to keep. See [DESIGN.md](DESIGN.md#storage-invariants-and-health)
+for the full list of findings and repairs.
 
 ### Sync Behavior
 

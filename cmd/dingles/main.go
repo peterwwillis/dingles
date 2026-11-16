@@ -1710,6 +1710,7 @@ func cmdCreate() error {
 	flagCreate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
 	flagCreate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
 	flagCreate.BoolVar(&flagSync, "sync", false, "Commit and push changes")
+	flagCreate.BoolVar(&flagForce, "force", false, "Record a parent or dependency that this clone cannot resolve")
 
 	flagCreate.Usage = func() {
 		fmt.Println("Usage: dingles create [options] <title>")
@@ -1725,6 +1726,7 @@ func cmdCreate() error {
 		fmt.Println("  --commit              Auto-commit changes")
 		fmt.Println("  --sync                Commit and push changes")
 		fmt.Println("  --edit                Open editor to edit full issue")
+		fmt.Println("  --force               Record a parent or dependency this clone cannot resolve")
 	}
 
 	parseCommandArgs(flagCreate, os.Args[2:])
@@ -1902,7 +1904,7 @@ func cmdUpdate() error {
 	flagUpdate.StringVar(&flagCommentFile, "comment-file", "", "Read comment from file ('-' for stdin)")
 	flagUpdate.StringVar(&flagAuthor, "author", "", "Comment author (defaults to $USER)")
 	flagUpdate.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagUpdate.BoolVar(&flagForce, "force", false, "Take the issue over even if someone else holds it")
+	flagUpdate.BoolVar(&flagForce, "force", false, "Take the issue over even if someone else holds it, or record a parent or dependency that does not exist")
 	flagUpdate.BoolVar(&flagEdit, "edit", false, "Open editor to edit full issue")
 	flagUpdate.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
 	flagUpdate.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
@@ -1929,7 +1931,9 @@ func cmdUpdate() error {
 		fmt.Println("  --expect-version int    Refuse unless the issue is at this version")
 		fmt.Println("  --commit                Auto-commit changes")
 		fmt.Println("  --sync                  Commit and push changes")
-		fmt.Println("  --force                 Take the issue over even if someone else holds it")
+		fmt.Println("  --force                 Take the issue over even if someone else holds")
+		fmt.Println("                          it, or record a parent or dependency that does not")
+		fmt.Println("                          exist (or set allow_dangling_refs)")
 		fmt.Println("  --edit                  Open editor to edit full issue")
 	}
 	// The globals start at zero values; the FlagSet registrations below seed

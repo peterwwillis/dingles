@@ -113,6 +113,12 @@ Rule numbers refer to nothing; the order is the order they were settled.
     with a named missing ID unless `--force` is passed or the config option
     `allow_dangling_refs` (validation off) is set — the option exists for
     workflows that keep tickets on separate branches or remotes.
+    *(Settled: the rule lives in the store, so `create`, `update`, and
+    `dep add` cannot disagree — only the references a write actually sets are
+    checked, so an existing dangling edge never blocks editing the ticket that
+    carries it (decision 18). A self-reference is refused with or without
+    `--force`. `doctor --fix` honours the same option by leaving the references
+    it would otherwise prune (decision 19).)*
 18. **Reads warn, writes validate.** Existing inconsistent data prints warnings
     from `list`, `show`, `tree` and `ready` and is repairable with `dingles
     doctor --fix`.

@@ -271,6 +271,10 @@ func (s *JSONLStore) Repair(opts RepairOptions) (RepairReport, error) {
 // name issues which do not exist. Every change is an ordinary update event, so
 // the removal is part of the log rather than a silent rewrite.
 func (s *JSONLStore) repairUnresolvableReferences() RepairResult {
+	if intended, skip := danglingRefsIntended(s.config); skip {
+		return intended
+	}
+
 	result := RepairResult{Code: FindingDanglingDependency}
 	issues, err := s.ListIssues()
 	if err != nil {

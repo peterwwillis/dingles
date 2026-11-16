@@ -262,8 +262,9 @@ var configDocumentation = map[string]string{
 	"auto_push": `true pushes issue commits to the remote (requires auto_commit or --commit, ` +
 		`and a remote). false (default) never pushes: pushing stays explicit.`,
 	"allow_dangling_refs": `true turns off write-time validation of references to other ` +
-		`tickets, so a dependency may name a ticket this repository cannot resolve. false ` +
-		`(default) rejects a missing dependency target and tells you the ID, because a typo ` +
+		`tickets, so a parent or dependency may name a ticket this repository cannot ` +
+		`resolve, and doctor --fix leaves those references instead of pruning them. false ` +
+		`(default) rejects a missing reference target and tells you the ID, because a typo ` +
 		`in a ticket ID is far more common than a deliberate cross-remote reference. Use it ` +
 		`when tickets live on more than one branch or remote.`,
 	"fail_on_newer_schema": `true makes a config file whose schema_version is newer than the ` +
