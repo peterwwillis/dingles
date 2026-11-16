@@ -321,9 +321,12 @@ None of these are in `7a2c0d9`:
 
 ## Resolution (2026-11-16, follow-up work)
 
-Tracked as `ding-0114c51a` ("data-loss postmortem: close the remaining gaps"), resolved by
-commits on top of `7a2c0d9`. Every "Still open" item above is addressed; the code and the tests
-named here are what keep each one closed.
+Tracked as five tickets raised from this report — `ding-ea539c19` (`doctor --fix` rebuilds an
+incomplete working copy), `ding-34426f6b` (the commit message states its delta), `ding-1b4196b7`
+(a shrinking commit keeps its tip), `ding-61a706c6` (the cache says it is not a backup) and
+`ding-b4eeedf4` (the branch-mode command log) — all closed by `34d01de` and `613e986` on top of
+`7a2c0d9`. Every "Still open" item above is addressed; the code and the tests named here are what
+keep each one closed.
 
 **`doctor --fix` now rebuilds an incomplete working copy** (`internal/store/repair.go`). The
 three files the repair must tell apart — lost, edited locally, removed on purpose — are
