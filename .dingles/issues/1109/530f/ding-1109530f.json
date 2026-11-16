@@ -4,10 +4,12 @@
   "description": "extractCreateID in e2e/extra_test.go returns the first line's text only, so any read-time warning printed before 'Created issue ding-…' (e.g. a dangling dependency warning) makes it return an empty ID and the test fails later with a confusing 'invalid issue ID \"\"'. Found while writing e2e/dependency_test.go, which had to create every ticket before any dangling ref existed.\n\nScan all lines for the 'Created issue ' prefix instead of only the first, and fail loudly when no ID is found.",
   "type": "task",
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "created_at": "2026-11-15T08:55:36.447891998Z",
-  "updated_at": "2026-11-16T08:19:30.085131493Z",
-  "version": 2,
-  "hash": "1641315bd11063ee872673aeaf05e9b5998a4aa284914a39902177db5e32ba21"
+  "updated_at": "2026-11-16T08:21:23.417184861Z",
+  "closed_at": "2026-11-16T08:21:23.4171847Z",
+  "closed_reason": "extractCreateID now scans every line and fails loudly at the helper; *testing.T threaded through all 87 call sites; TestExtractCreateIDSkipsWarningLines pins it. Landed as de6d871.",
+  "version": 3,
+  "hash": "0884618047c95d8d2f2af835a1004601c9902507405224c56190d45f09c35f24"
 }
