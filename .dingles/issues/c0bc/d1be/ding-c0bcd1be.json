@@ -1,0 +1,16 @@
+{
+  "id": "ding-c0bcd1be",
+  "title": "E2E coverage is structurally unmeasurable (subprocess binaries)",
+  "description": "Every e2e test builds its own binary and execs it as a subprocess, for example e2e/agents_template_test.go:19 and e2e/claim_comment_test.go:19: exec.Command(\"go\", \"build\", \"-o\", filepath.Join(tmpDir, \"dingles\"), \"./cmd/dingles\"). A go test -coverprofile only records the test process's own execution, so nothing the CLI subprocess does is ever counted. Reported e2e coverage is therefore 0% no matter how much of the CLI the suite exercises, and the same is true of cmd/dingles: 1346 statements, 34% of the repository, reached only from e2e, reported as 0.0%.\n\nStandard Go answer: build the binary with -cover -coverpkg=./internal/...,./cmd/... and set GOCOVERDIR to a directory, run the suite, then go tool covdata percent -i=DIR (and go tool covdata textfmt to merge with the unit/integration profiles into one total).\n\nAcceptance: a make target that runs the e2e suite with an instrumented binary, leaves a GOCOVERDIR outside the repo or in a gitignored path, and prints per-package e2e coverage; plus one merged total (unit + integration + e2e) so the split asked for is answerable without ad-hoc arithmetic. The e2e helper (e2e/*_test.go binary builders) probably wants one shared helper that adds the -cover flags under a build tag or env switch so the normal gate keeps its current speed.",
+  "type": "task",
+  "priority": 2,
+  "status": "open",
+  "tags": [
+    "testing",
+    "coverage"
+  ],
+  "created_at": "2026-11-16T16:22:32.709904828Z",
+  "updated_at": "2026-11-16T16:22:32.709904828Z",
+  "version": 1,
+  "hash": "8d6f22912cc4f2276e5e852bf17df9930265bbcdbe28b936fc28b9926479c4b0"
+}
