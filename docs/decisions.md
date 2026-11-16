@@ -195,8 +195,9 @@ Rule numbers refer to nothing; the order is the order they were settled.
 ## Views
 
 25. **`list` lists.** It validates `--format`, loads through the schema, and
-    does not verify dependencies or print metadata. *(Pending: `--format` still
-    falls back to the table renderer on an unknown value.)*
+    does not verify dependencies or print metadata. *(Settled: an unknown
+    `--format` is an error naming the accepted values, never a fallback to the
+    table renderer — the same rule every other view follows.)*
 26. **`show` shows everything the ticket has**, including the fields it does not
     print today and comment IDs, and validates dependencies: missing ones appear
     as an additional warning entry naming the missing ID. Showing an issue with
