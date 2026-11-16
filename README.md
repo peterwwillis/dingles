@@ -60,7 +60,8 @@ dingles update --status open ding-abc123
 | `dingles show [--format json] <id>` | Show every field, plus comment IDs and missing-dependency warnings |
 | `dingles update <id>` | Update an issue (fields, comments, `--status`) |
 | `dingles edit <id>` | Edit an issue in $EDITOR (alias of `update --edit`) |
-| `dingles close <id>` | Close an issue |
+| `dingles close <id>` | Close an issue (alias of `update --status closed`) |
+| `dingles open <id>` | Reopen an issue (alias of `update --status open`) |
 | `dingles claim <id>` | Claim an issue (mark in_progress) |
 | `dingles ready [--assignee <who>]` | List the work you can start: open, unblocked, and not held by somebody else |
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
@@ -199,20 +200,30 @@ without `--force`), and a ticket nobody has assigned cannot be somebody else's.
 - `create` declares no guard: the ticket does not exist yet, so a comment typed
   into the create form belongs to the creation that just happened.
 
-### Close Options
+### Close and Open Options
+
+`close` and `open` are aliases of `update` with the status preset, so they take
+every `update` option and it means the same thing there:
 
 ```bash
-dingles close [options] <issue-id>
+dingles close [options] <issue-id>   # = update --status closed
+dingles open  [options] <issue-id>   # = update --status open
 
-Options:
-  --reason string         Reason for closing
-  --from-file string      Read the close reason from file ('-' for stdin)
+Options (same as update, plus the close reason):
+  --reason string         Reason for closing (recorded as closed_reason)
+  --from-file string      Read the new description from file ('-' for stdin)
   --if-unassigned         Refuse if the issue already has an assignee
   --expect-version int    Refuse unless the issue is at this version
   --commit                Auto-commit changes
   --sync                  Commit and push changes
-  --force                 Close it even if someone else holds it
+  --force                 Take the issue over even if someone else holds it
 ```
+
+Because the alias already sets the status, a contradicting `--status`
+(`close --status open`) is an error rather than a silent override; restating
+the alias's own status is accepted as redundant. Re-closing a closed issue only
+moves `closed_at` when `--reason` says something different from what is already
+recorded.
 
 ### Long Text from a File
 
@@ -230,9 +241,11 @@ cat description.md | dingles create --from-file - "Refactor parser"
 dingles update --from-file description.md ding-abc123
 dingles update --comment-file findings.md ding-abc123
 
-# Close reason / claim comment from a file
-dingles close --from-file findings.md ding-abc123
+# Claim comment from a file
 dingles claim --from-file plan.md ding-abc123
+
+# close is an alias of update, so --from-file there sets the description
+dingles close --reason "Superseded" --from-file findings.md ding-abc123
 ```
 
 Passing both the inline value and its file flag is an error, so content is
@@ -248,9 +261,10 @@ Any status change is a single `update` invocation:
 dingles update --status <open|in_progress|closed> [options] <issue-id>
 ```
 
-`claim` and `close` remain the shorthands for "start work" and "finish work"
-(they also set the assignee / close reason). Entering `closed` stamps
-`closed_at`, leaving `closed` clears `closed_at` and `closed_reason`.
+`claim`, `close` and `open` remain the shorthands for "start work", "finish
+work" and "this came back", and each is the `update` call with the status
+preset. Entering `closed` stamps `closed_at` and records `--reason`; leaving
+`closed` clears both.
 
 Closed is a state, not a lock: an issue can be edited, commented on, and have
 dependencies added or removed after it closes, and none of that needs

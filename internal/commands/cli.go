@@ -337,24 +337,19 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 		}
 	}
 
+	// The commit message names the transition, not just the command: closing
+	// through `update --status closed` (or the close alias, which is the same
+	// write) should read like a close in the log.
 	action := "update"
-	if comment != "" {
+	switch {
+	case comment != "":
 		action = "comment"
+	case status == string(types.StatusClosed):
+		action = "close"
+	case status == string(types.StatusOpen):
+		action = "reopen"
 	}
 	return issue, c.persist("dingles: "+action+" issue "+issue.ID, autoCommit)
-}
-
-func (c *CLI) Close(id, reason string, autoCommit, force bool) (*types.Issue, error) {
-	if err := c.checkGuard(id, force); err != nil {
-		return nil, err
-	}
-
-	issue, err := c.store.CloseIssue(id, reason, force)
-	if err != nil {
-		return nil, err
-	}
-
-	return issue, c.persist("dingles: close issue "+issue.ID, autoCommit)
 }
 
 func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {

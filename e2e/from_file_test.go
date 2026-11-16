@@ -202,8 +202,10 @@ func TestDinglesE2E_FromFile(t *testing.T) {
 		}
 	})
 
-	t.Run("CloseReasonFromFile", func(t *testing.T) {
-		id := createID("Close reason from file")
+	t.Run("CloseAliasFromFileSetsDescription", func(t *testing.T) {
+		// close is an alias of update (decision 10), so --from-file keeps
+		// update's meaning: the description, not the close reason.
+		id := createID("Close alias from file")
 		path := writeFile("reason.md", "Superseded by ding-deadbeef\nsee \"new\" design $plan")
 		if r := run("close", "--from-file", path, id); r.code != 0 {
 			t.Fatalf("close --from-file failed: %s", r.out)
@@ -213,20 +215,26 @@ func TestDinglesE2E_FromFile(t *testing.T) {
 			t.Fatalf("issue not closed: %v", status)
 		}
 		want := "Superseded by ding-deadbeef\nsee \"new\" design $plan"
-		if got, _ := issue["closed_reason"].(string); got != want {
-			t.Errorf("close reason mangled.\nwant: %q\ngot:  %q", want, got)
+		if got, _ := issue["description"].(string); got != want {
+			t.Errorf("description from file mangled.\nwant: %q\ngot:  %q", want, got)
 		}
 	})
 
-	t.Run("CloseReasonAndFileMutuallyExclusive", func(t *testing.T) {
-		id := createID("Close exclusive")
-		path := writeFile("close-exclusive.md", "from file")
+	t.Run("CloseAliasTakesUpdateFlags", func(t *testing.T) {
+		// The alias accepts update's flags together: a reason and a description
+		// from a file are different fields, not conflicts.
+		id := createID("Close alias both")
+		path := writeFile("close-both.md", "recorded body")
 		r := run("close", "--reason", "inline", "--from-file", path, id)
-		if r.code == 0 {
-			t.Fatalf("--reason with --from-file must be fatal: %s", r.out)
+		if r.code != 0 {
+			t.Fatalf("close --reason with --from-file must succeed: %s", r.out)
 		}
-		if status, _ := showIssue(id)["status"].(string); status != "open" {
-			t.Errorf("issue closed despite conflicting flags: %v", status)
+		issue := showIssue(id)
+		if got, _ := issue["closed_reason"].(string); got != "inline" {
+			t.Errorf("closed_reason = %q, want inline", got)
+		}
+		if got, _ := issue["description"].(string); got != "recorded body" {
+			t.Errorf("description = %q, want %q", got, "recorded body")
 		}
 	})
 

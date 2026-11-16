@@ -37,9 +37,7 @@ func TestReadyExcludesClosedAndBlocked(t *testing.T) {
 		child, _ := s.CreateIssue("Child", "", types.TypeTask, types.PriorityP0, "", "", []string{parent.ID}, nil, false)
 		closed, _ := s.CreateIssue("Done", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		free, _ := s.CreateIssue("Free", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, false)
-		if _, err := s.CloseIssue(closed.ID, "done", false); err != nil {
-			t.Fatalf("close failed: %v", err)
-		}
+		closeNow(t, s, closed.ID, "done")
 
 		report, err := s.GetReadyIssues(ReadyFilter{})
 		if err != nil {
@@ -57,9 +55,7 @@ func TestReadyExcludesClosedAndBlocked(t *testing.T) {
 		}
 
 		// Closing the blocker releases the child.
-		if _, err := s.CloseIssue(parent.ID, "done", false); err != nil {
-			t.Fatalf("close failed: %v", err)
-		}
+		closeNow(t, s, parent.ID, "done")
 		report, _ = s.GetReadyIssues(ReadyFilter{})
 		if ids := readyIDs(report); !ids[child.ID] {
 			t.Error("the child should be ready once its dependency closes")

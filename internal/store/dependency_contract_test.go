@@ -146,9 +146,7 @@ func TestClosedTicketStaysEditable(t *testing.T) {
 	eachDependencyStore(t, func(t *testing.T, s Store) {
 		parent, _ := s.CreateIssue("Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
 		closed, _ := s.CreateIssue("Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		if _, err := s.CloseIssue(closed.ID, "done", false); err != nil {
-			t.Fatalf("close failed: %v", err)
-		}
+		closeNow(t, s, closed.ID, "done")
 
 		// Closed is a state, not a lock (decision 21): dependencies can still
 		// be added, removed, and the ticket still edited.

@@ -24,7 +24,6 @@ type Store interface {
 	// ticket that becomes closed in the same write records why, and one that
 	// leaves closed drops the reason it no longer has (applyStatusFields).
 	UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool) (*types.Issue, error)
-	CloseIssue(id, reason string, force bool) (*types.Issue, error)
 	DeleteIssue(id string, force bool) error
 	ClaimIssue(id, assignee string, force bool) (*types.Issue, error)
 	ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error)

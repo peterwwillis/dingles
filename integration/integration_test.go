@@ -61,7 +61,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 5. Close dependency to unblock issue3
-	_, err = cli.Close(issue2.ID, "done", false, false)
+	_, err = cli.Update(issue2.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusClosed), "done", "", "", false, false)
 	if err != nil {
 		t.Fatalf("close failed: %v", err)
 	}
@@ -92,7 +92,7 @@ func runWorkflow(t *testing.T, mode types.Mode) {
 	}
 
 	// 8. Close issue3
-	_, err = cli.Close(issue3.ID, "fixed", false, false)
+	_, err = cli.Update(issue3.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusClosed), "fixed", "", "", false, false)
 	if err != nil {
 		t.Fatalf("close issue3 failed: %v", err)
 	}
@@ -217,7 +217,9 @@ func TestReopenClosedIssue(t *testing.T) {
 	cli := commands.New(s)
 
 	issue, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
-	cli.Close(issue.ID, "done", false, false)
+	if _, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusClosed), "done", "", "", false, false); err != nil {
+		t.Fatalf("close via update --status failed: %v", err)
+	}
 
 	reopened, err := cli.Update(issue.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusOpen), "", "", "", false, false)
 	if err != nil {

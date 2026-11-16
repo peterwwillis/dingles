@@ -356,36 +356,6 @@ func (s *JSONLStore) UpdateIssue(id, title, description, assignee, parent string
 	return s.UpdateIssueWithComment(id, title, description, assignee, parent, issueType, priority, dependsOn, tags, status, "", "", "", force)
 }
 
-func (s *JSONLStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
-	issue, err := s.GetIssue(id)
-	if err != nil {
-		return nil, err
-	}
-
-	if !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "issue is already closed",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
-	now := time.Now().UTC()
-	issue.Status = types.StatusClosed
-	issue.ClosedAt = &now
-	issue.ClosedReason = reason
-	issue.UpdatedAt = now
-	issue.Version++
-	issue.Hash = issue.CalculateHash()
-
-	if err := s.appendEvent("update", issue, nil); err != nil {
-		return nil, err
-	}
-
-	return issue, nil
-}
-
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
 func (s *JSONLStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool) (*types.Issue, error) {

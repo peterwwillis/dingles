@@ -112,10 +112,23 @@ func applyIssueFields(issue *types.Issue, title, description, assignee, parent s
 
 // applyStatusFields moves issue to status while keeping the close metadata
 // consistent with the lifecycle: entering "closed" stamps closed_at and
-// records reason, leaving "closed" clears both. A nil status (or the status
-// the issue already has) means "unchanged".
+// records reason, leaving "closed" clears both, and re-closing re-records the
+// reason only when it actually differs. A nil status means "unchanged".
 func applyStatusFields(issue *types.Issue, status *types.Status, reason string) {
-	if status == nil || *status == issue.Status {
+	if status == nil {
+		return
+	}
+
+	if *status == issue.Status {
+		// Re-closing a closed ticket is not a new closure: the timestamp it
+		// was closed at is the fact being recorded, so it only moves when a
+		// different reason says this is a second closure (decision 12). The
+		// same reason, or none, leaves the ticket entirely alone.
+		if *status == types.StatusClosed && reason != "" && reason != issue.ClosedReason {
+			now := time.Now().UTC()
+			issue.ClosedAt = &now
+			issue.ClosedReason = reason
+		}
 		return
 	}
 

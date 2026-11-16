@@ -49,7 +49,7 @@
 - `dingles update --comment "text" <id>` - Add a comment
 - `dingles update --comment-file path <id>` - Add comment from file ('-' reads stdin)
 - `dingles create --from-file path "Title"` / `dingles update --from-file path <id>` - Long description from a file
-- `dingles close --from-file path <id>` / `dingles claim --from-file path <id>` - Close reason or claim comment from a file
+- `dingles claim --from-file path <id>` - Claim comment from a file. `close` is an alias of `update --status closed`, so `dingles close --from-file path <id>` sets the description; pass the reason with `--reason`.
 - `dingles update --author ai --comment "text" <id>` - Add comment as AI agent
 - `dingles stats` - Statistics
 - `dingles update --status open <id>` - Set any status (open, in_progress, closed)

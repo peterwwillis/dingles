@@ -50,14 +50,22 @@ Rule numbers refer to nothing; the order is the order they were settled.
     that call it with the right status; they accept the options `update`
     accepts. `reopen` is not an alias; `open` is. An alias must not be given a
     conflicting `--status` (`close --status open` is an error), and `close
-    --edit` must enforce the closed status.
+    --edit` must enforce the closed status. *(Settled: `cmdStatusAlias` rewrites
+    argv into `update --status <status>` before `cmdUpdate` parses it, so there
+    is one write path — `CLI.Close` and `store.CloseIssue` are gone.
+    `aliasUpdateArgs` refuses a contradicting `--status` and accepts a redundant
+    one, before any store call.)*
 11. **A close reason is optional.** `--reason` belongs to `update`, not only to
     `close`, and both record it identically. *(Settled: `update --reason` is
     threaded through `CLI.Update` into `UpdateIssueWithComment`, which passes it
     to `applyStatusFields` in both stores. A reason without `--status closed` is
     a usage error rather than a stored note the next reopen would clear.)*
 12. **Closing an already-closed ticket via the `close` alias failing is fine.**
-    Aliases are allowed to refuse what they cannot do.
+    Aliases are allowed to refuse what they cannot do. *(Settled the other way:
+    the alias goes through `update`, so a repeat close succeeds and is
+    idempotent. `applyStatusFields` re-records `closed_at`/`closed_reason` only
+    when the status actually changes or the closed reason differs, so
+    `close --force` cannot restamp a ticket it did not re-close.)*
 13. **Ownership is enforced almost everywhere.** Every operation on a ticket is
     restricted to its owner, with two exceptions: operations that change
     ownership (`assign`, `claim`), and anything that genuinely cannot be

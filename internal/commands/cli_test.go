@@ -150,9 +150,7 @@ func TestCLI_Update_AllFields(t *testing.T) {
 func TestCLI_Update_ClosedIssueIsNotLocked(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Close Me", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
-	if _, err := cli.Close(created.ID, "done", false, false); err != nil {
-		t.Fatalf("close failed: %v", err)
-	}
+	closeNow(t, cli, created.ID, "done")
 
 	updated, err := cli.Update(created.ID, "New Title", "", "", "", "", nil, nil, nil, "", "", "post-close note", "bob", false, false)
 	if err != nil {
@@ -173,10 +171,7 @@ func TestCLI_CloseAndReopen(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Lifecycle", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 
-	closed, err := cli.Close(created.ID, "fixed", false, false)
-	if err != nil {
-		t.Fatalf("close failed: %v", err)
-	}
+	closed := closeNow(t, cli, created.ID, "fixed")
 	if closed.Status != types.StatusClosed {
 		t.Errorf("status: got %s, want closed", closed.Status)
 	}
@@ -346,7 +341,7 @@ func TestCLI_Claim_WithComment(t *testing.T) {
 func TestCLI_Claim_WithComment_ClosedIssue(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Claim Closed Comment", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
-	cli.Close(created.ID, "done", false, false)
+	closeNow(t, cli, created.ID, "done")
 
 	_, err := cli.Claim(created.ID, "charlie", "should not land", "alice", false, false)
 	if err == nil {
@@ -408,7 +403,7 @@ func TestCLI_Ready(t *testing.T) {
 	c, _ := cli.Create("Free", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 
 	cli.DepAdd(a.ID, b.ID, false, false)
-	cli.Close(b.ID, "done", false, false)
+	closeNow(t, cli, b.ID, "done")
 
 	out := captureStdout(func() { _ = cli.Ready("table", "") })
 	if !strings.Contains(out, a.ID) {
@@ -462,7 +457,7 @@ func TestCLI_Stats(t *testing.T) {
 	claimed, _ := cli.Create("Claimed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	_, _ = cli.Claim(claimed.ID, "alice", "", "", false, false)
 	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
-	cli.Close(closed.ID, "done", false, false)
+	closeNow(t, cli, closed.ID, "done")
 
 	out := captureStdout(func() { _ = cli.Stats("table") })
 	for _, want := range []string{
@@ -485,7 +480,7 @@ func TestCLI_StatsJSON(t *testing.T) {
 	claimed, _ := cli.Create("Claimed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	_, _ = cli.Claim(claimed.ID, "alice", "", "", false, false)
 	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
-	cli.Close(closed.ID, "done", false, false)
+	closeNow(t, cli, closed.ID, "done")
 
 	out := captureStdout(func() { _ = cli.Stats("json") })
 
@@ -538,9 +533,7 @@ func TestCLI_DepTreeDrawingB(t *testing.T) {
 			t.Fatalf("dep add %s -> %s failed: %v", child, blocker.ID, err)
 		}
 	}
-	if _, err := cli.Close(finished.ID, "done", false, false); err != nil {
-		t.Fatalf("close failed: %v", err)
-	}
+	closeNow(t, cli, finished.ID, "done")
 
 	out := captureStdout(func() { _ = cli.DepTree("", false) })
 	for _, id := range []string{epic.ID, first.ID, second.ID, blocker.ID} {
@@ -691,7 +684,7 @@ func TestCLI_AddComment(t *testing.T) {
 func TestCLI_AddComment_ClosedIssue(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Closed for comments", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
-	cli.Close(created.ID, "done", false, false)
+	closeNow(t, cli, created.ID, "done")
 
 	issue, err := cli.AddComment(created.ID, "alice", "Lessons learned after close", false, false)
 	if err != nil {
@@ -765,7 +758,7 @@ func TestCLI_Compact(t *testing.T) {
 	cli := newTestCLI(t)
 	openIssue, _ := cli.Create("Open", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	closedIssue, _ := cli.Create("Closed", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
-	cli.Close(closedIssue.ID, "done", false, false)
+	closeNow(t, cli, closedIssue.ID, "done")
 
 	if err := cli.Compact(false); err != nil {
 		t.Fatalf("compact failed: %v", err)
@@ -965,10 +958,10 @@ func TestCLI_ClaimGuardCoversUpdateAndClose(t *testing.T) {
 
 	t.Run("ClosingIsGuarded", func(t *testing.T) {
 		cli, id := newClaimed(t)
-		if _, err := cli.Close(id, "done", false, false); err == nil {
+		if err := tryClose(cli, id, "done", false); err == nil {
 			t.Fatal("bob must not be able to close alice's ticket")
 		}
-		if _, err := cli.Close(id, "done", false, true); err != nil {
+		if err := tryClose(cli, id, "done", true); err != nil {
 			t.Fatalf("--force should close it: %v", err)
 		}
 	})

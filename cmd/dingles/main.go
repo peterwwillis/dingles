@@ -58,7 +58,20 @@ var (
 	// Ownership conditions shared by the mutating commands.
 	flagIfUnassigned  bool
 	flagExpectVersion int
+
+	// aliasVerb is the verb the lifecycle aliases (close, open) report with:
+	// they run the update path, but the user asked for a transition.
+	aliasVerb string
 )
+
+// actionVerb is the verb for "<verb> issue <id>" output, so an alias names the
+// transition the user asked for while update keeps its own wording.
+func actionVerb(fallback string) string {
+	if aliasVerb != "" {
+		return aliasVerb
+	}
+	return fallback
+}
 
 var (
 	stdout io.Writer = os.Stdout
@@ -602,11 +615,13 @@ Note: --from-file replaces the description; use --comment-file for comments.
 	case "close":
 		fmt.Print(`Usage: dingles close [options] <issue-id>
 
-Close an issue.
+Close an issue. This is a shorthand for
+'dingles update --status closed <issue-id>': every update option applies and
+means the same thing here.
 
 Options:
-  --reason string         Reason for closing
-  --from-file string      Read the close reason from file ('-' for stdin)
+  --reason string         Reason for closing (recorded as closed_reason)
+  --from-file string      Read the new description from file ('-' for stdin)
   --if-unassigned         Refuse if the issue already has an assignee
   --expect-version int    Refuse unless the issue is at this version
   --commit                Auto-commit changes
@@ -614,14 +629,40 @@ Options:
 
 Example:
   dingles close --reason "Fixed" ding-abc123
-  dingles close --from-file findings.md ding-abc123
+  dingles close --force --reason "same reason, earlier holder" ding-abc123
+
+A conflicting --status (close --status open) is an error: the alias already
+sets the status.
+`)
+	case "open":
+		fmt.Print(`Usage: dingles open [options] <issue-id>
+
+Reopen an issue. This is a shorthand for
+'dingles update --status open <issue-id>': every update option applies and
+means the same thing here.
+
+Options:
+  --comment string        Add a comment while reopening
+  --assignee string       New assignee
+  --priority int          New priority (0-4)
+  --commit                Auto-commit changes
+  --force                 Take the issue over even if someone else holds it
+
+Example:
+  dingles open ding-abc123
+  dingles open --comment "still reproducible" ding-abc123
+
+A conflicting --status (open --status closed) is an error: the alias already
+sets the status.
 `)
 	case "reopen":
-		fmt.Print(`Usage: dingles update --status open <issue-id>
+		fmt.Print(`Usage: dingles open <issue-id>
 
 The 'reopen' command has been removed. Issue state now goes through
 'dingles update --status <status>', so any lifecycle transition is one
 command: closed -> open, in_progress -> open, open -> in_progress, etc.
+
+'dingles open <issue-id>' is the shorthand for 'dingles update --status open'.
 
 Example:
   dingles update --status open ding-abc123
@@ -883,7 +924,9 @@ func run() error {
 		os.Args = append([]string{os.Args[0], "update", "--edit"}, os.Args[2:]...)
 		return cmdUpdate()
 	case "close":
-		return cmdClose()
+		return cmdStatusAlias("close", types.StatusClosed)
+	case "open":
+		return cmdStatusAlias("open", types.StatusOpen)
 	case "reopen":
 		// Removed in favour of a general status transition (ding-dc18dec7).
 		return fmt.Errorf("'reopen' was removed: use 'dingles update --status open <issue-id>' instead")
@@ -1483,7 +1526,7 @@ func getDingablesReadme() string {
 		"- `dingles update --comment \"text\" <id>` - Add a comment\n" +
 		"- `dingles update --comment-file path <id>` - Add comment from file ('-' reads stdin)\n" +
 		"- `dingles create --from-file path \"Title\"` / `dingles update --from-file path <id>` - Long description from a file\n" +
-		"- `dingles close --from-file path <id>` / `dingles claim --from-file path <id>` - Close reason or claim comment from a file\n" +
+		"- `dingles claim --from-file path <id>` - Claim comment from a file; `dingles close --from-file path <id>` sets the description (close is `update --status closed`)\n" +
 		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
 		"- `dingles stats` - Statistics\n" +
 		"- `dingles update --status open <id>` - Set any status (open, in_progress, closed)\n" +
@@ -1999,69 +2042,85 @@ func cmdUpdate() error {
 		return err
 	}
 
-	info("Updated issue %s", issue.ID)
+	info("%s issue %s", actionVerb("Updated"), issue.ID)
 
 	finishChange(cli)
 
 	return nil
 }
 
-func cmdClose() error {
-	flagClose := flag.NewFlagSet("close", flag.ExitOnError)
-	reason := flagClose.String("reason", "", "Reason for closing")
-	flagClose.StringVar(&flagFromFile, "from-file", "", "Read the close reason from file ('-' for stdin)")
-	flagClose.BoolVar(&flagAutoCommit, "commit", false, "Auto-commit changes")
-	flagClose.BoolVar(&flagForce, "force", false, "Close it even if someone else holds it")
-	flagClose.BoolVar(&flagSync, "sync", false, "Commit and push changes")
-	flagClose.BoolVar(&flagIfUnassigned, "if-unassigned", false, "Refuse if the issue already has an assignee")
-	flagClose.IntVar(&flagExpectVersion, "expect-version", 0, "Refuse unless the issue is at this version")
-
-	flagClose.Usage = func() {
-		fmt.Println("Usage: dingles close [options] <issue-id>")
-		fmt.Println("\nOptions:")
-		fmt.Println("  --reason string         Reason for closing")
-		fmt.Println("  --from-file string      Read the close reason from file ('-' for stdin)")
-		fmt.Println("  --if-unassigned         Refuse if the issue already has an assignee")
-		fmt.Println("  --expect-version int    Refuse unless the issue is at this version")
-		fmt.Println("  --commit                Auto-commit changes")
-		fmt.Println("  --sync                  Commit and push changes")
-		fmt.Println("  --force                 Close it even if someone else holds it")
-	}
-	parseCommandArgs(flagClose, os.Args[2:])
-	if err := validateExpectVersion(flagClose); err != nil {
-		return err
-	}
-
-	if err := requirePositionals(flagClose, 1, "exactly one issue ID"); err != nil {
-		return err
-	}
-
-	closeReason, err := textFromFlags(*reason, flagFromFile, "--reason", "--from-file")
+// cmdStatusAlias runs a lifecycle alias (close, open) as `update` with the
+// status preset, so there is exactly one write path and the aliases accept
+// every option update does (decision 10).
+func cmdStatusAlias(alias string, status types.Status) error {
+	args, err := aliasUpdateArgs(os.Args[2:], alias, status)
 	if err != nil {
 		return err
 	}
 
-	issueID := flagClose.Arg(0)
-	cli, err := getCLI()
-	if err != nil {
-		return err
+	switch status {
+	case types.StatusClosed:
+		aliasVerb = "Closed"
+	case types.StatusOpen:
+		aliasVerb = "Opened"
 	}
 
-	debug("Closing issue: %s, reason: %q", issueID, closeReason)
-	verbose("Closing issue: %s", issueID)
+	os.Args = append([]string{os.Args[0], "update"}, args...)
+	return cmdUpdate()
+}
 
-	applyOwnershipGuard(cli, "")
+// aliasUpdateArgs rewrites an alias invocation into the equivalent update
+// arguments: the preset --status goes first, then whatever the user passed.
+// A --status the user supplied is only an error when it contradicts the alias;
+// restating the same status is accepted as redundant.
+func aliasUpdateArgs(args []string, alias string, status types.Status) ([]string, error) {
+	out := make([]string, 0, len(args)+2)
+	out = append(out, "--status", string(status))
 
-	issue, err := cli.Close(issueID, closeReason, flagAutoCommit, flagForce)
-	if err != nil {
-		return err
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+
+		if arg == "--" { // everything after this is positional
+			out = append(out, args[i:]...)
+			break
+		}
+
+		name, value, hasValue, isStatus := parseStatusFlag(arg)
+		if !isStatus {
+			out = append(out, arg)
+			continue
+		}
+
+		if !hasValue {
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("%s requires a value", name)
+			}
+			i++
+			value = args[i]
+		}
+
+		if value != string(status) {
+			return nil, fmt.Errorf("'%s' always sets the status to %s: --status %s contradicts it"+
+				" (use 'dingles update --status %s' if that is what you meant)", alias, status, value, value)
+		}
 	}
 
-	info("Closed issue %s", issue.ID)
+	return out, nil
+}
 
-	finishChange(cli)
-
-	return nil
+// parseStatusFlag recognises the --status spellings the flag package accepts so
+// an alias can inspect the value before update parses it.
+func parseStatusFlag(arg string) (name, value string, hasValue, ok bool) {
+	for _, prefix := range []string{"--status", "-status"} {
+		if arg != prefix && !strings.HasPrefix(arg, prefix+"=") {
+			continue
+		}
+		if arg == prefix {
+			return prefix, "", false, true
+		}
+		return prefix, strings.TrimPrefix(arg, prefix+"="), true, true
+	}
+	return "", "", false, false
 }
 
 func cmdClaim() error {

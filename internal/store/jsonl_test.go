@@ -87,31 +87,34 @@ func TestStore(t *testing.T) {
 		}
 	})
 
-	t.Run("CloseIssue", func(t *testing.T) {
+	t.Run("Close", func(t *testing.T) {
 		created, _ := s.CreateIssue("Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 
-		closed, err := s.CloseIssue(created.ID, "Fixed", false)
-		if err != nil {
-			t.Fatalf("failed to close issue: %v", err)
-		}
+		closed := closeNow(t, s, created.ID, "Fixed")
 		if closed.Status != types.StatusClosed {
 			t.Errorf("expected status 'closed', got '%s'", closed.Status)
 		}
 		if closed.ClosedReason != "Fixed" {
 			t.Errorf("expected closed reason 'Fixed', got '%s'", closed.ClosedReason)
 		}
-		if closed.ClosedAt == nil {
-			t.Error("expected ClosedAt to be set")
-		}
 	})
 
-	t.Run("CloseIssue_AlreadyClosed", func(t *testing.T) {
+	t.Run("Close_AlreadyClosed", func(t *testing.T) {
 		created, _ := s.CreateIssue("Double Close Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		s.CloseIssue(created.ID, "First close", false)
+		first := closeNow(t, s, created.ID, "First close")
 
-		_, err := s.CloseIssue(created.ID, "Second close", false)
-		if err == nil {
-			t.Error("expected error when closing already closed issue")
+		// Re-closing with the same reason is not a second closure, so the
+		// timestamp it was closed at must not move.
+		again := closeNow(t, s, created.ID, "First close")
+		if again.ClosedAt == nil || first.ClosedAt == nil || !again.ClosedAt.Equal(*first.ClosedAt) {
+			t.Errorf("re-closing with the same reason restamped closed_at: %v -> %v", first.ClosedAt, again.ClosedAt)
+		}
+
+		// A different reason is a new explanation for why it is closed, so it
+		// replaces the old one.
+		changed := closeNow(t, s, created.ID, "Second close")
+		if changed.ClosedReason != "Second close" {
+			t.Errorf("expected closed reason 'Second close', got '%s'", changed.ClosedReason)
 		}
 	})
 
@@ -132,7 +135,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("ClaimIssue_ClosedIssue", func(t *testing.T) {
 		created, _ := s.CreateIssue("Claim Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		s.CloseIssue(created.ID, "Close it", false)
+		closeNow(t, s, created.ID, "Close it")
 
 		_, err := s.ClaimIssue(created.ID, "claimer", false)
 		if err == nil {
@@ -187,7 +190,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("ClaimIssueWithComment_ClosedIssue", func(t *testing.T) {
 		created, _ := s.CreateIssue("Claim Comment Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		s.CloseIssue(created.ID, "Close it", false)
+		closeNow(t, s, created.ID, "Close it")
 
 		_, err := s.ClaimIssueWithComment(created.ID, "claimer", "should not land", "alice", false)
 		if err == nil {
@@ -278,7 +281,7 @@ func TestStore(t *testing.T) {
 	t.Run("GetStats", func(t *testing.T) {
 		s.CreateIssue("Stats Open", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		s.CloseIssue(closedIssue.ID, "Done", false)
+		closeNow(t, s, closedIssue.ID, "Done")
 
 		stats, err := s.GetStats()
 		if err != nil {
@@ -299,8 +302,8 @@ func TestStore(t *testing.T) {
 		closed1, _ := s.CreateIssue("Compact 1", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		closed2, _ := s.CreateIssue("Compact 2", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		open, _ := s.CreateIssue("Compact Open", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
-		s.CloseIssue(closed1.ID, "Done", false)
-		s.CloseIssue(closed2.ID, "Done", false)
+		closeNow(t, s, closed1.ID, "Done")
+		closeNow(t, s, closed2.ID, "Done")
 
 		err := s.Compact()
 		if err != nil {
@@ -413,7 +416,7 @@ func TestStore(t *testing.T) {
 
 	t.Run("AddComment_ClosedIssue", func(t *testing.T) {
 		issue, _ := s.CreateIssue("Closed Comment", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
-		s.CloseIssue(issue.ID, "Done", false)
+		closeNow(t, s, issue.ID, "Done")
 
 		updated, err := s.AddComment(issue.ID, "alice", "Lessons learned after close", false)
 		if err != nil {

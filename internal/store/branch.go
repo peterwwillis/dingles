@@ -646,40 +646,6 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 	return s.UpdateIssueWithComment(id, title, description, assignee, parent, issueType, priority, dependsOn, tags, status, "", "", "", force)
 }
 
-func (s *BranchStore) CloseIssue(id, reason string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
-		return nil, err
-	}
-
-	issue, err := s.getIssueNoRefresh(id)
-	if err != nil {
-		return nil, err
-	}
-
-	if !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "issue is already closed",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
-	now := time.Now().UTC()
-	issue.Status = types.StatusClosed
-	issue.ClosedAt = &now
-	issue.ClosedReason = reason
-	issue.UpdatedAt = now
-	issue.Version++
-	issue.Hash = issue.CalculateHash()
-
-	if err := s.writeIssue(issue); err != nil {
-		return nil, err
-	}
-
-	return issue, nil
-}
-
 // UpdateIssueWithComment applies field changes and appends a comment as a
 // single atomic write: either both land or neither does.
 func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool) (*types.Issue, error) {
