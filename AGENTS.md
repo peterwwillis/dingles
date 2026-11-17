@@ -80,18 +80,21 @@ the tooling derives both the version bump and the changelog entry from it:
 | any type with `!` before the colon (e.g. `feat!:`) | major |
 | any other type (`chore:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`, `style:`, `revert:`) | patch |
 
-Subjects the tooling cannot classify make `scripts/bump.sh` prompt for the
-bump type interactively (or abort under `--non-interactive`). Merge commits
-are skipped; the commits they contain carry the types.
+Subjects the tooling cannot classify are rejected at commit time by
+`scripts/hooks/commit-msg` (install once per clone with
+`scripts/install-hooks.sh`), so releasing never has to guess or prompt. Merge
+commits are skipped; the commits they contain carry the types.
 
-**After a series of commits or merged PRs, run `scripts/bump.sh`.** It adds
-the new `## vX.Y.Z (date)` section to the top of `CHANGELOG.md`, commits it
-(`chore: release vX.Y.Z`), and tags `vX.Y.Z` — locally only; push when
-ready. Every landed commit ends up in exactly one versioned changelog
-section; refine any section's prose before its release.
-
-**A release is manual and version-specific:** `scripts/release.sh vX.Y.Z`
-refuses to run unless the tag `vX.Y.Z` is already on origin and
-`CHANGELOG.md` has its section, then tests, builds, and publishes the
-Codeberg release with that section as the release notes. It never pushes -
-push the version first yourself. Full docs in `RELEASING.md`.
+**Shipping a release is one command: `scripts/publish.sh`.** It audits the
+repository, cuts the version (`## vX.Y.Z` section in `CHANGELOG.md`, a
+`chore: release vX.Y.Z` commit, an annotated tag), pushes main and the tag,
+runs `make build` on the tagged tree, cross-builds the six binaries, publishes
+the Codeberg release, verifies all twelve assets, and writes
+`dist/manifests/vX.Y.Z.json`. It is idempotent and safe to re-run at any point.
+Use `--plan` to see what it would do, `--check` to ask whether anything is
+pending, `--repair` to fix drift (a release commit whose tag is missing,
+a release with missing assets), and `--only vX.Y.Z` to publish one version.
+The lower-level `scripts/bump.sh` (cut only, nothing pushed) and
+`scripts/release.sh vX.Y.Z` (publish an already-pushed tag) still exist when
+you deliberately want to stop halfway, but `publish.sh` is the normal path.
+Full docs in `RELEASING.md`.

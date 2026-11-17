@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Reject subjects the release tooling cannot classify, so `scripts/publish.sh`
+# never has to guess a bump type or ask a question. Installed with
+# scripts/install-hooks.sh (core.hooksPath=scripts/hooks).
+set -uo pipefail
+
+msgfile="${1:?commit-msg hook needs the message file}"
+subject="$(sed -n '1p' "$msgfile")"
+
+# What git itself and the rebase/merge flows generate.
+case "$subject" in
+    'Merge '*|'Revert '*|'fixup!'*|'squash!'*|'amend!'*) exit 0 ;;
+esac
+
+types='feat|fix|docs|chore|refactor|test|ci|build|perf|style|revert'
+if ! printf '%s' "$subject" | grep -Eq "^($types)(\([^)]+\))?!?: .+"; then
+    cat >&2 <<EOF
+Commit subject must follow the conventional-commit format the release tooling
+classifies, or the change can never be released automatically:
+
+    <type>[(scope)][!]: <summary>
+
+  types: feat fix docs chore refactor test ci build perf style revert
+  '!' before the colon marks a breaking change (major bump)
+  feat -> minor, fix and the rest -> patch
+
+Subject was: $subject
+
+Fix it with: git commit --amend
+EOF
+    exit 1
+fi
+
+# A '!' without an explanation makes for an empty changelog entry.
+case "$subject" in
+    *'!:'*)
+        if ! grep -qiE '^BREAKING[ -]CHANGE:' "$msgfile"; then
+            cat >&2 <<EOF
+A '!' subject is a breaking change and needs a paragraph explaining it:
+
+    BREAKING CHANGE: what breaks, and what to do instead
+
+Subject was: $subject
+EOF
+            exit 1
+        fi
+        ;;
+esac
+
+exit 0

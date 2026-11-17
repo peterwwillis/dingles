@@ -2,62 +2,111 @@
 
 This document describes how versions and releases of dingles are made.
 
-## Model
+## The one command
 
-Every version is created by `scripts/bump.sh`; every release is a separate,
-manual act of `scripts/release.sh`:
+```bash
+scripts/publish.sh
+```
 
-- **bump** — after a batch of commits or merged PRs, `scripts/bump.sh`
-  derives the version bump from conventional commit subjects, writes the new
-  `## vX.Y.Z (date)` section at the top of `CHANGELOG.md`, commits it
-  (`chore: release vX.Y.Z`), and tags `vX.Y.Z`. Local only — nothing is
-  pushed.
-- **release** — `scripts/release.sh vX.Y.Z` publishes one specific version:
-  it refuses to run unless the tag `vX.Y.Z` is on origin and `CHANGELOG.md`
-  has its section, then runs the full test suite, cross-compiles the
-  release artifacts, and creates the Codeberg release with that section as
-  the notes. It never pushes — push the commit and tag yourself first.
+That is the whole release process. It audits the repository, cuts the version,
+pushes the tag, runs the gate, builds the artifacts, publishes the Codeberg
+release, verifies every asset landed, and writes a manifest of what it shipped.
+It takes no arguments and asks no questions — except, when 1Password is locked,
+the biometric prompt to read the token, which it asks for before doing any work.
 
-Every commit gets a version and a changelog entry; not every version gets a
-release.
+It converges rather than stepping through a script: **git refs and the forge API
+are the only state.** Running it again after a crash, a locked 1Password
+session, or a half-finished upload continues from where the last run stopped and
+never publishes anything twice.
 
-## Commit convention
+| Command | What it does |
+|---------|--------------|
+| `scripts/publish.sh` | cut and publish everything pending |
+| `scripts/publish.sh --plan` | print exactly what would happen; changes nothing |
+| `scripts/publish.sh --check` | exit 1 when a release is pending or the tags drift |
+| `scripts/publish.sh --repair` | fix drift: create/push missing tags, upload missing assets |
+| `scripts/publish.sh --only vX.Y.Z` | publish one already-cut version |
+| `scripts/publish.sh --no-publish` | cut and push only, no forge calls |
 
-Conventional commits, enforced by the tooling:
+`make publish`, `make release-plan`, `make release-check` and `make bump` wrap
+the same script.
+
+## What "pending" means
+
+`scripts/publish.sh` ships everything that is not released yet:
+
+- **unreleased commits** — anything on `main` after the highest `vX.Y.Z` tag
+  becomes the next version;
+- **tags without a release** — a version whose tag exists on origin but has no
+  Codeberg release is back-filled, oldest first.
+
+If neither exists it prints `Nothing to publish` and exits 0.
+
+Back-filling is floored at `PUBLISH_FLOOR` (default `v2.1.0`): older tags may
+predate tag hygiene or the published artifacts, so they are reported but never
+rebuilt by surprise. Override it for a one-off with
+`PUBLISH_FLOOR=v1.0.0 scripts/publish.sh --repair`.
+
+## Commit convention, enforced at commit time
+
+Conventional commits decide the bump type, and `scripts/hooks/commit-msg`
+rejects anything the tooling cannot classify — so publishing never has to guess
+or ask. Install it once per clone:
+
+```bash
+scripts/install-hooks.sh        # sets core.hooksPath=scripts/hooks
+```
 
 | Subject | Bump |
 |---------|------|
 | `feat:` / `feat(scope):` | minor |
 | `fix:` / `fix(scope):` | patch |
-| any type with `!` before the colon (e.g. `feat!:`) | major |
+| any type with `!` before the colon (e.g. `feat!:`) | major, and it requires a `BREAKING CHANGE:` paragraph |
 | `chore:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`, `style:`, `revert:` | patch |
 
-Merge commits are skipped — the commits they contain carry the types.
-Subjects the tooling cannot classify make `bump.sh` prompt for the bump type
-interactively; `scripts/bump.sh --non-interactive` aborts instead, listing
-the offending commits.
+Merge commits, `Revert …`, `fixup!`, `squash!` and `amend!` are skipped — the
+commits they carry (or the revert itself) supply the type.
 
-## Releasing locally
+The same installer adds a **warn-only `pre-push` hook**: pushing `main` prints
+what is still unpublished. It never blocks.
+
+## Why it cannot half-ship
+
+- **auth first** — the Codeberg token is read before any build, so a locked
+  1Password session costs a prompt, not a five-minute test run.
+- **drift is fatal** — a release commit without its tag (which is how v2.1–v2.4
+  sat unpublished) stops the run and tells you to use `--repair`.
+- **gated artifact** — `make build` runs on the tagged tree that is about to be
+  published, and the gate log is kept in `dist/gate-vX.Y.Z.log`.
+- **idempotent uploads** — an asset that already exists is left alone; a missing
+  one is uploaded; the run then re-reads the release and fails unless all twelve
+  assets are present.
+- **no destructive git** — it never force-pushes, never moves or deletes a tag,
+  and refuses to run on a dirty tree or an unsynced `main`.
+- **manifest** — `dist/manifests/vX.Y.Z.json` records the commit, the release
+  id, and the name, size and sha256 of every asset.
+
+## Lower-level commands
+
+`scripts/publish.sh` supersedes the two older helpers, which still work when you
+deliberately want to stop halfway:
 
 ```bash
-scripts/bump.sh                 # version + changelog + tag (nothing pushed)
-# ... refine the new CHANGELOG.md section if you like, then commit ...
-git push origin main vX.Y.Z     # push the version yourself first
-scripts/release.sh vX.Y.Z       # tests, build, Codeberg release
+scripts/bump.sh                # changelog section + release commit + tag, nothing pushed
+scripts/release.sh vX.Y.Z      # publish one already-cut version (tag must be on origin)
 ```
 
 `release.sh` loads its `CODEBERG_TOKEN` from 1Password itself, using the
-`CODEBERG_TOKEN_OP_ITEM` item name defined in `./.env` — no manual token
-export is needed.
-
-`DEBUG=1 scripts/release.sh ...` traces every command.
+`CODEBERG_TOKEN_OP_ITEM` item name defined in `./.env` — no manual token export
+is needed. `DEBUG=1` traces every command.
 
 ## CI (WoodpeckerCI)
 
-Pushing a tag triggers the `release-create` pipeline's build steps (lint,
-tests, artifact builds — the version comes from the tag itself). The
-`docker-build` and `release` (publish) steps run only on a manual pipeline
-trigger, so publishing is always a human decision.
+Pushing a tag triggers the `release-create` pipeline's build steps (lint, tests,
+artifact builds — the version comes from the tag itself). The `docker-build` and
+`release` (publish) steps run only on a manual pipeline trigger, so CI publishing
+stays a human decision. `scripts/publish.sh` is the local path and does not
+depend on it.
 
 Prerequisites:
 
@@ -85,6 +134,9 @@ with a `.exe` suffix on Windows) and a checksum file for that binary
 (`dingles-<os>-<arch>-vX.Y.Z.sha256`). Verify a download by unpacking the
 zip and running `sha256sum -c` inside it; verify the zip itself against its
 checksum file with `sha256sum -c dingles-<os>-<arch>.zip.sha256`.
+
+`scripts/build-dist.sh vX.Y.Z [outdir]` is the shared cross-build used by both
+`publish.sh` and `release.sh`.
 
 ## Docker image
 

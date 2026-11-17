@@ -1,58 +1,85 @@
 ---
 name: release
-description: Version and release dingles — scripts/bump.sh tags a version with a changelog section; scripts/release.sh publishes a chosen version to Codeberg
+description: Version and release dingles — scripts/publish.sh cuts the version, gates, builds and publishes everything pending to Codeberg in one idempotent run
 ---
 
 ## What I do
 
-I help you version and release dingles. The two acts are separate:
+I help you version and release dingles. Shipping a version is **one command**:
 
-- **Versioning** is `scripts/bump.sh`, run after a batch of commits or merged
-  PRs. It derives the bump type from conventional commit subjects, writes the
-  new `## vX.Y.Z (date)` section at the top of `CHANGELOG.md`, commits it,
-  and tags it — locally only, nothing is pushed. It prompts interactively
-  when a commit subject cannot be classified
-  (`--non-interactive` aborts instead).
-- **Releasing** is `scripts/release.sh vX.Y.Z`, run manually and only for
-  versions you choose.
+```bash
+scripts/publish.sh
+```
+
+It converges instead of stepping through a sequence: git refs and the Codeberg
+API are the only state, so re-running it after a crash, a locked 1Password
+session or a half-finished upload continues where it stopped and never
+publishes anything twice.
 
 ## Steps
 
-### 1. Bump a version
+### 1. Ask first
 
-1. Confirm the working tree is clean, you are on `main`, and local is in
-   sync with `origin/main` (the script re-checks all of this).
-2. Run `scripts/bump.sh` (in a terminal — it may prompt).
-3. Show the user the derived bump and the new `CHANGELOG.md` section.
-4. Tell the user the commit and tag are local; pushing is their call.
+1. Run `scripts/publish.sh --plan` — it changes nothing and prints exactly what
+   would be cut and published.
+2. Show the user the plan (next version, the commits it covers, any back-fills)
+   and confirm before publishing. If the plan says `Nothing to publish`, say so
+   and stop.
 
-### 2. Release a version
-
-1. Confirm the tag is already on origin (`git ls-remote --tags origin`)
-   and `CHANGELOG.md` has a `## vX.Y.Z` section for it. The script never
-   pushes — push the commit and tag yourself first if needed.
-2. Confirm with the user before publishing.
-3. Run:
+### 2. Publish
 
 ```bash
-scripts/release.sh vX.Y.Z
+scripts/publish.sh
 ```
 
-The script tests, builds, and publishes the Codeberg release with the
-changelog section as the notes. It loads its Codeberg token from 1Password
-itself (`CODEBERG_TOKEN_OP_ITEM` in `./.env`) — no token export needed.
+The one interaction it may need is a 1Password biometric prompt for the
+Codeberg token (`CODEBERG_TOKEN_OP_ITEM` in `./.env`); it asks for that
+*before* any build, and dies with an actionable message when 1Password is
+locked. Nothing is changed in that case.
 
-### 3. Verify
+What it does, in order: audit (clean tree, synced main, release commits have
+tags on origin, changelog sections exist) → read the token → cut
+(`CHANGELOG.md` section, `chore: release vX.Y.Z` commit, annotated tag) →
+push main + tag → `make build` on the tagged tree → six cross-builds → create
+or reuse the Codeberg release → upload only the missing assets → verify all
+twelve → write `dist/manifests/vX.Y.Z.json`.
+
+### 3. Drift and failures
+
+- `scripts/publish.sh --check` — exit 1 when something is pending or drifted
+  (the warn-only `pre-push` hook runs the same check).
+- `scripts/publish.sh --repair` — create/push missing tags for existing release
+  commits and upload missing release assets, then report.
+- `scripts/publish.sh --only vX.Y.Z` — publish one already-cut version.
+- `scripts/publish.sh --no-publish` — cut and push only.
+
+It never force-pushes, never moves or deletes a tag, never overwrites an
+existing asset, and refuses to publish from a dirty tree, an unsynced `main`,
+or a failed gate (`dist/gate-vX.Y.Z.log`).
+
+### 4. Verify
 
 - The release page: `https://codeberg.org/mutablecc/dingles/releases/tag/vX.Y.Z`
-- Twelve assets attached: six `dingles-<os>-<arch>.zip` files and six
-  matching `dingles-<os>-<arch>.zip.sha256` checksum files.
-- Each zip contains the versioned binary and a sha256 checksum of that
-  binary; spot-check one by unpacking the zip and running `sha256sum -c`
-  inside it.
+- Twelve assets: six `dingles-<os>-<arch>.zip` and six `.zip.sha256`
+- Manifest: `dist/manifests/vX.Y.Z.json` (commit, release id, asset hashes)
+
+## Commit convention
+
+`scripts/hooks/commit-msg` rejects anything the tooling cannot classify, so
+publishing never guesses a bump. Install once per clone:
+`scripts/install-hooks.sh`. It also installs the warn-only `pre-push` hook.
+
+| Subject | Bump |
+|---------|------|
+| `feat:` / `feat(scope):` | minor |
+| `fix:` / `fix(scope):` | patch |
+| any type `!` (e.g. `feat!:`, needs a `BREAKING CHANGE:` paragraph) | major |
+| `chore:` `docs:` `refactor:` `test:` `ci:` `build:` `perf:` `style:` `revert:` | patch |
 
 ## Reference
 
 - Release process docs: `RELEASING.md`
-- CI pipeline: `.woodpecker/release-create.yaml` (a tag push builds
-  artifacts; the publish step is manual-trigger only)
+- Shared helpers: `scripts/lib/publish-common.sh`
+- Cross-build: `scripts/build-dist.sh vX.Y.Z`
+- CI pipeline: `.woodpecker/release-create.yaml` (a tag push builds artifacts;
+  the publish step is manual-trigger only)

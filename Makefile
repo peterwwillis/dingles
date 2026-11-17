@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-unit-offline test-integration test-e2e test-cover lint clean install fmt docker-build release
+.PHONY: build test test-unit test-unit-offline test-integration test-e2e test-cover lint clean install fmt docker-build release release-check release-plan bump publish hooks
 
 BINARY_NAME=dingles
 VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "dev")
@@ -36,8 +36,24 @@ test-cover:
 docker-build:
 	docker build --build-arg VERSION=$(VERSION) -t $(BINARY_NAME) .
 
-release:
-	scripts/release.sh
+# One command that ships a release: audit, cut, gate, build, publish, verify.
+# Converges and is safe to re-run; see scripts/publish.sh --help.
+publish:
+	scripts/publish.sh
+
+release: publish
+
+release-check:
+	@scripts/publish.sh --check
+
+release-plan:
+	@scripts/publish.sh --plan
+
+bump:
+	scripts/bump.sh
+
+hooks:
+	scripts/install-hooks.sh
 
 lint:
 	go vet ./...
@@ -71,7 +87,12 @@ help:
 	@echo "  test-e2e         - Run E2E tests in Docker"
 	@echo "  test-cover       - Run all tests with coverage report in Docker"
 	@echo "  docker-build     - Build Docker image (also runs all tests)"
-	@echo "  release          - Local release runner (scripts/release.sh --help)"
+	@echo "  publish          - Cut, gate, build and publish everything pending (scripts/publish.sh)"
+	@echo "  release          - Alias for publish"
+	@echo "  release-plan     - Show what publish would do, change nothing"
+	@echo "  release-check    - Exit 1 if a release is pending or the tags drift"
+	@echo "  bump             - Only cut the version (changelog, commit, tag)"
+	@echo "  hooks            - Install the commit-msg and pre-push hooks"
 	@echo "  lint             - Run linters"
 	@echo "  fmt              - Format code"
 	@echo "  clean            - Clean build artifacts"

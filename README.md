@@ -873,17 +873,22 @@ See [DESIGN.md](DESIGN.md) for technical details.
 
 Dingles uses conventional commits and a per-version workflow:
 
-- Every commit subject follows `<type>[(scope)]: description` — `feat:` bumps the
-  minor version, `fix:` the patch, `!` marks a major (breaking) bump, and every
-  other type bumps the patch version.
-- `scripts/bump.sh` derives the bump from the commits since the last tag,
-  writes the new `## vX.Y.Z (date)` section at the top of
-  [CHANGELOG.md](CHANGELOG.md), commits it, and tags the version.
-- `scripts/release.sh vX.Y.Z` publishes a chosen version: tests, builds
-  the release artifacts, and creates the Codeberg release using that
-  changelog section as the release notes.
-- Releases are manual and version-specific; tagging a version does not
-  publish it.
+- Every commit subject follows `<type>[(scope)][!]: description` — `feat:` bumps
+  the minor version, `fix:` the patch, `!` marks a major (breaking) bump, and
+  every other type bumps the patch version. `scripts/hooks/commit-msg`
+  rejects subjects it cannot classify, so nothing has to be guessed later
+  (install once per clone: `scripts/install-hooks.sh`).
+- `scripts/publish.sh` ships everything pending in one idempotent run: it
+  audits the repo, cuts the version (`## vX.Y.Z` section in
+  [CHANGELOG.md](CHANGELOG.md), release commit, annotated tag), pushes main and
+  the tag, runs `make build` on the tagged tree, cross-builds the six binaries,
+  creates the Codeberg release with that section as its notes, uploads only the
+  missing assets, and verifies all twelve landed. Re-running it continues where
+  it stopped and never publishes twice.
+- `--plan` previews, `--check` reports pending work (exit 1), `--repair` fixes
+  drift such as a release commit whose tag is missing.
+- The lower-level `scripts/bump.sh` (cut only) and `scripts/release.sh vX.Y.Z`
+  (publish an already-pushed tag) still exist when you want to stop halfway.
 
 See [RELEASING.md](RELEASING.md) for the full process.
 
