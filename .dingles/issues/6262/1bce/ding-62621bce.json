@@ -6,7 +6,8 @@
   "priority": 2,
   "status": "open",
   "depends_on": [
-    "ding-50a2cd0f"
+    "ding-50a2cd0f",
+    "ding-a4b0cf7f"
   ],
   "tags": [
     "docs",
@@ -15,7 +16,7 @@
     "tests"
   ],
   "created_at": "2026-11-17T15:51:29.129346814Z",
-  "updated_at": "2026-11-17T15:51:29.129346814Z",
-  "version": 1,
-  "hash": "5cf2659e71942c929fc031b67577f94969500a26059481e210619556623a1e7d"
+  "updated_at": "2026-11-17T15:51:41.293532187Z",
+  "version": 2,
+  "hash": "b3f1102953687ee3ac1150181d60c6b6f2a2a9b9fd4f5a571cb89cf5fb13a065"
 }
