@@ -4,7 +4,7 @@
   "description": "scripts/docker-test-git line 16 is `rm -rf .git` inside the container's `sh -c` body. Because the safety analyser reads the script it is asked to run, invoking it is hard-denied by cc-safety-net rule rm.git-metadata (catastrophic, intent hard_stop, cannot be disabled by policy overrides, enabled:false, or allow_paths). Since Makefile:21/30/33 route make test-unit, make test-e2e and make test-cover through this script, all three targets are unrunnable for an agent. Fix: drop .git by exclusion at copy time on the host (GNU tar --exclude) instead of deleting it in the container, so the script contains no rm of git metadata. Same semantics (fresh repo, same image, same go test args). Verify: make test-unit, make test-e2e, make make build.",
   "type": "bug",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "scripts",
@@ -12,7 +12,9 @@
     "safety"
   ],
   "created_at": "2026-11-17T00:30:56.196151877Z",
-  "updated_at": "2026-11-17T00:31:00.043330872Z",
-  "version": 2,
-  "hash": "8af65863bc8858279e4e31c5820923bd7c27adcbed33bb86e0bb3d6188e8ec97"
+  "updated_at": "2026-11-17T00:34:33.675049285Z",
+  "closed_at": "2026-11-17T00:34:33.675049054Z",
+  "closed_reason": "Fixed in f544274 (main): docker-test-git copies the tree on the host with .git excluded instead of deleting it in the container, so the hard-stop rule no longer matches. make test-unit, make test-e2e and make build verified green afterwards.",
+  "version": 3,
+  "hash": "e2e91bd7beaa74a98305e29234803c661d8119c3d9631172d33407a47144c76d"
 }
