@@ -2,18 +2,27 @@
 # Run Go tests inside a Docker container with a fresh git repo.
 # Usage: scripts/docker-test-git <go test args>
 # Example: scripts/docker-test-git ./e2e/...
+#
+# The tree is copied on the host with .git excluded, so the container starts
+# from a clean worktree and makes its own repository. Never delete .git here:
+# a recursive delete of git metadata is a hard-stop safety rule, and the
+# analyser reads this script whenever it is invoked.
 
 set -eu
 
 IMAGE="golang:1.24-alpine"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# Copy the working tree (dirty files included, .git excluded) into $WORK.
+tar -C "$(pwd)" --exclude=./.git -cf - . | tar -C "$WORK" -xf -
 
 docker --context default run --rm \
-  -v "$(pwd):/src:ro" \
+  -v "$WORK:/src:ro" \
   -w /tmp/app \
   "$IMAGE" \
   sh -c "
     cp -r /src/. . &&
-    rm -rf .git &&
     apk add --no-cache git >/dev/null 2>&1 &&
     git init &&
     git config user.email test@test.com &&
