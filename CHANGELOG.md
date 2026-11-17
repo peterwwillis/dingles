@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.4.2 (2026-11-16)
+
+### Fixes
+
+- drop .git by exclusion so docker-test-git stops tripping a hard-stop rule (f544274)
+
 ## v2.4.1 (2026-11-16)
 
 ### Fixes
