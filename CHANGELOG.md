@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5.0 (2026-11-16)
+
+### Features
+
+- ship releases with one converging publish command (0128ee6)
+
+
 ## v2.4.2 (2026-11-16)
 
 ### Fixes
