@@ -11,10 +11,18 @@
     "tooling",
     "safety"
   ],
+  "comments": [
+    {
+      "id": "cmt-68364021",
+      "author": "peterw",
+      "body": "Upstream false-positive report filed: https://github.com/kenryu42/cc-safety-net/issues/366 - rm.git-metadata fires for a container-internal .git and cannot be relaxed by policy (catastrophic rules ignore enabled:false, off overrides and allow_paths). Residual: tags v2.0.0-v2.4.0 still carry the old rm -rf .git, so a tag's own gate stays hard-denied; verify those trees with a host-side gate or a patched copy.",
+      "created_at": "2026-11-17T00:34:51.822638089Z"
+    }
+  ],
   "created_at": "2026-11-17T00:30:56.196151877Z",
-  "updated_at": "2026-11-17T00:34:33.675049285Z",
+  "updated_at": "2026-11-17T00:34:51.82263878Z",
   "closed_at": "2026-11-17T00:34:33.675049054Z",
   "closed_reason": "Fixed in f544274 (main): docker-test-git copies the tree on the host with .git excluded instead of deleting it in the container, so the hard-stop rule no longer matches. make test-unit, make test-e2e and make build verified green afterwards.",
-  "version": 3,
-  "hash": "e2e91bd7beaa74a98305e29234803c661d8119c3d9631172d33407a47144c76d"
+  "version": 4,
+  "hash": "f27b8b4e107af32848ca128a50c32c598f81023c2f3141e73f1d0e21b1f34b39"
 }
