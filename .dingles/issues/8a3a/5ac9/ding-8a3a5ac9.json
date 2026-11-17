@@ -1,0 +1,17 @@
+{
+  "id": "ding-8a3a5ac9",
+  "title": "fix(scripts): stop docker-test-git from tripping rm.git-metadata deny",
+  "description": "scripts/docker-test-git line 16 is `rm -rf .git` inside the container's `sh -c` body. Because the safety analyser reads the script it is asked to run, invoking it is hard-denied by cc-safety-net rule rm.git-metadata (catastrophic, intent hard_stop, cannot be disabled by policy overrides, enabled:false, or allow_paths). Since Makefile:21/30/33 route make test-unit, make test-e2e and make test-cover through this script, all three targets are unrunnable for an agent. Fix: drop .git by exclusion at copy time on the host (GNU tar --exclude) instead of deleting it in the container, so the script contains no rm of git metadata. Same semantics (fresh repo, same image, same go test args). Verify: make test-unit, make test-e2e, make make build.",
+  "type": "bug",
+  "priority": 1,
+  "status": "open",
+  "tags": [
+    "scripts",
+    "tooling",
+    "safety"
+  ],
+  "created_at": "2026-11-17T00:30:56.196151877Z",
+  "updated_at": "2026-11-17T00:30:56.196151877Z",
+  "version": 1,
+  "hash": "95d7410cad9048761b62c2ca4d821b99b98c73370e9b77333987e05a70f683d9"
+}
