@@ -18,7 +18,7 @@ func TestDinglesE2E_FromFile(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	if buildOut, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("Build failed: %v\n%s", err, buildOut)

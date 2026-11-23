@@ -31,7 +31,7 @@ func TestDinglesE2E(t *testing.T) {
 
 	t.Log("=== Building dingles ===")
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -300,7 +300,7 @@ func TestDinglesE2ENoRemoteBranch(t *testing.T) {
 
 	t.Log("=== Building dingles ===")
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -360,7 +360,7 @@ func TestDinglesE2ENoRemote(t *testing.T) {
 
 	t.Log("=== Building dingles ===")
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -411,7 +411,7 @@ func TestDinglesE2EConfigAndModes(t *testing.T) {
 
 	t.Log("=== Building dingles ===")
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -553,7 +553,7 @@ echo "$@" >> %q
 
 	t.Log("=== Building dingles ===")
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {

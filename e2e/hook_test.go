@@ -17,7 +17,7 @@ func TestDinglesE2E_HookPrePushBlocksUncommittedIssues(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("Build failed: %v\n%s", err, out)
@@ -92,7 +92,7 @@ func TestDinglesE2E_InstalledHookIsAShim(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("Build failed: %v\n%s", err, out)

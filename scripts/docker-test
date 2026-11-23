@@ -7,13 +7,33 @@
 # without internet access. Git-backed tests skip themselves when git is
 # missing; CI installs git in its own step, and the Dockerfile test stage
 # installs it too.
+#
+# OUT_DIR and CONTAINER_ENV are passed through the same way they are in
+# scripts/docker-test-git: OUT_DIR is mounted writable at /out and
+# CONTAINER_ENV adds KEY=VALUE entries, so a run can publish coverage without
+# making the source tree writable.
 
 set -eu
 
+# The go test arguments are captured before $@ is reused for docker flags.
+TEST_ARGS="$*"
+
 IMAGE="golang:1.24-alpine"
 
+set --
+if [ -n "${OUT_DIR:-}" ]; then
+  mkdir -p "$OUT_DIR"
+  set -- -v "$OUT_DIR:/out"
+fi
+set -- "$@" -v "$(pwd):/src:ro"
+if [ -n "${CONTAINER_ENV:-}" ]; then
+  for kv in $CONTAINER_ENV; do
+    set -- "$@" -e "$kv"
+  done
+fi
+
 docker --context default run --rm \
-  -v "$(pwd):/src:ro" \
+  "$@" \
   -w /tmp/app \
   "$IMAGE" \
-  sh -c "cp -r /src/. . && go test -v $*"
+  sh -c "cp -r /src/. . && go test -v $TEST_ARGS"

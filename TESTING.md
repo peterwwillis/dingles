@@ -23,6 +23,55 @@ A multi-stage `Dockerfile` provides a clean, reproducible test runner:
 
 The container is stateless; all git repos, remotes, and `.dingles` directories are created inside `t.TempDir()` or `mktemp -d` equivalents during test execution.
 
+## Coverage
+
+Coverage is measured per layer and merged, because the three layers cannot be
+compared otherwise:
+
+| Layer | Command | How it is measured |
+|-------|---------|--------------------|
+| Unit | `make test-cover-unit` | `go test -coverprofile` inside the git-enabled container, with `-coverpkg=./internal/...,./cmd/...` so a test in one package is credited to the package it exercises |
+| Integration | `make test-cover-integration` | Same container, `./integration/...` only, same `-coverpkg` |
+| E2E | `make test-cover-e2e` | `DINGLES_E2E_COVERAGE=1` builds the CLI with `-cover -coverpkg=...`; the subprocesses write counters to `GOCOVERDIR`, and `go tool covdata textfmt` turns them into a profile |
+| All | `make test-cover` | The three profiles merged by `tools/covermerge` into `coverage.out`, plus `coverage.html` and a printed total |
+| Floor | `make cover-check` | Unit coverage of `internal/...` against `COVERAGE_FLOOR` (default 70%) |
+
+Measured 2026-11-23 on this repository (`go 1.24`, `golang:1.24-alpine`):
+
+| Layer | `internal/...` | `cmd/dingles` |
+|-------|----------------|---------------|
+| unit | 77.6% | 7.6% (pure wiring helpers only) |
+| integration | 23.3% | — |
+| e2e | 74.1% | 80.5% |
+| **merged** | **84.5%** | **80.9%** |
+
+Merged total for the whole module: **83.2%** of 4,231 statements.
+
+What the numbers do **not** mean:
+
+- A subprocess suite reads 0% until it is instrumented. Before `make
+test-cover-e2e` existed, every e2e test built its own binary and exec'd it, so
+  the entire CLI was reported as 0.0% no matter what the suite exercised. That
+  was a measurement bug, not missing tests.
+- The e2e layer reaches 80.5% of `cmd/dingles` because the wiring there is
+  exercised by real CLI invocations. The in-package tests in
+  `cmd/dingles/main_test.go` cover the pure helpers (argument splitting, alias
+  rewriting, the editor form contract, generated documentation) that a
+  subprocess test can only observe indirectly. `main()` and the command bodies
+  are deliberately e2e-only: there is nothing in them a unit test would pin down
+  that an end-to-end run does not.
+- Integration coverage of `internal/...` looks low because that layer only
+  drives the store through a few entry points; the number is not a quality
+  signal by itself.
+- Coverage says a line ran, not that its result was checked. Every claim in the
+  Coverage Matrix above is backed by an assertion, and that is what the gate
+  protects.
+
+The floor exists so a change that quietly stops testing `internal/` fails
+visibly. It is deliberately below the current number (77.6% against a 70%
+floor): it catches a real regression without failing on noise. Raise it when the
+number has been stable, and never lower it to make a change pass.
+
 ## Coverage Matrix
 
 ### Issue Fields
@@ -354,6 +403,9 @@ make build                          # the gate: unit + integration + e2e
 docker build --target test-runner -t dingles-test .
 docker run --rm dingles-test
 ```
+
+`make test-cover` reports coverage; see [Coverage](#coverage) for what each
+layer measures and what the numbers do not mean.
 
 `make test-unit` runs in the **git-enabled** image (`scripts/docker-test-git`),
 because every git-backed test in `internal/store` and `internal/git` skips itself

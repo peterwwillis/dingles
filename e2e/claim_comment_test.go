@@ -16,7 +16,7 @@ func TestDinglesE2E_ClaimComment(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {

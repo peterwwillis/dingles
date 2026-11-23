@@ -900,7 +900,9 @@ dingles --debug <command>
 
 ## Design
 
-See [DESIGN.md](DESIGN.md) for technical details.
+See [DESIGN.md](DESIGN.md) for technical details. Tests, coverage per layer
+(unit, integration, e2e) and the coverage floor are in [TESTING.md](TESTING.md#coverage);
+`make test-cover` measures them and `make cover-check` enforces the floor.
 
 
 ## Versioning & Releases

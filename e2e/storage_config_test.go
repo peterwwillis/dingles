@@ -23,7 +23,7 @@ type storageRepo struct {
 func buildDingles(t *testing.T, dir string) string {
 	t.Helper()
 	bin := filepath.Join(dir, "dingles")
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/dingles")
+	cmd := exec.Command("go", dinglesBuildArgs(bin)...)
 	cmd.Dir = findProjectRoot(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build failed: %v\n%s", err, out)

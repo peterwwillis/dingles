@@ -86,7 +86,7 @@ func TestDinglesE2EUpdateFields(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -153,7 +153,7 @@ func TestDinglesE2EReopenViaStatus(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -208,7 +208,7 @@ func TestDinglesE2EReopenViaStatusWithoutForce(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -264,7 +264,7 @@ func TestDinglesE2ECircularDep(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -311,7 +311,7 @@ func TestDinglesE2EDepRemove(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -364,7 +364,7 @@ func TestDinglesE2EClosedUpdateNeedsNoForce(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {
@@ -416,7 +416,7 @@ func TestDinglesE2EJSONLMode(t *testing.T) {
 	}
 
 	dinglesBin := filepath.Join(tmpDir, "dingles")
-	buildCmd := exec.Command("go", "build", "-o", dinglesBin, "./cmd/dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
 	buildCmd.Dir = projectRoot
 	buildOut, err := buildCmd.CombinedOutput()
 	if err != nil {

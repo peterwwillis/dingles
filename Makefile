@@ -1,4 +1,4 @@
-.PHONY: build test test-unit test-unit-offline test-integration test-e2e test-cover lint clean install fmt docker-build release release-check release-plan bump publish hooks
+.PHONY: build test test-unit test-unit-offline test-integration test-e2e test-cover test-cover-unit test-cover-integration test-cover-e2e cover-check lint clean install fmt docker-build release release-check release-plan bump publish hooks
 
 BINARY_NAME=dingles
 VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "dev")
@@ -29,9 +29,27 @@ test-integration:
 test-e2e:
 	scripts/docker-test-git ./e2e/...
 
+# Coverage, measured per layer and merged. `go test -coverprofile` inside the
+# container used to disappear with its working directory, and it never passed
+# -coverpkg, so a profile either did not exist or under-reported. The e2e layer
+# runs an instrumented CLI (see scripts/cover.sh) because the suite execs the
+# binary as a subprocess, which a test-process profile cannot see.
 test-cover:
-	scripts/docker-test-git "./... -coverprofile=coverage.out"
-	go tool cover -html=coverage.out -o coverage.html
+	scripts/cover.sh all
+
+test-cover-unit:
+	scripts/cover.sh unit
+
+test-cover-integration:
+	scripts/cover.sh integration
+
+test-cover-e2e:
+	scripts/cover.sh e2e
+
+# The floor the project defends for unit coverage of internal/ (COVERAGE_FLOOR,
+# default 70). A change that drops it fails here instead of being noticed later.
+cover-check:
+	scripts/cover.sh check
 
 docker-build:
 	docker build --build-arg VERSION=$(VERSION) -t $(BINARY_NAME) .
@@ -85,7 +103,11 @@ help:
 	@echo "  test-unit-offline - Run unit tests without network or git (git-backed tests skip)"
 	@echo "  test-integration - Run integration tests in Docker"
 	@echo "  test-e2e         - Run E2E tests in Docker"
-	@echo "  test-cover       - Run all tests with coverage report in Docker"
+	@echo "  test-cover       - Merge unit + integration + e2e coverage (coverage.out/html)"
+	@echo "  test-cover-unit  - Unit-layer coverage only"
+	@echo "  test-cover-integration - Integration-layer coverage only"
+	@echo "  test-cover-e2e   - E2E coverage from the instrumented CLI (GOCOVERDIR)"
+	@echo "  cover-check      - Fail when unit coverage of internal/ drops below COVERAGE_FLOOR (70)"
 	@echo "  docker-build     - Build Docker image (also runs all tests)"
 	@echo "  publish          - Cut, gate, build and publish everything pending (scripts/publish.sh)"
 	@echo "  release          - Alias for publish"
