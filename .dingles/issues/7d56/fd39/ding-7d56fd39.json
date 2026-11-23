@@ -10,8 +10,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-b51511d1",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\nThe policy now lives in one file, `scripts/lib/commit-policy.sh`, sourced by both `scripts/hooks/commit-msg` (administering acceptance) and the release planner (`pr_classify`/`pr_bump_of`/`pr_plan_section` in `publish-common.sh`). There is no second hand-copied regex.\n\nDocumented policy, now implemented identically in both paths:\n- `feat` → minor, `fix` → patch, every other recognised type → patch.\n- **any** recognised type with `!` → major, including `docs!:`, `chore!:`, `refactor(scope)!:`, etc. This was the divergence: the hook accepted them while `pr_classify` downgraded non-feat/fix to patch.\n- a `!` subject requires a `BREAKING CHANGE:` (or `BREAKING-CHANGE:`) paragraph, enforced by the hook and refused by the planner only insofar as classification is concerned (planning validates classification; the paragraph is a commit-time contract and the changelog bullet exists either way).\n- a scope must be non-empty when parentheses are used (`feat(): x` is malformed).\n- `Merge …`, `Revert …`, `fixup!`, `squash!`, `amend!` are skipped, and so is the **exact** `chore: release vX.Y.Z` form — `chore: release notes for v2.5.0` and `chore: release v2.5` are ordinary patches, not skipped.\n- unknown types and bare prose are errors in both paths, never a guessed patch.\n\nTests:\n- `integration/commit_policy_test.go::TestCommitPolicyConformance` runs a 30-case table through the hook **as a command** (the way git invokes it) and through `cp_classify`, asserting both the accept/reject decision and the classification agree for every case, including all `!` forms, malformed scopes, missing breaking paragraphs, git-generated subjects and release-commit near-misses.\n- `TestCommitPolicyBumpFolding` proves major \u003e minor \u003e patch across orderings and that an unclassifiable commit fails non-interactively.\n\nAGENTS.md, RELEASING.md and `.agents/skills/release/SKILL.md` were updated in the same change.",
+      "created_at": "2026-11-23T03:40:52.398008206Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:51.947627984Z",
-  "updated_at": "2026-11-17T15:46:51.947627984Z",
-  "version": 1,
-  "hash": "44f7f67c6df8cbfbb15960dc3d4d9988d6f7885f7fe2715f6ca17353d3a6aad5"
+  "updated_at": "2026-11-23T03:40:52.398008857Z",
+  "version": 2,
+  "hash": "5bea5c5f15193ca2a9b35fe8355ea8e40a082a6c498d867542b877aa110cb3b9"
 }
