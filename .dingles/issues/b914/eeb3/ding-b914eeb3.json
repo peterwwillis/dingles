@@ -4,7 +4,7 @@
   "description": "cmd/dingles is 1346 of the repository's ~3978 statements (34%) and has no test file in the package, so go test reports 0.0% for it and the whole-repo unit number reads 48.6% instead of internal/'s 73.4%. Everything in that package is reached only through e2e subprocesses (see ding-c0bcd1be), which is why the real behaviour is exercised but the reported number is not.\n\nDecide which of these is the honest fix, then do it:\n1. Extract the wiring worth testing (flag parsing, command dispatch, exit-code mapping) into internal/commands where unit tests already live, leaving main() thin.\n2. Keep the package but add in-package tests for the wiring, so the number means something.\n3. Declare that the package is covered by e2e only, and report it as such (depends on e2e coverage actually working).\n\nDo not chase a percentage for its own sake: the point is that the number should not say 0%, and that whatever remains untested is a deliberate choice written down.",
   "type": "task",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "depends_on": [
     "ding-c0bcd1be"
   ],
@@ -21,7 +21,9 @@
     }
   ],
   "created_at": "2026-11-16T16:22:38.339585886Z",
-  "updated_at": "2026-11-23T02:44:21.225591793Z",
-  "version": 2,
-  "hash": "f90c512a85b44e0ba4f805d0231972793f31b50943f906353daf6c514cd2359c"
+  "updated_at": "2026-11-23T02:44:21.37614805Z",
+  "closed_at": "2026-11-23T02:44:21.37614784Z",
+  "closed_reason": "cmd/dingles has in-package wiring tests and its remaining untested surface is deliberately e2e-only, now actually measured",
+  "version": 3,
+  "hash": "40a8a6a676bb90bc007f028d7a910736040b2e5abe65679593cb2d1b41caddca"
 }
