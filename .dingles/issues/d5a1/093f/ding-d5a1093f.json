@@ -10,8 +10,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-8c8281c9",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\nEvery remote question is now three-state and the state travels with the data (globals, not stdout — `state=\"$(...)\"` runs in a subshell and silently discarded the parsed release, which is exactly how \"unknown\" becomes \"absent\" in shell code):\n\n- `pr_release_state \u003cversion\u003e` sets `PR_STATE=present|absent|unknown`, and on present `PR_RELEASE_JSON` to the validated release.\n- present requires a validated shape: integer `id` \u003e 0, `assets` array, each asset with a non-empty string name and an integer size. Invalid JSON, missing fields or malformed entries → **unknown** with the reason.\n- absent is a handled 404 only.\n- unknown covers transport failure (curl exit), auth refusal (401/403), any other HTTP status, and unusable responses. The reason is printed to stderr.\n- `pr_release_id` and `pr_release_assets` die on unknown; they never return an empty id or list that a caller could mistake for absence.\n- Publishing checks forge state before any mutation and stops when anything is unknown; `reconcile_release` creates only on confirmed absence and treats a failed PATCH as fatal (it used to warn and continue).\n- `--check`/`--plan` implement and document the exit contract: 0 = all requested checks completed and synchronized, 1 = completed with pending work/drift, 2 = at least one check could not be completed. They name each uninspected check and why (`--no-fetch`, no token, unreachable remote). `--plan` labels remote-dependent steps UNKNOWN and exits 2 instead of presenting a complete plan.\n- The warn-only pre-push hook keeps `if ! out=$(... --check --no-fetch ...)`, so it warns for 1 and 2 and exits 0.\n\nTests (`integration/release_scripts_test.go`, `integration/release_faults_test.go`): confirmed absent (fresh tag → create), valid present (reconcile), transport timeout (`FAKE_FAIL=timeout` → nothing created/uploaded, exit non-zero), auth refusal (`FAKE_REQUIRE_AUTH=1` without a token), invalid JSON (`FAKE_FAIL=badjson`), and the 0/1/2 check contract. RELEASING.md documents both the tri-state rule and the statuses.",
+      "created_at": "2026-11-23T03:40:52.683877398Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:51.754232837Z",
-  "updated_at": "2026-11-17T15:46:51.754232837Z",
-  "version": 1,
-  "hash": "61afe9abf1ce5893f175b289462f65db8fc5735ab59161e3abdda5d46fd59cfc"
+  "updated_at": "2026-11-23T03:40:52.683877679Z",
+  "version": 2,
+  "hash": "9b4cbdad20b5d07efe4981c9879d64d505488ccdd55f10c33e598e51edb1a996"
 }
