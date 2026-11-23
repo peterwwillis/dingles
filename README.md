@@ -67,8 +67,9 @@ dingles update --status open ding-abc123
 | `dingles claim <id>` | Claim an issue (assign to yourself, mark in_progress) |
 | `dingles ready [--assignee <who>]` | List the work you can start: open, unblocked, and not held by somebody else |
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
-| `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift (including a working copy that is ahead of the storage branch) |
+| `dingles doctor [--fix] [--fix-branches] [--upgrade]` | Repair issue-storage drift (including a working copy that is ahead of the storage branch); `--upgrade` plans an additive config/docs migration, `--upgrade --fix` applies it |
 | `dingles sync` | Commit pending issue changes and push them |
+| `dingles config [--schema] [--check]` | Publish the config schema this build writes, and compare the repository's file with it |
 | `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
 | `dingles dep add/remove` | Manage dependencies |
 | `dingles tree [--closed] [id]` | Show the ticket tree: children and blocked tickets nested, closed left out unless `--closed` |
@@ -729,11 +730,24 @@ this build does not know — exactly as it was. It refuses to edit a file whose
 A config from before 2.1 (`mode` / `auto_sync`) keeps working: `mode` maps onto
 `storage_mode`, `auto_sync: true` onto `auto_commit`. `dingles status` reports it
 as `legacy-config`; an `auto_sync: true` is also reported as `legacy-auto-sync`,
-because the key promised a push that this binary no longer performs — add
+because the key promised a push this binary no longer performs — add
 `"auto_push": true` next to `auto_commit` to get it back. A config written by a
-newer dingles is reported as a config written by a newer dingles is reported as
-`schema-ahead` (a warning on every command, or an error with
-`fail_on_newer_schema`). Neither is ever rewritten: see
+newer dingles is reported as `schema-ahead` (a warning on every command, or an
+error with `fail_on_newer_schema`).
+
+Two commands make the difference between "older" and "newer" actionable:
+
+- `dingles config --schema` prints every key this build writes, with its type,
+  allowed values, default and meaning; `dingles config --check` compares the
+  repository's file with that schema (present, missing, unknown and legacy keys).
+- `dingles doctor --upgrade` prints the additive migration it would perform, and
+  `dingles doctor --upgrade --fix` applies it: missing keys are added at their
+  effective values, `mode`/`auto_sync` are dropped after mapping, `_documentation`
+  is refreshed, every existing value and unknown key is preserved, and the old
+  file is kept as `config.json.bak`. A `schema-ahead` file is refused, never
+  downgraded.
+
+Nothing rewrites a config *implicitly*: `--upgrade` is the explicit opt-in. See
 [CONFIG_REPAIRS.md](CONFIG_REPAIRS.md) for the specific config problems dingles
 can and cannot fix, and why.
 

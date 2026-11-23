@@ -59,8 +59,14 @@ func TestDinglesE2E_SchemaAheadWarns(t *testing.T) {
 			t.Errorf("warning should mention %q: %s", want, stderr)
 		}
 	}
-	if !strings.Contains(stderr, "upgrade dingles") {
-		t.Errorf("warning should say to upgrade dingles: %s", stderr)
+	// The one-line warning names the finding and points at status, where the
+	// remedy ("upgrade dingles") lives.
+	if !strings.Contains(stderr, "dingles status") {
+		t.Errorf("warning should point at status: %s", stderr)
+	}
+	statusOut := r.mustRun("status")
+	if !strings.Contains(statusOut, "upgrade dingles") {
+		t.Errorf("status should say to upgrade dingles: %s", statusOut)
 	}
 	// stdout stays clean: the warning is stderr-only, like every other finding.
 	if strings.Contains(stdout, "newer than this build") {

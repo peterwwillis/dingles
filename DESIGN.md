@@ -175,13 +175,18 @@ Pre-2.1 config files (`"mode"`, `"auto_sync"`) are decoded by
 `auto_sync: true` onto `auto_commit` (never onto `auto_push` — an upgrade must
 not start pushing).
 
-`init` writes `config.json` only when it is absent. `--mode` is the only write to
-an existing file, and it is surgical: `types.UpdateConfigJSON` sets the one key in
-the parsed document and writes it back, so options this build does not know are
-preserved. The change is validated before writing, and a file whose
-`schema_version` is ahead is refused. `CONFIG_REPAIRS.md` lists the config
-problems that have specific, safe responses and explains why a regeneration is
-never one of them.
+`init` writes `config.json` only when it is absent, and `--mode` writes exactly
+one key: `types.UpdateConfigJSON` sets it in the parsed document and writes it
+back, so options this build does not know are preserved.
+
+`dingles doctor --upgrade` is the one command that migrates an existing file, and
+`types.UpgradeConfigJSON` defines it as an **additive** rewrite: missing
+documented keys are added at their effective values, `mode`/`auto_sync` are
+dropped after mapping, `_documentation` is refreshed, and every existing value and
+unknown key is preserved. Without `--fix` it only prints the plan; with `--fix` it
+keeps the previous file as `config.json.bak`. A file whose `schema_version` is
+ahead is refused rather than downgraded. Nothing rewrites a config *implicitly*:
+`--fix` alone never does, which is what `CONFIG_REPAIRS.md` guarantees.
 
 ### Why Two Modes?
 
@@ -421,9 +426,44 @@ only one answer.
 | `corrupt-issue-data` | warning | the store could not read something back (unparseable issue file, unknown event type, hash mismatch): every listing is silently missing it, and **no repair touches it** — dingles will not guess what it said |
 | `missing-git-identity` | warning | git has no `user.name`/`user.email`, so a commit dingles is about to make would fail |
 
+Each finding also carries the explanation a reader needs to act: `Meaning` (what
+was observed, in user terms), `Consequence` (what it costs while it is true),
+`Expected` (this is a normal consequence of the current configuration, not a
+fault), `CausedBy` (the config key/value responsible), `Actions` (copy-pasteable
+remedies, one-off and permanent) and `DocsRef`. They live in one table keyed by
+code (`internal/store/findingmeta.go`), so a code cannot exist without them: a
+missing entry fails a unit test. `Expected` is what stops a documented default —
+`auto_push: false`, `allow_dangling_refs: true` — from reading like an error.
+
+`dingles status --format json` publishes every one of those fields per finding:
+
+```json
+{
+  "code": "remote-divergence",
+  "severity": "info",
+  "message": "storage branch \"issues\" is 37 ahead and 0 behind its remote",
+  "meaning": "37 ticket changes exist only on this machine; the remote does not have them",
+  "consequence": "teammates cannot see changes you have not pushed, and you cannot see changes you have not fetched",
+  "expected": true,
+  "caused_by": "auto_push: false",
+  "actions": [
+    {"label": "commit and push the storage branch", "command": "dingles sync", "scope": "one-off"},
+    {"label": "push automatically after every commit", "config_edit": "auto_push: true", "scope": "permanent"}
+  ],
+  "docs_ref": "DESIGN.md"
+}
+```
+
 Severity decides who says what. The per-command warning prints the **warnings**
-once per process on stderr and never changes the exit code; `status` prints every
-finding and exits successfully whenever it produced the report; `doctor` repairs.
+once per process on stderr, one line each, ending with "see `dingles status`",
+and never changes the exit code; `status` prints every finding, with
+meaning/consequence/actions, and exits successfully whenever it produced the
+report; `doctor` repairs.
+
+`doctor --fix` never prints "Nothing to repair." above a non-empty `Remaining:`
+list: a pass with no automatic repairs says "No automatic repair available."
+instead, and `Remaining:` summarises how many findings need a decision and how
+many are expected for this configuration.
 
 ### Repairs
 

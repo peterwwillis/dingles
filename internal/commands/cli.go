@@ -441,13 +441,33 @@ func printReadyWarnings(hidden []store.MissingDependency) {
 	}
 }
 
+// statusAction is the machine-readable form of one remedy.
+type statusAction struct {
+	Label      string `json:"label"`
+	Command    string `json:"command,omitempty"`
+	ConfigEdit string `json:"config_edit,omitempty"`
+	Scope      string `json:"scope"`
+}
+
 // statusFinding is the machine-readable form of one storage-health finding.
 // The field names are the contract `dingles status --format json` promises.
+//
+// Everything an agent needs to act is here: what was observed (message), what it
+// means in user terms (meaning), what it costs (consequence), whether it is
+// expected for this configuration (expected), what caused it (caused_by), and
+// the exact remedies (actions). An agent should not have to parse prose out of a
+// "fix" string to decide what to run.
 type statusFinding struct {
-	Code     string `json:"code"`
-	Severity string `json:"severity"`
-	Message  string `json:"message"`
-	Repair   string `json:"repair,omitempty"`
+	Code        string         `json:"code"`
+	Severity    string         `json:"severity"`
+	Message     string         `json:"message"`
+	Repair      string         `json:"repair,omitempty"`
+	Meaning     string         `json:"meaning,omitempty"`
+	Consequence string         `json:"consequence,omitempty"`
+	Expected    bool           `json:"expected"`
+	CausedBy    string         `json:"caused_by,omitempty"`
+	Actions     []statusAction `json:"actions,omitempty"`
+	DocsRef     string         `json:"docs_ref,omitempty"`
 }
 
 // statusDocument is the machine-readable shape of `dingles status`.
@@ -467,12 +487,26 @@ func newStatusDocument(report store.HealthReport) statusDocument {
 		Findings:      make([]statusFinding, 0, len(report.Findings)),
 	}
 	for _, finding := range report.Findings {
-		doc.Findings = append(doc.Findings, statusFinding{
-			Code:     string(finding.Code),
-			Severity: string(finding.Severity),
-			Message:  finding.Message,
-			Repair:   finding.Repair,
-		})
+		entry := statusFinding{
+			Code:        string(finding.Code),
+			Severity:    string(finding.Severity),
+			Message:     finding.Message,
+			Repair:      finding.Repair,
+			Meaning:     finding.Meaning,
+			Consequence: finding.Consequence,
+			Expected:    finding.Expected,
+			CausedBy:    finding.CausedBy,
+			DocsRef:     finding.DocsRef,
+		}
+		for _, action := range finding.Actions {
+			entry.Actions = append(entry.Actions, statusAction{
+				Label:      action.Label,
+				Command:    action.Command,
+				ConfigEdit: action.ConfigEdit,
+				Scope:      string(action.Scope),
+			})
+		}
+		doc.Findings = append(doc.Findings, entry)
 	}
 	return doc
 }
@@ -529,13 +563,48 @@ func (c *CLI) printStatus(report store.HealthReport) error {
 
 	fmt.Println()
 	for _, finding := range report.Findings {
-		fmt.Printf("%s: %s\n", finding.Severity, finding.Message)
-		fmt.Printf("  code: %s\n", finding.Code)
-		if finding.Repair != "" {
-			fmt.Printf("  fix:  %s\n", finding.Repair)
-		}
+		printFindingBlock(finding, "")
 	}
 	return nil
+}
+
+// printFindingBlock renders one finding with the context needed to decide what
+// to do: what happened, what it means, what it costs, whether this configuration
+// expects it, what caused it, and the exact remedies.
+func printFindingBlock(finding store.Finding, indent string) {
+	// Labels are not column-aligned on purpose: "code: <code>" and
+	// "fix: <command>" stay greppable, which is how these blocks are checked in
+	// scripts and tests. The JSON form is the machine interface.
+	fmt.Printf("%s%s: %s\n", indent, finding.Severity, finding.Message)
+	fmt.Printf("%s  code: %s\n", indent, finding.Code)
+	if finding.Meaning != "" && finding.Meaning != finding.Message {
+		fmt.Printf("%s  meaning: %s\n", indent, finding.Meaning)
+	}
+	if finding.Consequence != "" {
+		fmt.Printf("%s  cost: %s\n", indent, finding.Consequence)
+	}
+	if finding.Expected {
+		fmt.Printf("%s  expected: yes, for this configuration\n", indent)
+	}
+	if finding.CausedBy != "" {
+		fmt.Printf("%s  caused by: %s\n", indent, finding.CausedBy)
+	}
+	if finding.Repair != "" {
+		fmt.Printf("%s  fix: %s\n", indent, finding.Repair)
+	}
+	for _, action := range finding.Actions {
+		detail := action.Label
+		switch {
+		case action.Command != "":
+			detail = action.Command + "  (" + action.Label + ")"
+		case action.ConfigEdit != "":
+			detail = action.ConfigEdit + "  (" + action.Label + ")"
+		}
+		fmt.Printf("%s  action: %s [%s]\n", indent, detail, action.Scope)
+	}
+	if finding.DocsRef != "" {
+		fmt.Printf("%s  docs: %s\n", indent, finding.DocsRef)
+	}
 }
 
 // Doctor is the repair entry point. Without --fix it prints the findings and
@@ -611,11 +680,7 @@ func printDoctorPlan(report store.HealthReport) error {
 
 	fmt.Println("\nRepair plan:")
 	for _, finding := range report.Findings {
-		fmt.Printf("%s: %s\n", finding.Severity, finding.Message)
-		fmt.Printf("  code: %s\n", finding.Code)
-		if finding.Repair != "" {
-			fmt.Printf("  fix:  %s\n", finding.Repair)
-		}
+		printFindingBlock(finding, "")
 	}
 	fmt.Println("\nRun 'dingles doctor --fix' to apply the repairs. Add --fix-branches to let it move")
 	fmt.Println("the storage branch too; the previous tip is kept as refs/dingles/backup/...")
@@ -623,9 +688,13 @@ func printDoctorPlan(report store.HealthReport) error {
 }
 
 // printRepairReport renders what a repair pass did.
+//
+// "Nothing to repair" is deliberately absent: a pass with no automatic repairs
+// can still leave findings that need a human decision, and this line used to
+// appear directly above a non-empty Remaining list.
 func printRepairReport(report store.RepairReport) {
 	if report.Empty() {
-		fmt.Println("Nothing to repair.")
+		fmt.Println("No automatic repair available.")
 		return
 	}
 
@@ -649,12 +718,14 @@ func printRepairLeftovers(report store.HealthReport) {
 		fmt.Println("\nNothing left to repair.")
 		return
 	}
-	fmt.Println("\nRemaining:")
+	needs, expected := report.CountNeedsAttention()
+	fmt.Printf("\nRemaining: %d item(s) need your decision", needs)
+	if expected > 0 {
+		fmt.Printf(", %d expected for this configuration", expected)
+	}
+	fmt.Println()
 	for _, finding := range report.Findings {
-		fmt.Printf("  %s: %s\n", finding.Severity, finding.Message)
-		if finding.Repair != "" {
-			fmt.Printf("    fix: %s\n", finding.Repair)
-		}
+		printFindingBlock(finding, "  ")
 	}
 }
 

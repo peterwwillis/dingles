@@ -3,6 +3,8 @@
 /dingles
 coverage.out
 coverage.html
+# `dingles doctor --upgrade` keeps the pre-migration config next to it
+.dingles/config.json.bak
 .vscode/
 .idea/
 .DS_Store

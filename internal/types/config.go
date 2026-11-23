@@ -3,6 +3,8 @@ package types
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -366,4 +368,263 @@ func UpdateConfigJSON(data []byte, sets map[string]any) ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal config: %w", err)
 	}
 	return append(out, '\n'), nil
+}
+
+// ConfigKeyDoc describes one configuration key for the running build: its type,
+// the values it accepts, its default, and the documentation text that is also
+// embedded in the file itself.
+//
+// It is generated from the same constants and the same configDocumentation map
+// that write config.json, so a schema command cannot drift from the file it is
+// describing.
+type ConfigKeyDoc struct {
+	Name    string   `json:"name"`
+	Type    string   `json:"type"`
+	Allowed []string `json:"allowed,omitempty"`
+	Default string   `json:"default"`
+	Meaning string   `json:"meaning"`
+}
+
+// ConfigSchema returns every key this build writes, in the order config.json
+// documents them.
+func ConfigSchema() []ConfigKeyDoc {
+	return []ConfigKeyDoc{
+		{Name: "schema_version", Type: "int", Default: fmt.Sprint(CurrentSchemaVersion), Meaning: configDocumentation["schema_version"]},
+		{Name: "storage_mode", Type: "string", Allowed: []string{string(ModeCurrent), string(ModeBranch)}, Default: string(DefaultConfig().StorageMode), Meaning: configDocumentation["storage_mode"]},
+		{Name: "issues_branch", Type: "string", Default: DefaultIssuesBranch, Meaning: configDocumentation["issues_branch"]},
+		{Name: "auto_commit", Type: "bool", Default: "false", Meaning: configDocumentation["auto_commit"]},
+		{Name: "auto_fetch", Type: "bool", Default: "false", Meaning: configDocumentation["auto_fetch"]},
+		{Name: "auto_push", Type: "bool", Default: "false", Meaning: configDocumentation["auto_push"]},
+		{Name: "allow_dangling_refs", Type: "bool", Default: "false", Meaning: configDocumentation["allow_dangling_refs"]},
+		{Name: "fail_on_newer_schema", Type: "bool", Default: "false", Meaning: configDocumentation["fail_on_newer_schema"]},
+	}
+}
+
+// ConfigDocumentationKeys returns the keys the inline _documentation block
+// explains. A key in the config struct but not here (or the reverse) is a
+// documentation bug, and a test enforces the two sets match.
+func ConfigDocumentationKeys() []string {
+	keys := make([]string, 0, len(configDocumentation))
+	for key := range configDocumentation {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// legacyConfigKeys are the pre-2.1 spellings. They are read but never written.
+var legacyConfigKeys = []string{"mode", "auto_sync"}
+
+// ConfigInventory is what a real config file looks like next to this build's
+// schema: which documented keys are present or missing, which keys this build
+// does not know, and which legacy spellings survive.
+type ConfigInventory struct {
+	Path          string
+	SchemaVersion int
+	Position      SchemaPosition
+	Present       []string
+	Missing       []string
+	Unknown       []string
+	Legacy        []string
+	HasDocBlock   bool
+}
+
+// InspectConfigFile compares a config document with this build's schema without
+// changing anything.
+func InspectConfigFile(path string, data []byte) (ConfigInventory, error) {
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(data, &document); err != nil {
+		return ConfigInventory{}, fmt.Errorf("failed to parse config: %w", err)
+	}
+	if document == nil {
+		return ConfigInventory{}, fmt.Errorf("config is not a JSON object")
+	}
+
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return ConfigInventory{}, err
+	}
+
+	inventory := ConfigInventory{
+		Path:          path,
+		SchemaVersion: cfg.SchemaVersion,
+		Position:      cfg.SchemaPosition(),
+	}
+	_, inventory.HasDocBlock = document["_documentation"]
+
+	known := make(map[string]bool, len(ConfigSchema()))
+	for _, key := range ConfigSchema() {
+		known[key.Name] = true
+		if _, ok := document[key.Name]; ok {
+			inventory.Present = append(inventory.Present, key.Name)
+			continue
+		}
+		inventory.Missing = append(inventory.Missing, key.Name)
+	}
+	for key := range document {
+		switch {
+		case known[key]:
+		case key == "_documentation":
+		case isLegacyConfigKey(key):
+			inventory.Legacy = append(inventory.Legacy, key)
+		default:
+			inventory.Unknown = append(inventory.Unknown, key)
+		}
+	}
+	sort.Strings(inventory.Present)
+	sort.Strings(inventory.Missing)
+	sort.Strings(inventory.Unknown)
+	sort.Strings(inventory.Legacy)
+	return inventory, nil
+}
+
+func isLegacyConfigKey(key string) bool {
+	for _, legacy := range legacyConfigKeys {
+		if key == legacy {
+			return true
+		}
+	}
+	return false
+}
+
+// ConfigUpgrade reports what an additive migration changed (or, when it is only
+// planned, would change).
+type ConfigUpgrade struct {
+	Changed bool
+	// Summary is the per-key diff, e.g. "+schema_version", "-auto_sync",
+	// "_documentation refreshed".
+	Summary []string
+}
+
+// UpgradeConfigJSON rewrites a config document into this build's format
+// additively.
+//
+// "Additively" is the whole contract: every existing value and every key this
+// build does not recognise is preserved exactly, so an option a newer dingles
+// added survives a migration by an older one. The only non-additive edits are
+// the ones a migration is for — dropping the pre-2.1 `mode`/`auto_sync`
+// spellings after mapping them, and replacing the inline `_documentation` block,
+// which is documentation rather than configuration.
+//
+// It refuses a document whose schema_version is newer than this build: a newer
+// format must never be downgraded. It is the one function allowed to rewrite an
+// existing config file, and only `dingles doctor --upgrade` calls it.
+func UpgradeConfigJSON(data []byte) ([]byte, ConfigUpgrade, error) {
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil, ConfigUpgrade{}, fmt.Errorf("failed to parse config: %w", err)
+	}
+	if document == nil {
+		return nil, ConfigUpgrade{}, fmt.Errorf("config is not a JSON object")
+	}
+
+	// Decoding gives the effective values, including the legacy mappings, which
+	// is what an absent key has to be filled in with.
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, ConfigUpgrade{}, err
+	}
+	if err := cfg.Normalize(); err != nil {
+		return nil, ConfigUpgrade{}, err
+	}
+	if cfg.SchemaVersion > CurrentSchemaVersion {
+		return nil, ConfigUpgrade{}, fmt.Errorf(
+			"config is on schema version %d, newer than this build (schema version %d): upgrade dingles instead of downgrading the file",
+			cfg.SchemaVersion, CurrentSchemaVersion)
+	}
+
+	upgrade := ConfigUpgrade{}
+
+	// Missing documented keys are filled in with their effective values.
+	effective := map[string]any{
+		"storage_mode":         cfg.StorageMode,
+		"issues_branch":        cfg.IssuesBranch,
+		"auto_commit":          cfg.AutoCommit,
+		"auto_fetch":           cfg.AutoFetch,
+		"auto_push":            cfg.AutoPush,
+		"allow_dangling_refs":  cfg.AllowDanglingRefs,
+		"fail_on_newer_schema": cfg.FailOnNewerSchema,
+	}
+	sets := map[string]any{}
+	for _, key := range ConfigSchema() {
+		if _, ok := document[key.Name]; ok {
+			continue
+		}
+		if key.Name == "schema_version" {
+			sets[key.Name] = CurrentSchemaVersion
+			upgrade.Changed = true
+			upgrade.Summary = append(upgrade.Summary, "+schema_version")
+			continue
+		}
+		value, ok := effective[key.Name]
+		if !ok {
+			continue
+		}
+		sets[key.Name] = value
+		upgrade.Changed = true
+		upgrade.Summary = append(upgrade.Summary, "+"+key.Name)
+	}
+
+	// A present schema_version that is merely old is raised to the current one.
+	if _, ok := document["schema_version"]; ok && cfg.SchemaVersion != CurrentSchemaVersion {
+		sets["schema_version"] = CurrentSchemaVersion
+		upgrade.Changed = true
+		upgrade.Summary = append(upgrade.Summary, fmt.Sprintf("schema_version: %d -> %d", cfg.SchemaVersion, CurrentSchemaVersion))
+	}
+
+	// Legacy spellings are dropped after mapping: their meaning now lives in
+	// the documented keys, and leaving them would keep promising something the
+	// file no longer says.
+	for _, legacy := range legacyConfigKeys {
+		if _, ok := document[legacy]; !ok {
+			continue
+		}
+		delete(document, legacy)
+		upgrade.Changed = true
+		upgrade.Summary = append(upgrade.Summary, "-"+legacy)
+	}
+
+	// The documentation block is documentation, not configuration, so
+	// refreshing it is the one non-additive edit a migration may make.
+	currentDoc, err := json.Marshal(configDocumentation)
+	if err != nil {
+		return nil, ConfigUpgrade{}, fmt.Errorf("failed to encode documentation: %w", err)
+	}
+	// Compare the *decoded* block, not its raw bytes: the same documentation
+	// indented by the surrounding MarshalIndent is the same documentation, and a
+	// byte comparison made the migration non-idempotent.
+	var existingDoc map[string]string
+	if raw, ok := document["_documentation"]; ok {
+		_ = json.Unmarshal(raw, &existingDoc)
+	}
+	if !reflect.DeepEqual(existingDoc, configDocumentation) {
+		upgrade.Changed = true
+		upgrade.Summary = append(upgrade.Summary, "_documentation refreshed")
+	}
+	document["_documentation"] = currentDoc
+
+	for key, value := range sets {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, ConfigUpgrade{}, fmt.Errorf("failed to encode %s: %w", key, err)
+		}
+		document[key] = encoded
+	}
+
+	out, err := json.MarshalIndent(document, "", "  ")
+	if err != nil {
+		return nil, ConfigUpgrade{}, fmt.Errorf("failed to marshal config: %w", err)
+	}
+	out = append(out, '\n')
+
+	// Validate before returning: a migration that produced an unloadable file
+	// must never be written.
+	var check Config
+	if err := json.Unmarshal(out, &check); err != nil {
+		return nil, ConfigUpgrade{}, fmt.Errorf("migration produced an invalid config: %w", err)
+	}
+	if check.SchemaVersion != CurrentSchemaVersion {
+		return nil, ConfigUpgrade{}, fmt.Errorf("migration did not set schema_version to %d", CurrentSchemaVersion)
+	}
+	return out, upgrade, nil
 }

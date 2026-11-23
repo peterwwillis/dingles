@@ -3,6 +3,7 @@ package types
 import (
 	"encoding/json"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -461,5 +462,236 @@ func TestAutoSyncDowngradeIsVisible(t *testing.T) {
 	}
 	if noSync.AutoSyncDowngraded() {
 		t.Error("a config without auto_sync has nothing downgraded")
+	}
+}
+
+// TestConfigSchemaCoversEveryKey enforces that the published schema, the inline
+// documentation block and the struct that writes the file describe the same key
+// set. A key added to one without the others is a documentation bug, and this is
+// the only place that can notice it for all three at once.
+func TestConfigSchemaCoversEveryKey(t *testing.T) {
+	schema := ConfigSchema()
+	schemaKeys := make([]string, 0, len(schema))
+	seen := map[string]bool{}
+	for _, key := range schema {
+		if seen[key.Name] {
+			t.Errorf("schema lists %q twice", key.Name)
+		}
+		seen[key.Name] = true
+		schemaKeys = append(schemaKeys, key.Name)
+		if key.Type == "" {
+			t.Errorf("%q has no type", key.Name)
+		}
+		if key.Default == "" {
+			t.Errorf("%q has no default", key.Name)
+		}
+		if strings.TrimSpace(key.Meaning) == "" {
+			t.Errorf("%q has no meaning", key.Name)
+		}
+	}
+	sort.Strings(schemaKeys)
+
+	docKeys := ConfigDocumentationKeys()
+	if strings.Join(schemaKeys, ",") != strings.Join(docKeys, ",") {
+		t.Errorf("schema keys %v do not match documented keys %v", schemaKeys, docKeys)
+	}
+
+	// The struct that writes the file has the same keys (by JSON tag), except
+	// the inline documentation block itself.
+	typ := reflect.TypeOf(documentedConfig{})
+	var structKeys []string
+	for i := 0; i < typ.NumField(); i++ {
+		tag := typ.Field(i).Tag.Get("json")
+		name, _, _ := strings.Cut(tag, ",")
+		if name == "" || name == "_documentation" {
+			continue
+		}
+		structKeys = append(structKeys, name)
+	}
+	sort.Strings(structKeys)
+	if strings.Join(schemaKeys, ",") != strings.Join(structKeys, ",") {
+		t.Errorf("schema keys %v do not match config struct keys %v", schemaKeys, structKeys)
+	}
+}
+
+// TestInspectConfigFile verifies the inventory that `dingles config --check`
+// publishes: present, missing, unknown and legacy keys, and the schema position.
+func TestInspectConfigFile(t *testing.T) {
+	t.Run("current", func(t *testing.T) {
+		current, err := DefaultConfig().DocumentedJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		inventory, err := InspectConfigFile(".dingles/config.json", current)
+		if err != nil {
+			t.Fatalf("InspectConfigFile failed: %v", err)
+		}
+		if inventory.Position != SchemaCurrent {
+			t.Errorf("position = %v, want current", inventory.Position)
+		}
+		if len(inventory.Missing) != 0 || len(inventory.Unknown) != 0 || len(inventory.Legacy) != 0 {
+			t.Errorf("a current file has nothing to report: %+v", inventory)
+		}
+		if !inventory.HasDocBlock {
+			t.Error("the documentation block was not noticed")
+		}
+		if len(inventory.Present) != len(ConfigSchema()) {
+			t.Errorf("present = %v, want every schema key", inventory.Present)
+		}
+	})
+
+	t.Run("legacy", func(t *testing.T) {
+		legacy := []byte(`{"mode":"branch","issues_branch":"tickets","auto_sync":true,"future_key":{"nested":true}}`)
+		inventory, err := InspectConfigFile(".dingles/config.json", legacy)
+		if err != nil {
+			t.Fatalf("InspectConfigFile failed: %v", err)
+		}
+		if inventory.Position != SchemaOlder {
+			t.Errorf("position = %v, want older", inventory.Position)
+		}
+		for _, want := range []string{"mode", "auto_sync"} {
+			if !contains(inventory.Legacy, want) {
+				t.Errorf("legacy keys %v missing %q", inventory.Legacy, want)
+			}
+		}
+		if !contains(inventory.Unknown, "future_key") {
+			t.Errorf("unknown keys %v missing future_key", inventory.Unknown)
+		}
+		if !contains(inventory.Missing, "schema_version") {
+			t.Errorf("missing keys %v should include schema_version", inventory.Missing)
+		}
+		if inventory.HasDocBlock {
+			t.Error("a legacy file has no documentation block")
+		}
+	})
+
+	t.Run("ahead", func(t *testing.T) {
+		ahead := []byte(`{"schema_version":99,"storage_mode":"branch","future":1}`)
+		inventory, err := InspectConfigFile(".dingles/config.json", ahead)
+		if err != nil {
+			t.Fatalf("InspectConfigFile failed: %v", err)
+		}
+		if inventory.Position != SchemaNewer {
+			t.Errorf("position = %v, want newer", inventory.Position)
+		}
+	})
+}
+
+func contains(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+// TestUpgradeConfigJSONIsAdditive verifies the migration contract: missing keys
+// are added at their effective values, legacy spellings are dropped after
+// mapping, documentation is refreshed, and nothing else changes — every existing
+// value and every key this build does not know survives byte-for-byte.
+func TestUpgradeConfigJSONIsAdditive(t *testing.T) {
+	legacy := []byte(`{
+  "mode": "branch",
+  "issues_branch": "tickets",
+  "auto_sync": true,
+  "future_key": {"nested": true},
+  "_documentation": {"storage_mode": "old text"}
+}`)
+
+	upgraded, change, err := UpgradeConfigJSON(legacy)
+	if err != nil {
+		t.Fatalf("UpgradeConfigJSON failed: %v", err)
+	}
+	if !change.Changed {
+		t.Fatal("a legacy file must be reported as changed")
+	}
+
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(upgraded, &document); err != nil {
+		t.Fatalf("upgraded file is not valid JSON: %v\n%s", err, upgraded)
+	}
+	if _, ok := document["mode"]; ok {
+		t.Error("legacy mode key survived the migration")
+	}
+	if _, ok := document["auto_sync"]; ok {
+		t.Error("legacy auto_sync key survived the migration")
+	}
+	if got := string(document["future_key"]); !strings.Contains(got, "nested") {
+		t.Errorf("an unknown key was dropped: %s", got)
+	}
+
+	var cfg Config
+	if err := json.Unmarshal(upgraded, &cfg); err != nil {
+		t.Fatalf("upgraded file does not load: %v", err)
+	}
+	if cfg.SchemaVersion != CurrentSchemaVersion {
+		t.Errorf("schema_version = %d, want %d", cfg.SchemaVersion, CurrentSchemaVersion)
+	}
+	if cfg.StorageMode != ModeBranch {
+		t.Errorf("storage_mode = %q, want branch (from the legacy mode key)", cfg.StorageMode)
+	}
+	if cfg.IssuesBranch != "tickets" {
+		t.Errorf("issues_branch = %q, want tickets (preserved)", cfg.IssuesBranch)
+	}
+	if !cfg.AutoCommit {
+		t.Error("auto_sync: true must still map onto auto_commit")
+	}
+	if cfg.AutoPush {
+		t.Error("auto_sync must never start pushing on its own")
+	}
+
+	// The documentation block is the current one.
+	var docs map[string]string
+	if err := json.Unmarshal(document["_documentation"], &docs); err != nil {
+		t.Fatalf("documentation block is not valid: %v", err)
+	}
+	if !reflect.DeepEqual(docs, configDocumentation) {
+		t.Error("the documentation block was not refreshed")
+	}
+
+	// Idempotent: a second migration changes nothing.
+	again, secondChange, err := UpgradeConfigJSON(upgraded)
+	if err != nil {
+		t.Fatalf("second UpgradeConfigJSON failed: %v", err)
+	}
+	if secondChange.Changed {
+		t.Errorf("migration is not idempotent: %v", secondChange.Summary)
+	}
+	if string(again) != string(upgraded) {
+		t.Errorf("a second migration rewrote the file:\nbefore:\n%s\nafter:\n%s", upgraded, again)
+	}
+}
+
+// TestUpgradeConfigJSONRefusesNewerSchema verifies a newer file is never
+// downgraded: reporting the mismatch and stopping is the only safe answer.
+func TestUpgradeConfigJSONRefusesNewerSchema(t *testing.T) {
+	data := []byte(`{"schema_version":99,"storage_mode":"branch"}`)
+	out, _, err := UpgradeConfigJSON(data)
+	if err == nil {
+		t.Fatalf("a newer schema must be refused, got %s", out)
+	}
+	if !strings.Contains(err.Error(), "upgrade dingles") {
+		t.Errorf("the error should name the remedy: %v", err)
+	}
+}
+
+// TestUpgradeConfigJSONKeepsExplicitValues verifies a present key is never
+// overwritten by its default: the migration adds, it does not decide.
+func TestUpgradeConfigJSONKeepsExplicitValues(t *testing.T) {
+	data := []byte(`{"storage_mode":"branch","issues_branch":"tickets","auto_push":true,"auto_fetch":true}`)
+	upgraded, _, err := UpgradeConfigJSON(data)
+	if err != nil {
+		t.Fatalf("UpgradeConfigJSON failed: %v", err)
+	}
+	var cfg Config
+	if err := json.Unmarshal(upgraded, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AutoPush || !cfg.AutoFetch {
+		t.Errorf("explicit true values were reset: %+v", cfg)
+	}
+	if cfg.IssuesBranch != "tickets" {
+		t.Errorf("issues_branch was reset to %q", cfg.IssuesBranch)
 	}
 }

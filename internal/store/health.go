@@ -67,14 +67,40 @@ const (
 	FindingLegacyAutoSync FindingCode = "legacy-auto-sync"
 )
 
-// Finding is one storage-health problem, with what it means and how to repair
-// it. Every renderer (the per-command warning, status, doctor) shows these, so
-// they cannot disagree about what is wrong.
+// Finding is one storage-health problem, with what it means, what it costs,
+// whether it is expected for this configuration, and how to repair it. Every
+// renderer (the per-command warning, status, doctor) shows these, so they cannot
+// disagree about what is wrong.
+//
+// Code, Severity, Message and Repair are produced where the condition is
+// detected. Meaning, Consequence, Expected, Actions, CausedBy and DocsRef are
+// filled in from findingMetaTable (see findingmeta.go): one place explains what
+// each code means, and a code without an explanation fails a test.
 type Finding struct {
 	Code     FindingCode
 	Severity Severity
 	Message  string
 	Repair   string
+
+	// Meaning says what the tool observed, in user terms rather than
+	// branch-speak ("14 ticket changes exist only on this machine").
+	Meaning string
+	// Consequence says what is lost or impossible while the finding is true.
+	Consequence string
+	// Expected reports that this is a normal consequence of the current
+	// configuration, not a fault. It is deliberately separate from Severity: a
+	// documented default is not an error.
+	Expected bool
+	// ExpectedSet records that Expected was decided, so a legitimate "false"
+	// is not overwritten by the table's default.
+	ExpectedSet bool
+	// Actions are the concrete remedies, one-off and permanent.
+	Actions []Action
+	// CausedBy names the configuration key/value responsible, when there is
+	// one.
+	CausedBy string
+	// DocsRef names the document that explains the condition.
+	DocsRef string
 }
 
 // HealthReport is the result of checking a store's invariants.
@@ -115,6 +141,7 @@ func (s *BranchStore) Health() (HealthReport, error) {
 	report := HealthReport{Mode: types.ModeBranch, StorageBranch: cfg.IssuesBranch}
 	report.Findings = append(report.Findings, configFindings(cfg, s.configPath)...)
 	if s.git == nil || !s.git.IsRepo() {
+		report.decorate(cfg)
 		return report, nil
 	}
 
@@ -133,6 +160,7 @@ func (s *BranchStore) Health() (HealthReport, error) {
 	}
 	report.Findings = append(report.Findings, dataFindings(s.Problems())...)
 	report.Findings = append(report.Findings, issueFindings(issues)...)
+	report.decorate(cfg)
 	return report, nil
 }
 
@@ -293,12 +321,28 @@ func (s *BranchStore) remoteFindings(cfg *types.Config) []Finding {
 	if err != nil || (ahead == 0 && behind == 0) {
 		return nil
 	}
+	// The message is precise branch-speak; the meaning is the sentence that was
+	// missing when this condition was mistaken for an error: how many ticket
+	// changes exist in only one of the two places.
+	meaning := "your issue branch and its remote disagree"
+	switch {
+	case ahead > 0 && behind > 0:
+		meaning = fmt.Sprintf("%s exist only on this machine, and %s only on the remote",
+			pluralCount(ahead, "ticket change"), pluralCount(behind, "ticket change"))
+	case ahead > 0:
+		meaning = fmt.Sprintf("%s exist only on this machine; the remote does not have them",
+			pluralCount(ahead, "ticket change"))
+	case behind > 0:
+		meaning = fmt.Sprintf("%s exist only on the remote; this machine does not have them",
+			pluralCount(behind, "ticket change"))
+	}
 	return []Finding{{
 		Code:     FindingRemoteDivergence,
 		Severity: SeverityInfo,
-		Message: fmt.Sprintf("storage branch %q is %d ahead and %d behind origin/%s",
-			cfg.IssuesBranch, ahead, behind, cfg.IssuesBranch),
-		Repair: "push or fetch the storage branch to share issue changes",
+		Message: fmt.Sprintf("storage branch %q is %d ahead and %d behind its remote",
+			cfg.IssuesBranch, ahead, behind),
+		Meaning: meaning,
+		Repair:  "push or fetch the storage branch to share issue changes",
 	}}
 }
 
@@ -315,6 +359,7 @@ func (s *JSONLStore) Health() (HealthReport, error) {
 	if s.git != nil {
 		report.Findings = append(report.Findings, identityFindings(s.git)...)
 	}
+	_ = cfg
 
 	issues, err := s.ListIssues()
 	if err != nil {
@@ -322,6 +367,7 @@ func (s *JSONLStore) Health() (HealthReport, error) {
 	}
 	report.Findings = append(report.Findings, dataFindings(s.Problems())...)
 	report.Findings = append(report.Findings, issueFindings(issues)...)
+	report.decorate(cfg)
 	return report, nil
 }
 
@@ -380,8 +426,8 @@ func legacyConfigFinding(cfg *types.Config, configPath string) Finding {
 		Severity: SeverityWarning,
 		Message: fmt.Sprintf("%s is on %s; dingles now writes schema version %d",
 			configName(configPath), version, types.CurrentSchemaVersion),
-		Repair: "edit .dingles/config.json yourself if you want the current format; " +
-			"dingles no longer rewrites an existing config, because that would drop options it does not know",
+		Repair: "dingles config --schema prints the format this build writes; " +
+			"dingles doctor --upgrade --fix migrates additively (every existing value and unknown key is preserved)",
 	}
 }
 

@@ -67,8 +67,14 @@ func TestDinglesE2E_StorageDriftWarning(t *testing.T) {
 	if !strings.Contains(stderr, "git add -A") {
 		t.Errorf("missing ignore entries not warned about: %s", stderr)
 	}
-	if !strings.Contains(stderr, "fix:") {
-		t.Errorf("warning should carry a repair: %s", stderr)
+	// The routine warning is one line per finding and points at status, where
+	// the meaning, cost and remedies live.
+	if !strings.Contains(stderr, "see `dingles status`") {
+		t.Errorf("warning should point at status for the remedies: %s", stderr)
+	}
+	statusOut := r.mustRun("status")
+	if !strings.Contains(statusOut, "dingles doctor --fix") {
+		t.Errorf("status should carry the runnable remedy: %s", statusOut)
 	}
 	if !strings.Contains(stdout, "Created issue") {
 		t.Errorf("command output lost: %s", stdout)
@@ -152,8 +158,18 @@ func TestDinglesE2E_LegacyConfigWarning(t *testing.T) {
 	if !strings.Contains(stderr, "schema version") {
 		t.Errorf("legacy config not warned about: %s", stderr)
 	}
-	if !strings.Contains(stderr, "no longer rewrites an existing config") {
-		t.Errorf("legacy config warning should explain that dingles will not rewrite it: %s", stderr)
+	// The per-command warning stays one line and points at status, where the
+	// meaning, cost and remedies live. Migration is explicit: nothing rewrites
+	// the file unless `doctor --upgrade --fix` is asked for.
+	if !strings.Contains(stderr, "dingles status") {
+		t.Errorf("legacy config warning should point at status: %s", stderr)
+	}
+	status := r.mustRun("status")
+	if !strings.Contains(status, "doctor --upgrade --fix") {
+		t.Errorf("status should name the explicit migration: %s", status)
+	}
+	if !strings.Contains(status, "config --schema") {
+		t.Errorf("status should name the command that publishes the target format: %s", status)
 	}
 }
 
@@ -402,8 +418,14 @@ func TestDinglesE2E_DoctorFixRepairs(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("second doctor --fix failed: code=%d", code)
 	}
-	if !strings.Contains(again, "Nothing to repair.") {
+	// A pass with nothing automatic to do says so without claiming the
+	// repository is clean: "Nothing to repair" above a non-empty Remaining list
+	// was the wording bug this pins shut.
+	if !strings.Contains(again, "No automatic repair available.") {
 		t.Errorf("doctor --fix is not idempotent:\n%s", again)
+	}
+	if !strings.Contains(again, "Nothing left to repair.") {
+		t.Errorf("a clean repository should stay clean after a second pass:\n%s", again)
 	}
 }
 

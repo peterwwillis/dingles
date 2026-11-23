@@ -201,6 +201,181 @@ func cmdSync() error {
 	return nil
 }
 
+// cmdConfig publishes the configuration schema for this build and, with
+// --check, compares the repository's file with it.
+//
+// It exists because `doctor --fix` deliberately never rewrites an existing
+// config, which left the repair advice pointing at no description of the target
+// format: the user was told to fix the file by hand with no way to learn what
+// "correct" looks like. The schema comes from the same constants and
+// documentation map that write config.json, so it cannot drift.
+func cmdConfig() error {
+	flagConfig := flag.NewFlagSet("config", flag.ExitOnError)
+	schema := flagConfig.Bool("schema", false, "Print the config schema for this build (the default)")
+	check := flagConfig.Bool("check", false, "Compare .dingles/config.json with this build's schema")
+	format := flagConfig.String("format", "text", "Output format: text or json")
+	flagConfig.Usage = func() {
+		fmt.Println("Usage: dingles config [--schema] [--check] [--format text|json]")
+		fmt.Println("\nWith no options, prints the schema this build writes. Neither form changes anything.")
+	}
+	parseCommandArgs(flagConfig, os.Args[2:])
+
+	if err := requirePositionals(flagConfig, 0, "no arguments"); err != nil {
+		return err
+	}
+	if *schema && *check {
+		return fmt.Errorf("--schema and --check are different questions: run one of them")
+	}
+	switch {
+	case *check:
+		return printConfigInventory(*format)
+	default:
+		return printConfigSchema(*format)
+	}
+}
+
+// printConfigSchema renders every key this build writes.
+func printConfigSchema(format string) error {
+	keys := types.ConfigSchema()
+	if format == "json" {
+		doc := struct {
+			Version       string               `json:"schema_version"`
+			Documentation string               `json:"documented_in"`
+			Keys          []types.ConfigKeyDoc `json:"keys"`
+		}{
+			Version:       fmt.Sprint(types.CurrentSchemaVersion),
+			Documentation: ".dingles/config.json (_documentation block)",
+			Keys:          keys,
+		}
+		data, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return fmt.Errorf("failed to marshal JSON: %w", err)
+		}
+		fmt.Println(string(data))
+		return nil
+	}
+
+	fmt.Printf("Config schema for dingles %s (schema_version %s)\n\n", version, fmt.Sprint(types.CurrentSchemaVersion))
+	out := os.Stdout
+	for _, key := range keys {
+		fmt.Fprintf(out, "%s (%s, default %s)\n", key.Name, key.Type, key.Default)
+		if len(key.Allowed) > 0 {
+			fmt.Fprintf(out, "  allowed: %s\n", strings.Join(key.Allowed, ", "))
+		}
+		fmt.Fprintf(out, "  %s\n\n", key.Meaning)
+	}
+	fmt.Println("The same text is embedded in .dingles/config.json as its _documentation block.")
+	fmt.Println("To bring an existing file to this format: dingles doctor --upgrade --fix")
+	return nil
+}
+
+// printConfigInventory compares the repository's config file with this build's
+// schema: present, missing, unknown and legacy keys.
+func printConfigInventory(format string) error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("failed to get working directory: %w", err)
+	}
+	repoRoot, err := git.FindRepoRoot(wd)
+	if err != nil {
+		return fmt.Errorf("failed to find git repository: %w", err)
+	}
+	configFile := filepath.Join(repoRoot, dinglesDir, "config.json")
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("dingles not initialized: %s does not exist (run 'dingles init')", configFile)
+		}
+		return fmt.Errorf("failed to read %s: %w", configFile, err)
+	}
+
+	inventory, err := types.InspectConfigFile(filepath.Join(dinglesDir, "config.json"), data)
+	if err != nil {
+		return err
+	}
+
+	if format == "json" {
+		doc := struct {
+			Path          string   `json:"path"`
+			SchemaVersion int      `json:"schema_version"`
+			Current       bool     `json:"current"`
+			Position      string   `json:"position"`
+			Present       []string `json:"present"`
+			Missing       []string `json:"missing"`
+			Unknown       []string `json:"unknown"`
+			Legacy        []string `json:"legacy"`
+			HasDocBlock   bool     `json:"has_documentation_block"`
+			Remedy        string   `json:"remedy,omitempty"`
+		}{
+			Path:          inventory.Path,
+			SchemaVersion: inventory.SchemaVersion,
+			Current:       inventory.Position == types.SchemaCurrent,
+			Position:      configPositionName(inventory.Position),
+			Present:       emptyIfNil(inventory.Present),
+			Missing:       emptyIfNil(inventory.Missing),
+			Unknown:       emptyIfNil(inventory.Unknown),
+			Legacy:        emptyIfNil(inventory.Legacy),
+			HasDocBlock:   inventory.HasDocBlock,
+		}
+		if inventory.Position != types.SchemaCurrent || len(inventory.Missing) > 0 || len(inventory.Legacy) > 0 || !inventory.HasDocBlock {
+			doc.Remedy = "dingles doctor --upgrade --fix"
+		}
+		data, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return fmt.Errorf("failed to marshal JSON: %w", err)
+		}
+		fmt.Println(string(data))
+		return nil
+	}
+
+	fmt.Printf("%s: schema_version %d (%s of this build's %d)\n",
+		inventory.Path, inventory.SchemaVersion, configPositionName(inventory.Position), types.CurrentSchemaVersion)
+	printKeyList("present", inventory.Present)
+	printKeyList("missing", inventory.Missing)
+	printKeyList("unknown", inventory.Unknown)
+	printKeyList("legacy", inventory.Legacy)
+	if inventory.HasDocBlock {
+		fmt.Println("documentation block: present")
+	} else {
+		fmt.Println("documentation block: missing")
+	}
+
+	upToDate := inventory.Position == types.SchemaCurrent && len(inventory.Missing) == 0 &&
+		len(inventory.Legacy) == 0 && inventory.HasDocBlock
+	if upToDate {
+		fmt.Println("\nThis file matches the format this build writes.")
+		return nil
+	}
+	fmt.Println("\nfix: dingles doctor --upgrade --fix   (additive: existing values and unknown keys are preserved)")
+	return nil
+}
+
+func printKeyList(label string, keys []string) {
+	if len(keys) == 0 {
+		fmt.Printf("%-8s none\n", label+":")
+		return
+	}
+	fmt.Printf("%-8s %s\n", label+":", strings.Join(keys, ", "))
+}
+
+func configPositionName(position types.SchemaPosition) string {
+	switch position {
+	case types.SchemaNewer:
+		return "newer"
+	case types.SchemaCurrent:
+		return "current"
+	default:
+		return "older"
+	}
+}
+
+func emptyIfNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
 // textFromFlags resolves a long-text option that can be given inline or read
 // from a file. The file form exists because agents routinely pass
 // multi-paragraph text that breaks shell quoting and hits argument-length
@@ -568,12 +743,35 @@ Options:
                              (issues_branch, default "issues"); that branch is
                              never checked out and your working branch stays clean
 
-  Re-running init keeps an existing config; pass --mode explicitly to change it.
+  Re-running init keeps an existing config; pass --mode explicitly to change it,
+  or run 'dingles doctor --upgrade --fix' to migrate an older file to the
+  current format (additive: existing values and unknown keys are preserved).
 
 Example:
   dingles init
   dingles init --agents
   dingles init --mode branch
+`)
+	case "config":
+		fmt.Print(`Usage: dingles config [--schema] [--check] [--format text|json]
+
+Describe the configuration format this binary writes, and what the repository's
+config.json looks like next to it.
+
+Options:
+  --schema        Print every documented key with its type, allowed values,
+                  default and meaning (the default action)
+  --check         Compare .dingles/config.json with this build's schema: which
+                  keys are present, missing, unknown or legacy
+  --format string Output format: text or json (default "text")
+
+Neither form writes anything. The remedy for a missing key is
+'dingles doctor --upgrade --fix' (additive: every existing value and every
+unknown key is preserved).
+
+Example:
+  dingles config --schema
+  dingles config --check
 `)
 	case "sync":
 		fmt.Print(`Usage: dingles sync
@@ -1090,6 +1288,8 @@ func run() error {
 		return cmdInit()
 	case "sync":
 		return cmdSync()
+	case "config":
+		return cmdConfig()
 	case "create":
 		return cmdCreate()
 	case "list":
@@ -1288,11 +1488,11 @@ func warnStorageDrift(cli *commands.CLI) {
 		debug("storage health check failed: %v", err)
 		return
 	}
+	// One line per warning: the routine per-command output is not the place for
+	// a full explanation. The meaning, cost and remedies live in `dingles
+	// status`, which the line points at.
 	for _, finding := range report.Warnings() {
-		warn("%s", finding.Message)
-		if finding.Repair != "" {
-			warn("  fix: %s", finding.Repair)
-		}
+		warn("%s — see `dingles status` (code: %s)", finding.Message, finding.Code)
 	}
 }
 
@@ -1603,28 +1803,8 @@ func cmdInit() error {
 		}
 	}
 
-	hooksDir := filepath.Join(dinglesPath, "hooks")
-	if err := os.MkdirAll(hooksDir, 0755); err != nil {
-		return fmt.Errorf("failed to create hooks directory: %w", err)
-	}
-
-	hookScripts := []string{"pre-commit", "pre-push", "post-merge"}
-	for _, hook := range hookScripts {
-		dst := filepath.Join(hooksDir, hook)
-		data, err := getDefaultHook(hook)
-		if err != nil {
-			continue
-		}
-		// Keep local edits to hooks, but refresh copies that still match a
-		// previous default so config-key changes reach existing installs.
-		if existing, err := os.ReadFile(dst); err == nil && !isGeneratedHook(string(existing)) && string(existing) != data {
-			verbose("Keeping user-modified hook: %s", hook)
-			continue
-		}
-		if err := os.WriteFile(dst, []byte(data), 0755); err != nil {
-			continue
-		}
-		verbose("Created hook: %s", hook)
+	if _, _, _, err := refreshHooks(dinglesPath, true); err != nil {
+		return err
 	}
 
 	info("Initialized dingles in %s", dinglesPath)
@@ -1651,6 +1831,50 @@ func cmdInit() error {
 	}
 
 	return nil
+}
+
+// refreshHooks writes the default hooks for this build and reports what it did:
+// created (absent), refreshed (a previous default) and kept (user-edited).
+//
+// A hook the user edited is never overwritten: the generated marker is the only
+// evidence of authorship, so a file without it is treated as hand-written.
+// apply=false only reports what would happen, which is what `doctor --upgrade`
+// does without --fix.
+func refreshHooks(dinglesPath string, apply bool) (created, refreshed, kept []string, err error) {
+	hooksDir := filepath.Join(dinglesPath, "hooks")
+	if apply {
+		if err := os.MkdirAll(hooksDir, 0755); err != nil {
+			return nil, nil, nil, fmt.Errorf("failed to create hooks directory: %w", err)
+		}
+	}
+
+	for _, hook := range []string{"pre-commit", "pre-push", "post-merge"} {
+		dst := filepath.Join(hooksDir, hook)
+		want, hookErr := getDefaultHook(hook)
+		if hookErr != nil {
+			continue
+		}
+		existing, readErr := os.ReadFile(dst)
+		if readErr == nil && string(existing) == want {
+			continue
+		}
+		if readErr == nil && !isGeneratedHook(string(existing)) {
+			kept = append(kept, hook)
+			continue
+		}
+		if readErr == nil {
+			refreshed = append(refreshed, hook)
+		} else {
+			created = append(created, hook)
+		}
+		if !apply {
+			continue
+		}
+		if err := os.WriteFile(dst, []byte(want), 0755); err != nil {
+			return created, refreshed, kept, fmt.Errorf("failed to write hook %s: %w", hook, err)
+		}
+	}
+	return created, refreshed, kept, nil
 }
 
 // isGeneratedHook reports whether a hook file was produced by dingles (and can
@@ -2636,13 +2860,31 @@ func cmdDoctor() error {
 	flagDoctor := flag.NewFlagSet("doctor", flag.ExitOnError)
 	fix := flagDoctor.Bool("fix", false, "Apply the routine repairs")
 	fixBranches := flagDoctor.Bool("fix-branches", false, "Also repair the storage branch (implies --fix)")
+	upgrade := flagDoctor.Bool("upgrade", false, "Migrate config.json and generated files to this build's format (plans only, unless --fix)")
 	flagDoctor.Usage = func() {
-		fmt.Println("Usage: dingles doctor [--fix] [--fix-branches]")
+		fmt.Println("Usage: dingles doctor [--fix] [--fix-branches] [--upgrade]")
+		fmt.Println("\nOptions:")
+		fmt.Println("  --fix           Apply the routine repairs")
+		fmt.Println("  --fix-branches  Also move the storage branch (implies --fix)")
+		fmt.Println("  --upgrade       Plan an additive migration of config.json,")
+		fmt.Println("                  .dingles/README.md and the generated hooks; nothing")
+		fmt.Println("                  is written without --fix")
 	}
 	parseCommandArgs(flagDoctor, os.Args[2:])
 
 	if err := requirePositionals(flagDoctor, 0, "no arguments"); err != nil {
 		return err
+	}
+
+	if *upgrade {
+		// Run before getCLI: the store caches the config it loaded, and the
+		// upgraded file has to be what this command's own report sees.
+		if err := runUpgrade(*fix); err != nil {
+			return err
+		}
+		if !*fix {
+			return nil
+		}
 	}
 
 	cli, err := getCLI()
@@ -2651,6 +2893,176 @@ func cmdDoctor() error {
 	}
 
 	return cli.Doctor(*fix || *fixBranches, *fixBranches)
+}
+
+// upgradeStep is one file the upgrade would touch, and what it would do.
+type upgradeStep struct {
+	File    string
+	Details []string
+	Skipped string
+}
+
+// runUpgrade plans (and with apply, performs) the additive migration of the
+// files dingles generates: config.json, the generated .dingles/README.md and the
+// generated hooks.
+//
+// This is the one command allowed to rewrite an existing config, and only
+// additively: every existing value and every key this build does not know is
+// preserved, and a schema newer than this build is refused rather than
+// downgraded. It never touches the network and never commits, so the result is
+// left in the working tree for review.
+func runUpgrade(apply bool) error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("failed to get working directory: %w", err)
+	}
+	repoRoot, err := git.FindRepoRoot(wd)
+	if err != nil {
+		return fmt.Errorf("failed to find git repository: %w", err)
+	}
+	dinglesPath := filepath.Join(repoRoot, dinglesDir)
+	configFile := filepath.Join(dinglesPath, "config.json")
+
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("dingles not initialized: %s does not exist (run 'dingles init')", configFile)
+		}
+		return fmt.Errorf("failed to read %s: %w", configFile, err)
+	}
+
+	upgraded, change, err := types.UpgradeConfigJSON(data)
+	if err != nil {
+		// A schema newer than this build must never be downgraded, and the
+		// error says so.
+		return err
+	}
+
+	var steps []upgradeStep
+	if change.Changed {
+		steps = append(steps, upgradeStep{
+			File:    filepath.Join(dinglesDir, "config.json"),
+			Details: change.Summary,
+		})
+	}
+
+	readmePath := filepath.Join(dinglesPath, "README.md")
+	wantReadme := getDingablesReadme(version)
+	if existing, readErr := os.ReadFile(readmePath); readErr != nil {
+		steps = append(steps, upgradeStep{File: filepath.Join(dinglesDir, "README.md"), Details: []string{"create"}})
+	} else if strings.Contains(string(existing), "Generated by dingles ") {
+		if string(existing) != wantReadme {
+			steps = append(steps, upgradeStep{File: filepath.Join(dinglesDir, "README.md"), Details: []string{"regenerate from this build's template"}})
+		}
+	} else {
+		steps = append(steps, upgradeStep{
+			File:    filepath.Join(dinglesDir, "README.md"),
+			Skipped: "not generated by dingles (no version stamp): left alone",
+		})
+	}
+
+	created, refreshed, kept, err := refreshHooks(dinglesPath, false)
+	if err != nil {
+		return err
+	}
+	if len(created) > 0 {
+		steps = append(steps, upgradeStep{File: filepath.Join(dinglesDir, "hooks") + "/", Details: []string{"create " + strings.Join(created, ", ")}})
+	}
+	if len(refreshed) > 0 {
+		steps = append(steps, upgradeStep{File: filepath.Join(dinglesDir, "hooks") + "/", Details: []string{"refresh " + strings.Join(refreshed, ", ")}})
+	}
+	if len(kept) > 0 {
+		steps = append(steps, upgradeStep{File: filepath.Join(dinglesDir, "hooks") + "/", Skipped: "user-edited, left alone: " + strings.Join(kept, ", ")})
+	}
+
+	if !apply {
+		if len(steps) == 0 {
+			fmt.Println("Already current: nothing to upgrade.")
+			return nil
+		}
+		fmt.Println("Upgrade plan (nothing has been changed):")
+		printUpgradeSteps(steps)
+		fmt.Println("\nRun 'dingles doctor --upgrade --fix' to apply this plan.")
+		return nil
+	}
+
+	var applied []upgradeStep
+	if change.Changed {
+		backup := configFile + ".bak"
+		if err := os.WriteFile(backup, data, 0o644); err != nil {
+			return fmt.Errorf("failed to keep a backup at %s: %w", backup, err)
+		}
+		if info, statErr := os.Stat(configFile); statErr == nil {
+			if err := os.WriteFile(configFile, upgraded, info.Mode().Perm()); err != nil {
+				return fmt.Errorf("failed to write %s: %w", configFile, err)
+			}
+		} else if err := os.WriteFile(configFile, upgraded, 0o644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", configFile, err)
+		}
+		applied = append(applied, upgradeStep{
+			File:    filepath.Join(dinglesDir, "config.json"),
+			Details: append(change.Summary, "previous file kept as config.json.bak"),
+		})
+	}
+
+	if existing, readErr := os.ReadFile(readmePath); readErr == nil {
+		switch {
+		case string(existing) == wantReadme:
+			// Already current.
+		case strings.Contains(string(existing), "Generated by dingles "):
+			if err := os.WriteFile(readmePath, []byte(wantReadme), 0o644); err != nil {
+				return fmt.Errorf("failed to write %s: %w", readmePath, err)
+			}
+			applied = append(applied, upgradeStep{File: filepath.Join(dinglesDir, "README.md"), Details: []string{"regenerated"}})
+		default:
+			// No version stamp: either hand-edited or written before the stamp
+			// existed. Overwriting cannot be distinguished from destroying the
+			// user's notes, so it is reported instead.
+			applied = append(applied, upgradeStep{
+				File:    filepath.Join(dinglesDir, "README.md"),
+				Skipped: "not generated by dingles (no version stamp): left alone",
+			})
+		}
+	} else {
+		if err := os.WriteFile(readmePath, []byte(wantReadme), 0o644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", readmePath, err)
+		}
+		applied = append(applied, upgradeStep{File: filepath.Join(dinglesDir, "README.md"), Details: []string{"created"}})
+	}
+
+	hookCreated, hookRefreshed, hookKept, err := refreshHooks(dinglesPath, true)
+	if err != nil {
+		return err
+	}
+	if len(hookCreated) > 0 {
+		applied = append(applied, upgradeStep{File: filepath.Join(dinglesDir, "hooks") + "/", Details: []string{"created " + strings.Join(hookCreated, ", ")}})
+	}
+	if len(hookRefreshed) > 0 {
+		applied = append(applied, upgradeStep{File: filepath.Join(dinglesDir, "hooks") + "/", Details: []string{"refreshed " + strings.Join(hookRefreshed, ", ")}})
+	}
+	if len(hookKept) > 0 {
+		applied = append(applied, upgradeStep{File: filepath.Join(dinglesDir, "hooks") + "/", Skipped: "user-edited, left alone: " + strings.Join(hookKept, ", ")})
+	}
+
+	if len(applied) == 0 {
+		fmt.Println("Already current: nothing to upgrade.")
+		return nil
+	}
+	fmt.Println("Upgraded:")
+	printUpgradeSteps(applied)
+	fmt.Println("\nNothing was committed. Review the changes in the working tree and commit them yourself (or run 'dingles sync' for issue storage).")
+	return nil
+}
+
+// printUpgradeSteps renders a plan or a result, one line per file.
+func printUpgradeSteps(steps []upgradeStep) {
+	for _, step := range steps {
+		if step.Skipped != "" {
+			fmt.Printf("  %s: skipped: %s\n", step.File, step.Skipped)
+			continue
+		}
+		fmt.Printf("  %s: %s\n", step.File, strings.Join(step.Details, ", "))
+	}
 }
 
 func cmdStats() error {
@@ -3215,6 +3627,7 @@ Commands:
   status            Report issue-storage health (read-only)
   doctor            Repair issue-storage drift (--fix, --fix-branches)
   sync              Commit pending issue changes and push them
+  config            Show the config schema and what this repository is missing
   stats             Show issue statistics
   dep               Add or remove dependencies
   tree              Show dependency tree
