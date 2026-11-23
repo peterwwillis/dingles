@@ -3,8 +3,12 @@
 BINARY_NAME=dingles
 VERSION ?= $(shell git describe --tags --always 2>/dev/null || echo "dev")
 
-build: test
-	go build -ldflags "-X main.version=$(VERSION)" -o $(BINARY_NAME) ./cmd/dingles
+# The gate: formatting, static analysis, all three test layers with skip
+# detection, and the binary build — all inside the pinned image. See
+# scripts/gate.sh. `test` still runs the layers without the skip enforcement,
+# for a quick loop during development.
+build:
+	@VERSION="$(VERSION)" scripts/gate.sh
 
 install: build
 	install -m 755 $(BINARY_NAME) ~/.local/bin/$(BINARY_NAME)

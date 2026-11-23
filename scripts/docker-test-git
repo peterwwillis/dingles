@@ -1,52 +1,23 @@
 #!/bin/sh
-# Run Go tests inside a Docker container with a fresh git repo.
+# Run Go tests inside the pinned test image with a fresh git repository.
 # Usage: scripts/docker-test-git <go test args>
 # Example: scripts/docker-test-git ./e2e/...
 #
-# The tree is copied on the host with .git excluded, so the container starts
-# from a clean worktree and makes its own repository. Never delete .git here:
-# a recursive delete of git metadata is a hard-stop safety rule, and the
-# analyser reads this script whenever it is invoked.
+# The tree is copied on the host with .git excluded, so the container starts from
+# a clean worktree and makes its own repository. Never delete .git here: a
+# recursive delete of git metadata is a hard-stop safety rule, and the analyser
+# reads this script whenever it is invoked.
 #
-# Output publishing (coverage): set OUT_DIR to a host directory and it is
-# mounted writable at /out, so a run can leave artifacts on the host even
-# though the source tree stays read-only. CONTAINER_ENV passes extra
-# KEY=VALUE entries into the container (e.g. GOCOVERDIR=/out for the
-# instrumented e2e run).
-
+# Output publishing (coverage): OUT_DIR is mounted writable at /out (see
+# scripts/docker-run), and CONTAINER_ENV passes extra KEY=VALUE entries into the
+# container (e.g. GOCOVERDIR=/out for the instrumented e2e run).
 set -eu
 
-# The go test arguments are captured before $@ is reused for docker flags.
 TEST_ARGS="$*"
-
-IMAGE="golang:1.24-alpine"
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-
-# Copy the working tree (dirty files included, .git excluded) into $WORK.
-tar -C "$(pwd)" --exclude=./.git -cf - . | tar -C "$WORK" -xf -
-
-set -- -v "$WORK:/src:ro"
-if [ -n "${OUT_DIR:-}" ]; then
-  mkdir -p "$OUT_DIR"
-  set -- "$@" -v "$OUT_DIR:/out"
-fi
-if [ -n "${CONTAINER_ENV:-}" ]; then
-  for kv in $CONTAINER_ENV; do
-    set -- "$@" -e "$kv"
-  done
-fi
-
-docker --context default run --rm \
-  "$@" \
-  -w /tmp/app \
-  "$IMAGE" \
-  sh -c "
-    cp -r /src/. . &&
-    apk add --no-cache git >/dev/null 2>&1 &&
-    git init &&
+exec scripts/docker-run "
+    git init >/dev/null &&
     git config user.email test@test.com &&
     git config user.name Test &&
-    git commit --allow-empty -m init &&
+    git commit --allow-empty -m init >/dev/null &&
     go test -v $TEST_ARGS
-  "
+"

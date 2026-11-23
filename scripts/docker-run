@@ -1,0 +1,61 @@
+#!/bin/sh
+# Run a shell command inside the pinned test image.
+#
+# Usage: scripts/docker-run <shell command>
+#
+# The tree is copied on the host with .git excluded (so a container starts from a
+# clean worktree and can make its own repository), mounted read-only at /src, and
+# copied into /tmp/app for the command to work on. Set OUT_DIR to a host directory
+# to have it mounted writable at /out and CONTAINER_ENV to pass KEY=VALUE entries
+# into the container.
+#
+# Why a wrapper instead of a `docker run` in every caller: the image is pinned by
+# digest in scripts/docker/test.Dockerfile, and everything that runs Go uses it —
+# the gate, the release cross-build and the test layers. A gate whose compiler can
+# change underneath it is not a gate.
+#
+# The image is built on first use and then reused. Building it needs network
+# access once (the pinned apk packages); a cached image needs none, and a run
+# without the image says how to get it instead of silently using the host
+# toolchain.
+set -eu
+
+[ $# -gt 0 ] || { printf 'usage: scripts/docker-run <shell command>\n' >&2 ; exit 2 ; }
+COMMAND="$*"
+
+IMAGE_TAG="${DINGLES_TEST_IMAGE:-dingles-test:local}"
+DOCKER="${DOCKER:-docker --context default}"
+
+# shellcheck disable=SC2086 # $DOCKER is a command plus its global flags
+if ! $DOCKER image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+    printf 'Building the pinned test image (%s) once ...\n' "$IMAGE_TAG" >&2
+    # shellcheck disable=SC2086
+    if ! $DOCKER build -q -f scripts/docker/test.Dockerfile -t "$IMAGE_TAG" . >&2; then
+        printf 'Error: cannot build %s. This is the documented one-time setup step;\n' "$IMAGE_TAG" >&2
+        printf 'the gate does not fall back to the host toolchain. Check the Docker daemon and network, then rerun.\n' >&2
+        exit 1
+    fi
+fi
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+tar -C "$(pwd)" --exclude=./.git -cf - . | tar -C "$WORK" -xf -
+
+set -- -v "$WORK:/src:ro"
+if [ -n "${OUT_DIR:-}" ]; then
+  mkdir -p "$OUT_DIR"
+  set -- "$@" -v "$OUT_DIR:/out"
+fi
+if [ -n "${CONTAINER_ENV:-}" ]; then
+  for kv in $CONTAINER_ENV; do
+    set -- "$@" -e "$kv"
+  done
+fi
+
+# shellcheck disable=SC2086
+exec $DOCKER run --rm \
+  "$@" \
+  -w /tmp/app \
+  "$IMAGE_TAG" \
+  sh -c "cp -r /src/. . && $COMMAND"

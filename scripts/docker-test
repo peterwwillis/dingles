@@ -1,39 +1,12 @@
 #!/bin/sh
-# Run Go tests inside a Docker container.
+# Run Go tests inside the pinned test image.
 # Usage: scripts/docker-test <go test args>
 # Example: scripts/docker-test ./internal/...
 #
-# The image is deliberately kept offline (no apk/network) so `make build` works
-# without internet access. Git-backed tests skip themselves when git is
-# missing; CI installs git in its own step, and the Dockerfile test stage
-# installs it too.
-#
-# OUT_DIR and CONTAINER_ENV are passed through the same way they are in
-# scripts/docker-test-git: OUT_DIR is mounted writable at /out and
-# CONTAINER_ENV adds KEY=VALUE entries, so a run can publish coverage without
-# making the source tree writable.
-
+# This is the no-git smoke layer: git-backed tests skip themselves here, which is
+# why it is not the gate (see scripts/gate.sh). The image already contains every
+# tool the gate needs, so no run installs packages.
 set -eu
 
-# The go test arguments are captured before $@ is reused for docker flags.
 TEST_ARGS="$*"
-
-IMAGE="golang:1.24-alpine"
-
-set --
-if [ -n "${OUT_DIR:-}" ]; then
-  mkdir -p "$OUT_DIR"
-  set -- -v "$OUT_DIR:/out"
-fi
-set -- "$@" -v "$(pwd):/src:ro"
-if [ -n "${CONTAINER_ENV:-}" ]; then
-  for kv in $CONTAINER_ENV; do
-    set -- "$@" -e "$kv"
-  done
-fi
-
-docker --context default run --rm \
-  "$@" \
-  -w /tmp/app \
-  "$IMAGE" \
-  sh -c "cp -r /src/. . && go test -v $TEST_ARGS"
+exec scripts/docker-run "go test -v $TEST_ARGS"

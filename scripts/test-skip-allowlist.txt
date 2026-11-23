@@ -1,0 +1,6 @@
+# Tests that may skip, and why. Every line is "<test name> <reason>"; a skip that
+# is not listed here fails the gate (see scripts/gate.sh and tools/testjson).
+#
+# Keep this file short and specific. "git is not installed" is not a reason: the
+# gate image contains git. The offline smoke image (scripts/docker-test) has no
+# git, but it is not the gate.
