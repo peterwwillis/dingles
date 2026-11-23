@@ -10,8 +10,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-802c00ac",
+      "author": "peterw",
+      "body": "Implemented in 2636796.\n\n- One documented gate: `make build` → `scripts/gate.sh`, running gofmt, `go vet ./...`, unit (`./internal/... ./cmd/...`), integration (`./integration/...`), e2e (`./e2e/...`) and the binary build.\n- Pinned toolchain: `scripts/docker/test.Dockerfile` uses `golang:1.24-alpine@sha256:8bee1901…` and pinned package versions (`bash=5.3.3-r1`, `git=2.52.1-r0`, `python3=3.12.16-r0`, `zip=3.0-r13`). No `apk add` at test time any more; `scripts/docker-run` is the single container entry point and is used by the gate, the test wrappers and the release cross-build. The image id is printed by the gate and recorded in the release manifest (`build.toolchain`).\n- Missing prerequisites are hard failures with instructions: no Docker, no image and a failed image build all stop with setup guidance; there is no host-toolchain fallback. The offline smoke image (`make test-unit-offline`) stays available and is documented as not-the-gate.\n- Skip detection: every layer runs `go test -json` through `tools/testjson`, which fails the gate on a skipped test not listed in `scripts/test-skip-allowlist.txt` (per-test name plus a reason) and on a layer that produced no test events. Packages with no test files are listed, not failed. Current run: unit 417 passed, integration 63, e2e 204, zero skips, allowlist empty.\n- Static analysis is required: `go vet` always runs; `make lint` still adds golangci-lint when installed but no longer represents optional required tooling.\n- Release artifacts use the same pinned image by default (`DINGLES_BUILD_IN_DOCKER=0` selects the host toolchain and is recorded as such in the manifest).\n- `make build` fails on unformatted files, so three drifted test files were gofmt'd in the same change.\n- TESTING.md/RELEASING.md document the gate, the one-time image build, the offline expectations and the allowlist policy; `make help` lists the target roles.",
+      "created_at": "2026-11-23T03:41:19.308409036Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:52.492593594Z",
-  "updated_at": "2026-11-17T15:46:52.492593594Z",
-  "version": 1,
-  "hash": "7b675f8003b4ddfddacf5c7d9c0c78861576909e11ae1a1c1e93ff60ac02a6e5"
+  "updated_at": "2026-11-23T03:41:19.308409396Z",
+  "version": 2,
+  "hash": "c031fba8f0d25663e79757eb0e4985633fbff6c0e3adf2e08c80118fee59c00f"
 }
