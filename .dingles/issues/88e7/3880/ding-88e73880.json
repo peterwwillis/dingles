@@ -13,8 +13,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-70cc3212",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\n- Every API request goes through one helper (`pr_http`/`pr_http_download`). The token is written to a `0600` curl config file in a private temp dir and passed as `--config`; the secret never appears in an argv, a URL, a child's environment, a log or an error.\n- `pr_token_init`/`pr_token_optional` run `set +x` before resolving the token and leave tracing off, so a caller's `bash -x` cannot print it. Errors name the endpoint, HTTP status and the forge's `message` field only.\n- `.env` is now **parsed as data** (`pr_load_env`): only simple `KEY=VALUE` lines (optional `export `, one layer of matching quotes) are accepted, nothing is expanded and nothing is executed. It documents that only the non-secret 1Password item name belongs there.\n- The credential file and the temp dir are removed by the exit trap; tokens are never written to `.env`, git config, the manifest or logs.\n- `--check`/`--plan` resolve the token without prompting and report the release state as unknown when it is unavailable, so a locked 1Password session cannot look like a clean audit.\n- Uploads use `-F attachment=@file` (path only), never a URL-embedded token.\n\nTests (`TestPublishShKeepsTheTokenOutOfArgvAndLogs`): with a fake token, `FAKE_REQUIRE_AUTH=1` forces the authenticated path (proven by the recorded Authorization header in the config) and the test asserts the token appears in neither the recorded argv log nor the output, including when the script is invoked with `bash -x`. RELEASING.md documents the credential model.",
+      "created_at": "2026-11-23T03:41:18.709295221Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:52.853780115Z",
-  "updated_at": "2026-11-17T15:46:52.853780115Z",
-  "version": 1,
-  "hash": "5dd373c218123191c05aef59155b23390d1bf2f35df8f36e4afd1cf7d4f59abb"
+  "updated_at": "2026-11-23T03:41:18.709295722Z",
+  "version": 2,
+  "hash": "98238a085493bf7895bd79866271fc5023d95f5a62aa3ef50e84cd26c4852da9"
 }
