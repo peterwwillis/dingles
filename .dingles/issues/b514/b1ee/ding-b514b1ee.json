@@ -16,8 +16,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-c43db252",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\nThe fault/crash harness is the fake-forge test driver in `integration/release_scripts_test.go` + `integration/release_faults_test.go`: a temporary repository, a local bare `origin`, a fake release host implemented as a `curl` shim whose durable state is a directory (release JSON per tag, asset bytes, upload order, argv log), with `FAKE_FAIL` injection (timeout, 500, badjson, upload failure, response lost after commit), `FAKE_GATE=fail`, and `FAKE_BUILD_DIST=truncate|fail`. No real Codeberg, no credentials, no shared refs.\n\nCrash/failure points covered:\n- gate failure after the candidate exists but before refs are pushed → public refs unchanged, candidate kept locally, rerun resumes it (and does not cut a second version);\n- response lost after the server committed an asset → rerun downloads and verifies the surviving bytes and completes the release; the archive and its checksum still come from one generation;\n- truncated artifact after checksums were written → verification fails before refs are published;\n- corrupted published asset → reported and left in place;\n- unknown remote state (timeout / invalid JSON / auth refusal) → nothing created or uploaded;\n- partial/incomplete release (release object exists, assets missing) → detected in the audit and completed on rerun;\n- wrong remote tag commit / off-line-line tag / local-only tag / malformed tag → reported before any mutation;\n- `--only` with a mismatched or unknown version → refused before building.\n\nAssertions after each sequence: refs unchanged or exactly the expected commit, no duplicate or mismatched asset, every remote asset hashes to the manifest record, the developer's checkout is untouched (branch, cleanliness, no leftover worktree), and a bounded rerun reaches a fixed point.\n\nThe exhaustive crash matrix is the set of `FAKE_FAIL`/`FAKE_GATE`/`FAKE_BUILD_DIST` values documented in the test file; it runs as part of the normal integration layer (no opt-in target needed), and RELEASING.md describes it. This ticket was optional; it is implemented rather than deferred.",
+      "created_at": "2026-11-23T03:41:19.004811993Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:53.04291852Z",
-  "updated_at": "2026-11-17T15:46:53.04291852Z",
-  "version": 1,
-  "hash": "a7470811e518ab0c3af7c83c453246bbc9364c9f2eadcfacc67eb759ded9b6b4"
+  "updated_at": "2026-11-23T03:41:19.004812584Z",
+  "version": 2,
+  "hash": "9fde88476d643d62d31a92b41a3c4cd4929f430458036d53f1f3b4a8a8ebcb00"
 }
