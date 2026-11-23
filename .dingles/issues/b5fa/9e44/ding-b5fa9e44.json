@@ -4,7 +4,7 @@
   "description": "The project has a test-cover target and no reported number anywhere, which is how the coverage split went unexamined for the whole decisions refactor.\n\nBaseline measured 2026-11-16 on the host (store test skipped as env-sensitive; the gate now runs those in the git-enabled container):\n\n- unit, own package: internal/types 74.8%, internal/store 74.9%, internal/commands 71.3%, internal/git 67.1%, internal/editor 100.0%, cmd/dingles 0.0% (1346 statements, no tests in package)\n- unit, internal/ only: 73.4%; whole repo: 48.6% (~3978 statements)\n- integration with -coverpkg=./internal/...: 25.0% (store 30.4%, commands 23.3%, types 36.0%, git 0.0%)\n- e2e: not measurable today, see ding-c0bcd1be\n\nAcceptance: TESTING.md gains a Coverage section stating how each layer is measured (exact commands), the current numbers, and what the numbers do not mean (a subprocess suite reads 0% until it is instrumented). Add a floor the project agrees to defend, wired into a make target, so a later change that drops unit coverage of internal/ below it fails visibly rather than silently. README gets at most one line pointing at it.",
   "type": "task",
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "depends_on": [
     "ding-ec853720",
     "ding-c0bcd1be",
@@ -24,7 +24,9 @@
     }
   ],
   "created_at": "2026-11-16T16:22:44.255481525Z",
-  "updated_at": "2026-11-23T02:44:21.528530038Z",
-  "version": 2,
-  "hash": "8bd950340d88d94ed3d4a5a2d9d9632ff36698506a2b287fa0135b8f46fd60b7"
+  "updated_at": "2026-11-23T02:44:21.681909074Z",
+  "closed_at": "2026-11-23T02:44:21.681908814Z",
+  "closed_reason": "TESTING.md now documents how each layer is measured with exact commands, the current split, what the numbers do not mean, and a 70% floor enforced by make cover-check",
+  "version": 3,
+  "hash": "5c9b086de3ceb8a5b3862bb2d688cb337f26bd21f4f0a4c994b75691eea1f41a"
 }
