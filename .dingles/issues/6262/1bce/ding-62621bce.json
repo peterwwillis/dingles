@@ -15,8 +15,16 @@
     "cli",
     "tests"
   ],
+  "comments": [
+    {
+      "id": "cmt-07bd3a56",
+      "author": "peterw",
+      "body": "Implemented in d86e443, using the preferred design.\n\n`internal/docs/examples.go` holds one structured table (`Section`/`Example`: display text, argv, how many fixture IDs, whether a file is needed). `getDingablesReadme` renders the Quick Start and Useful Commands sections from that table, and `e2e/docs_examples_test.go` executes every entry against the just-built binary — the parser itself, not a mock or a string comparison against the same table.\n\n- 17 examples: `ready`; `create` with a positional title and with `--from-file`; `list`, `list --status open`, `show`, `show --format json`, `stats`, `tree \u003cid\u003e`; `claim`, `assign`, `unassign`, `update --comment`, `update --status open`, `close --reason`; `dep add \u003cid\u003e \u003cid2\u003e`; and `sync`.\n- Each runs in a disposable `t.TempDir()` repository with test-only git identity, creating its fixtures through the CLI and reading the generated README only from that repository. Binary is built once for the suite.\n- Placeholders (`\u003cid\u003e`, `\u003cid2\u003e`, `\u003cpath\u003e`) are substituted by the runner; a stale or unused placeholder fails the test instead of reaching the parser as literal text.\n- Failures name the example and the full output, and any of `unknown command`, `flag provided but not defined`, `unexpected argument`, `invalid value` or a non-zero exit fails the test.\n\n`dingles create [options] \u003ctitle\u003e`, `ready` without a count, and `tree \u003cissue-id\u003e` are covered explicitly.",
+      "created_at": "2026-11-23T02:48:00.686932841Z"
+    }
+  ],
   "created_at": "2026-11-17T15:51:29.129346814Z",
-  "updated_at": "2026-11-17T15:51:41.293532187Z",
-  "version": 2,
-  "hash": "b3f1102953687ee3ac1150181d60c6b6f2a2a9b9fd4f5a571cb89cf5fb13a065"
+  "updated_at": "2026-11-23T02:48:00.686933221Z",
+  "version": 3,
+  "hash": "8aee297b1e5a23bfc9fc2bd367354218f2d5ecedacea4a74c69d0f5ce5007b8a"
 }
