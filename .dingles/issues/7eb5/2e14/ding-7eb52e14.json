@@ -5,8 +5,16 @@
   "type": "bug",
   "priority": 1,
   "status": "open",
+  "comments": [
+    {
+      "id": "cmt-70cd4fa3",
+      "author": "peterw",
+      "body": "Implemented in 119510d. Decisions:\n\n1. `auto_sync: true` keeps the documented commit-only mapping (an upgrade must not start pushing), but the mapping is now recorded (`Config.LegacyAutoSync`, never serialised) and reported as the `legacy-auto-sync` finding on every command and in `status`/`doctor`, whose repair names `\"auto_push\": true` as the key that restores the old behaviour. No configuration silently promises a push.\n2. One helper resolves the remote: `Git.ResolveRemote` tries `branch.\u003cbranch\u003e.pushRemote`, `branch.\u003cbranch\u003e.remote` (unless `.`), `remote.pushDefault`, the repository's only remote, then `origin`. `HasRemote` is gone, so \"there is a remote\" and \"push to it\" cannot disagree. Several remotes with none of those keys set is *ambiguous*: the remote operation fails with the `git config branch.\u003cbranch\u003e.remote \u003cremote\u003e` command instead of guessing.\n3. `FetchBranch` returns a `FetchResult` (remote name, fetched, branch-absent) so \"no remote\" (silent, fine), \"the remote has no such branch yet\" (silent, fine) and \"the remote could not be read\" (actionable) are distinguishable. `RemoteBranchExists` returns an error instead of collapsing failures into false.\n4. Local first holds: an `auto_fetch` failure no longer fails the command (reported once through `Store.SyncNotes`, printed by `run()` after the command's output) and a failed push says the change is committed locally, with `--sync` as the retry. Only an explicit `--sync` keeps the failure an error.\n5. Tests: `TestResolveRemote` (no remote, single non-origin remote, origin fallback, branch setting, pushRemote, ambiguous) and `TestPushUsesResolvedRemote` (non-origin remote receives the branch, no remote is a silent no-op, unreadable remote is an error not absence, empty remote reports branch-absent) in `internal/git`, plus `TestAutoSyncDowngradeIsVisible` and `TestBranchStoreHealthLegacyAutoSync`. `make build` passes.",
+      "created_at": "2026-11-23T02:35:51.314485847Z"
+    }
+  ],
   "created_at": "2026-11-23T01:54:28.753781596Z",
-  "updated_at": "2026-11-23T01:54:28.753781596Z",
-  "version": 1,
-  "hash": "2ffb16040ff7c6d6b4bc0d2844e0b69f9d15d996d484637667f65ce43e6fe9b1"
+  "updated_at": "2026-11-23T02:35:51.314486388Z",
+  "version": 2,
+  "hash": "3a84c6eb7d554b6b710633c63d2241cccd89a62244307a6fc2810e309c8302ca"
 }
