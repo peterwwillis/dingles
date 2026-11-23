@@ -15,8 +15,16 @@
     "docs",
     "coverage"
   ],
+  "comments": [
+    {
+      "id": "cmt-13c94268",
+      "author": "peterw",
+      "body": "Fixed in e41d748.\n\nTESTING.md gains a `## Coverage` section that states, per layer, the exact command and how it is measured, the current numbers (2026-11-23): unit internal/ 77.6%, integration internal/ 23.3%, e2e internal/ 74.1% and cmd 80.5%, merged internal/ 84.5% / cmd 80.9% / whole module 83.2% of 4,231 statements. It also says what the numbers do not mean: a subprocess suite reads 0% until instrumented, integration's low internal/ number is not a quality signal, and coverage proves a line ran, not that its result was checked.\n\nThe floor is `COVERAGE_FLOOR` (default 70%) enforced by `make cover-check` (`scripts/cover.sh check`), deliberately below the current 77.6% so it catches a regression without failing on noise; TESTING.md says to raise it as the number settles and never lower it to make a change pass. README points at the section in one line.",
+      "created_at": "2026-11-23T02:44:21.528529126Z"
+    }
+  ],
   "created_at": "2026-11-16T16:22:44.255481525Z",
-  "updated_at": "2026-11-16T16:22:44.255481525Z",
-  "version": 1,
-  "hash": "2d312d0a9dadbe9691463dcf361fc6e67591ae9e17eec26c5f1cdfb3b59b0fbe"
+  "updated_at": "2026-11-23T02:44:21.528530038Z",
+  "version": 2,
+  "hash": "8bd950340d88d94ed3d4a5a2d9d9632ff36698506a2b287fa0135b8f46fd60b7"
 }
