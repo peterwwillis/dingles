@@ -938,15 +938,20 @@ Dingles uses conventional commits and a per-version workflow:
   every other type bumps the patch version. `scripts/hooks/commit-msg`
   rejects subjects it cannot classify, so nothing has to be guessed later
   (install once per clone: `scripts/install-hooks.sh`).
-- `scripts/publish.sh` ships everything pending in one idempotent run: it
-  audits the repo, cuts the version (`## vX.Y.Z` section in
-  [CHANGELOG.md](CHANGELOG.md), release commit, annotated tag), pushes main and
-  the tag, runs `make build` on the tagged tree, cross-builds the six binaries,
-  creates the Codeberg release with that section as its notes, uploads only the
-  missing assets, and verifies all twelve landed. Re-running it continues where
-  it stopped and never publishes twice.
-- `--plan` previews, `--check` reports pending work (exit 1), `--repair` fixes
-  drift such as a release commit whose tag is missing.
+- `scripts/publish.sh` ships everything pending in one convergent run: it
+  audits the repo, cuts a **local** candidate (`## vX.Y.Z` section in
+  [CHANGELOG.md](CHANGELOG.md), release commit, annotated tag), gates and
+  cross-builds it in a throwaway worktree at that exact commit, records an
+  expected-artifact manifest, pushes `main` and the tag atomically and re-reads
+  both, creates or reconciles the Codeberg release, verifies or uploads every
+  asset by content, and publishes `dingles-manifest.json` last — thirteen assets
+  in total. Re-running it continues where it stopped, resumes a local candidate,
+  completes a partly published release, and never publishes twice.
+- `--plan` previews (exit 2 when part of the plan is unknown), `--check` reports
+  pending work with a documented 0/1/2 status, `--repair` fixes drift such as a
+  release commit whose tag is missing or a release missing assets.
+- Published tags and assets are immutable: a mismatch is reported as drift, never
+  force-pushed, moved or overwritten.
 - The lower-level `scripts/bump.sh` (cut only) and `scripts/release.sh vX.Y.Z`
   (publish an already-pushed tag) still exist when you want to stop halfway.
 

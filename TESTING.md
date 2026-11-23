@@ -16,12 +16,22 @@ Three layers:
 
 ## Docker Environment
 
-A multi-stage `Dockerfile` provides a clean, reproducible test runner:
+Tests run in one image, pinned in `scripts/docker/test.Dockerfile`:
 
-- **Stage 1 (builder)**: Golang image. Copies source, downloads modules, builds the `dingles` binary.
-- **Stage 2 (test-runner)**: Slim image with `git` and `go` test toolchain. Copies the built binary and source from Stage 1. Runs `go test ./...`.
+- base `golang:1.24-alpine` **by digest**, with `bash`, `git`, `python3` and `zip`
+  pinned by version;
+- built once, reused by every run (no package installs at test time);
+- `scripts/docker-run` is the single entry point: it copies the tree with
+  `.git` excluded onto a read-only mount, so the workspace is input, never scratch
+  space;
+- `OUT_DIR` mounts a writable `/out` for artifacts (coverage profiles, the
+  instrumented e2e counters).
 
-The container is stateless; all git repos, remotes, and `.dingles` directories are created inside `t.TempDir()` or `mktemp -d` equivalents during test execution.
+The repository's own `Dockerfile` (the published image) is a separate multi-stage
+build and is not the test environment.
+
+All git repos, remotes and `.dingles` directories are created inside `t.TempDir()`
+or `mktemp -d` equivalents during test execution.
 
 ## Coverage
 
@@ -396,29 +406,35 @@ but untouched form is still a no-op rather than an empty version bump.
 go test ./...
 ```
 
-### In Docker (isolated, CI)
+### The gate (pinned image)
 
 ```bash
-make build                          # the gate: unit + integration + e2e
-docker build --target test-runner -t dingles-test .
-docker run --rm dingles-test
+make build          # scripts/gate.sh: gofmt, go vet, unit + integration + e2e, build
 ```
 
-`make test-cover` reports coverage; see [Coverage](#coverage) for what each
-layer measures and what the numbers do not mean.
+Everything runs inside the image pinned in `scripts/docker/test.Dockerfile`
+(base digest plus pinned `bash`, `git`, `python3`, `zip`). The image is built once
+on first use and needs no network per run; a missing Docker daemon, missing image
+and failed image build are hard failures with setup guidance, never a fallback to
+the host toolchain.
 
-`make test-unit` runs in the **git-enabled** image (`scripts/docker-test-git`),
-because every git-backed test in `internal/store` and `internal/git` skips itself
-when git is missing. The offline image has no git, so running the unit layer in
-it reported success while 38 tests — including the regression test for a
-data-loss bug — never ran. `make test-unit-offline` keeps that no-network path
-available as a smoke check; it is not the gate. If you add a git-backed unit
-test, it belongs to a package the gate runs, so verify it appears as `PASS` (not
-`SKIP`) in the `make build` output.
+Each test layer runs as `go test -json | go run ./tools/testjson`, which fails the
+gate on:
 
-The `Dockerfile` uses a multi-stage build:
-1. Build the binary.
-2. Run `go test -v -race ./...` in a clean environment with `git` installed.
+- any test that skipped and is not listed in `scripts/test-skip-allowlist.txt`
+  (per-test name plus a reason);
+- a layer that produced no test events at all.
+
+Packages with no test files are listed, not failed. The allowlist is deliberately
+short (empty today): "git is not installed" is not a reason in this image, so if
+you add a git-backed test, it must appear as `PASS`, not `SKIP`.
+
+`make test-unit`, `make test-integration` and `make test-e2e` run one layer
+without the skip policy, for a quick loop. `make test-unit-offline` runs the
+no-git smoke image (`scripts/docker-test`); git-backed tests skip there, which is
+why it is not the gate. `make test-cover` reports coverage; see
+[Coverage](#coverage) for what each layer measures and what the numbers do not
+mean.
 
 ## Adding New Tests
 
