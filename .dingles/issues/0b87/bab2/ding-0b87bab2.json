@@ -5,8 +5,16 @@
   "type": "task",
   "priority": 2,
   "status": "open",
+  "comments": [
+    {
+      "id": "cmt-8b9fea3e",
+      "author": "peterw",
+      "body": "Implemented in b0d7946.\n\n- `dingles config --schema` prints, for the running build, `schema_version` and every key with its type, allowed values, default and meaning. The text comes from `types.ConfigSchema()`, built from the same constants and `configDocumentation` map that write `config.json`, with a test that the schema keys, the documentation keys and the JSON tags of the config struct are the same set — so a key added to one without the others fails.\n- `dingles config --check` reads `.dingles/config.json` and reports its position (older/current/newer), the documented keys present, missing, unknown to this build, the legacy `mode`/`auto_sync` keys, whether the `_documentation` block is present, and the remedy. `--format json` publishes the same inventory. Neither form writes anything.\n- Decision on the third question: `doctor --fix` still never rewrites an existing config, but the additive migration is now available as the explicit `dingles doctor --upgrade --fix` (see ding-ecc34d9f). `CONFIG_REPAIRS.md` records that distinction instead of \"there is no automatic migration\".\n- The `legacy-config` repair text now names `dingles config --schema` and `dingles doctor --upgrade --fix` instead of \"edit it yourself\".\n- `init`'s help and README/DESIGN/CONFIG_REPAIRS all say the same thing: nothing rewrites a config implicitly; migration is opt-in.",
+      "created_at": "2026-11-23T03:01:24.529329055Z"
+    }
+  ],
   "created_at": "2026-11-23T01:45:58.964439447Z",
-  "updated_at": "2026-11-23T01:45:58.964439447Z",
-  "version": 1,
-  "hash": "0d2465fc2aca8148740fe85eb8873c7321ccdfdfd4594e0f93d71c9c58abb7dd"
+  "updated_at": "2026-11-23T03:01:24.529329566Z",
+  "version": 2,
+  "hash": "03c1008708c6fbed6626308f8624c07dd7ac99bea29d96ed694468e3e7322cae"
 }
