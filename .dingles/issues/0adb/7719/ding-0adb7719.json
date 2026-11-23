@@ -13,8 +13,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-e31a543d",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\n- The baseline is the highest **stable** SemVer tag reachable from `origin/main` (`git tag --merged origin/main`), not the highest tag in the clone. A local-only `v99.0.0` therefore cannot pick the next version, and the run stops with the offending tag named.\n- Version comparison is explicit (`pr_semver_cmp`, component by component); `sort -V` and the old `stable` tag workaround are gone. Tags must be `vX.Y.Z` with no leading zeros (`^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$`).\n- Malformed release-looking tags (`v2.6`, `v2.6.0.0`) are listed as suspicious and ignored for the baseline; they do not block publishing, and `v2.6` can never become \"the version after v2.6\".\n- Strict tags not reachable from `origin/main` are reported as drift and stop the run: a tag on an unrelated branch does not silently become the main release baseline, and the message says it needs an explicit operator decision.\n- A local tag absent from origin is either a resumable candidate (release commit + changelog section + reachable from origin/main) or drift. The candidate is excluded from the off-line-line check.\n- Local and remote tags for the same version are compared by **peeled commit**, so an annotated tag object never looks different from the remote's representation; a mismatch is fatal and neither tag is moved.\n- Back-fill (`--only`, confirmed-missing or incomplete releases) verifies the tag exists locally, points at a `chore: release vX.Y.Z` commit, is on origin at the same commit, and that the changelog section exists, before building or uploading.\n- Unclassifiable commits fail non-interactively via the shared classifier (ding-7d56fd39).\n\nTests in `integration/release_faults_test.go`: local-only `v99.0.0` stops the run; a `v2.5.0` pushed on a side branch is reported as off the release line; `v2.6` is reported and ignored while `v2.1.0` is still selected; `--only` refuses a non-release commit and an unknown version. RELEASING.md documents the baseline rules.",
+      "created_at": "2026-11-23T03:41:18.42051045Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:52.671549937Z",
-  "updated_at": "2026-11-17T15:46:52.671549937Z",
-  "version": 1,
-  "hash": "739103060d0ef43afe6af09be0e4b7e958da483811338c6385b64165d1db42d7"
+  "updated_at": "2026-11-23T03:41:18.420510931Z",
+  "version": 2,
+  "hash": "f34b3b2a23d657b447b633956ec841b361f5cea779c1931de6cb26154c114213"
 }
