@@ -10,8 +10,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-849b5482",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\nOrder for a new release: audit → cut the **local** candidate (changelog section, `chore: release vX.Y.Z`, annotated tag; nothing pushed) → materialise the candidate commit in `git worktree add --detach` and assert `HEAD` equals it → `make build` and `scripts/build-dist.sh` there, with a second `HEAD` assertion afterwards → expected manifest → `git push --atomic origin main refs/tags/vX` → re-read both refs and compare exact commits → release-host work.\n\n- **No gate after the tag is public**: refs are pushed only after the gate and artifacts pass. A failing gate leaves both public refs untouched and keeps the candidate tag locally; the message says exactly that, and the rerun resumes it.\n- **No checkout in the developer's copy**: the worktree is separate; the checkout stays on `main`, clean, and an untracked file in it cannot enter the build (asserted by the e2e-level test, which has the gate record its `pwd` and `ls`).\n- **Atomic refs, conditional**: `--atomic` is requested. If the server refuses, the script does not fall back to two pushes; it re-reads the remote and reports which ref changed before dying, and refuses to continue when it detects partial publication.\n- **Ref re-read**: both `origin/main` and the peeled remote tag must equal the candidate commit before any release-host call.\n- **Candidate resume**: a local-only tag is a resumable candidate only when it points at a `chore: release vX.Y.Z` commit with its changelog section and is reachable from `origin/main`; several candidates require `--only`.\n- **Back-fill** of an already-published tag uses the same isolated gate/build/verify path and never moves its refs.\n- **`--only`** never cuts a new version and refuses a tag that is not a release commit; **`--no-publish`** stops after the verified ref push (and still runs the gate first). `--plan` shows the candidate/gate/ref/publication order.\n\nTests: `TestPublishShEndToEnd` (gate worktree isolation, untracked file excluded, checkout untouched, refs verified), `TestPublishShGateFailureLeavesRefsAndResumes`, `TestPublishShOnlyRefusesMismatchedSource`, `TestPublishShSecondPublisherConverges`. RELEASING.md, the mode help and the repo skill describe candidate vs published immutability.",
+      "created_at": "2026-11-23T03:40:52.967786471Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:52.131632918Z",
-  "updated_at": "2026-11-17T15:46:52.131632918Z",
-  "version": 1,
-  "hash": "261f4fd02cf2c5874c43663fb4335ec1ea323d9916ed1a2dbe79933c6eaff3fa"
+  "updated_at": "2026-11-23T03:40:52.967787082Z",
+  "version": 2,
+  "hash": "31b9e1b124c3743c6ee81096b23a2f9c91124f23e029011464e84639d8bde256"
 }
