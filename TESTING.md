@@ -156,7 +156,12 @@ but untouched form is still a no-op rather than an empty version bump.
     JSON.
   - Re-running `init` keeps the existing config; `--mode` switches the mode.
   - Legacy `mode`/`auto_sync` keys still load (`jsonl` → `current`,
-    `auto_sync: true` → `auto_commit`).
+    `auto_sync: true` → `auto_commit`), and the commit-only mapping is reported
+    as `legacy-auto-sync` unless `auto_push` is set explicitly.
+  - Remote resolution (`branch.<branch>.pushRemote`, `branch.<branch>.remote`,
+    `remote.pushDefault`, the only remote, `origin`) and its local-first
+    behaviour, including no remote, a non-`origin` remote, and an ambiguous
+    layout.
   - An invalid `storage_mode` is a fatal, explanatory error.
 
 - **Cross-Mode Consistency**

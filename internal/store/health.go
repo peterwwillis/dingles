@@ -61,6 +61,10 @@ const (
 	FindingIncompleteWorkingCopy FindingCode = "incomplete-issue-working-copy"
 	// FindingRemoteDivergence: the storage branch and its remote disagree.
 	FindingRemoteDivergence FindingCode = "remote-divergence"
+	// FindingLegacyAutoSync: the config carries the pre-2.1 `auto_sync` key,
+	// which this build maps onto commits only. The key's name promises a push
+	// that never happens, so the difference is reported rather than assumed.
+	FindingLegacyAutoSync FindingCode = "legacy-auto-sync"
 )
 
 // Finding is one storage-health problem, with what it means and how to repair
@@ -181,19 +185,11 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 		})
 	}
 
-	pending, err := s.HasPendingChanges()
-	if err != nil {
-		return err
-	}
-	if pending {
-		report.Findings = append(report.Findings, Finding{
-			Code:     FindingPendingChanges,
-			Severity: SeverityInfo,
-			Message:  fmt.Sprintf("issue changes are not on the %q branch yet", cfg.IssuesBranch),
-			Repair:   "commit them with --commit or --sync (or set auto_commit)",
-		})
-	}
-
+	// The dangerous direction comes first: a working copy missing branch files
+	// is a data-loss risk, while an uncommitted change is ordinary workflow.
+	// The order is also the repair order, and restoring the missing files
+	// before committing the working copy is what keeps `doctor --fix` from
+	// turning a lost file into a deletion.
 	missingIssues, err := s.missingFromWorkingCopy()
 	if err != nil {
 		return err
@@ -206,6 +202,19 @@ func (s *BranchStore) appendWorkingCopyFindings(report *HealthReport, cfg *types
 				"%s on the %q branch %s missing from the issue working copy (for example %s); they are restored before the next commit, and committing without that repair would delete them from the branch",
 				pluralCount(len(missingIssues), "issue"), cfg.IssuesBranch, verbIs(missingIssues), missingExample(missingIssues)),
 			Repair: "dingles doctor --fix restores them from the storage branch, and the next commit restores them automatically",
+		})
+	}
+
+	pending, err := s.HasPendingChanges()
+	if err != nil {
+		return err
+	}
+	if pending {
+		report.Findings = append(report.Findings, Finding{
+			Code:     FindingPendingChanges,
+			Severity: SeverityInfo,
+			Message:  fmt.Sprintf("issue changes are not on the %q branch yet", cfg.IssuesBranch),
+			Repair:   fmt.Sprintf("dingles sync commits and pushes them; `dingles doctor --fix` commits them locally (or set auto_commit in %s)", configName(s.configPath)),
 		})
 	}
 	return nil
@@ -324,13 +333,29 @@ func (s *JSONLStore) Health() (HealthReport, error) {
 // build may not understand the file at all, so it is the more serious of the
 // two, and it must never be "repaired" by rewriting the file.
 func configFindings(cfg *types.Config, configPath string) []Finding {
+	var findings []Finding
 	switch cfg.SchemaPosition() {
 	case types.SchemaOlder:
-		return []Finding{legacyConfigFinding(cfg, configPath)}
+		findings = append(findings, legacyConfigFinding(cfg, configPath))
 	case types.SchemaNewer:
-		return []Finding{schemaAheadFinding(cfg, configPath)}
-	default:
-		return nil
+		findings = append(findings, schemaAheadFinding(cfg, configPath))
+	}
+	if cfg.AutoSyncDowngraded() {
+		findings = append(findings, legacyAutoSyncFinding(configPath))
+	}
+	return findings
+}
+
+// legacyAutoSyncFinding reports a config whose pre-2.1 `auto_sync: true` no
+// longer means what it says: this build commits issue changes but never pushes
+// them, so ticket changes stay on one machine.
+func legacyAutoSyncFinding(configPath string) Finding {
+	return Finding{
+		Code:     FindingLegacyAutoSync,
+		Severity: SeverityWarning,
+		Message: fmt.Sprintf("%s sets the pre-2.1 `auto_sync: true`, which this build maps onto `auto_commit` only: "+
+			"issue changes are committed on this machine but never pushed", configName(configPath)),
+		Repair: "add \"auto_push\": true next to auto_commit in .dingles/config.json to restore the push half of the old auto_sync behaviour",
 	}
 }
 

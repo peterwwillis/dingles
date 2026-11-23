@@ -51,6 +51,23 @@ type BranchStore struct {
 	// state.json so a delete and a later commit in another process agree about
 	// what was intended.
 	removedThisRun map[string]bool
+
+	// syncNotes collects non-fatal messages about automatic remote work (fetch
+	// before a command, push after it). The command itself must never fail
+	// because sharing did: the issue change is already stored locally, so the
+	// note explains what did not happen and how to retry.
+	syncNotes []string
+}
+
+// noteSync records a non-fatal message about automatic remote work.
+func (s *BranchStore) noteSync(format string, args ...interface{}) {
+	s.syncNotes = append(s.syncNotes, fmt.Sprintf(format, args...))
+}
+
+// SyncNotes returns the non-fatal messages automatic fetch/push produced.
+// The caller prints them once, after the command's own output.
+func (s *BranchStore) SyncNotes() []string {
+	return s.syncNotes
 }
 
 // Problems returns the integrity findings from the most recent scan.
@@ -376,14 +393,23 @@ func (s *BranchStore) refresh() error {
 	previousExists := baseline != nil
 
 	if cfg.AutoFetch {
-		fetched, err := s.git.FetchBranch(s.issuesBranch)
-		if err != nil {
-			return err
-		}
-		if fetched {
+		result, err := s.git.FetchBranch(s.issuesBranch)
+		switch {
+		case err != nil:
+			// A remote that cannot be read must not fail a local command: the
+			// local copy is intact and the issue change is unaffected. Say it
+			// once (refresh runs at most once per store) and carry on. This
+			// is the difference between "no remote" (silent, fine) and
+			// "remote misconfigured or unreachable" (actionable).
+			s.noteSync("could not refresh the %q branch from its remote: %v", s.issuesBranch, err)
+			s.noteSync("continuing with the local copy; issue changes on this machine are unaffected")
+		case result.Fetched:
 			if _, err := s.git.FastForwardBranch(s.issuesBranch); err != nil {
 				return err
 			}
+		case result.BranchAbsent:
+			// The remote exists and simply has no storage branch yet: the first
+			// push creates it, so there is nothing to report.
 		}
 	}
 
@@ -395,7 +421,15 @@ func (s *BranchStore) refresh() error {
 		// A fresh clone has no local storage branch yet; the already-fetched
 		// remote-tracking ref is enough to populate the working copy without
 		// any network access.
-		current, currentExists, err = s.snapshot("refs/remotes/origin/"+s.issuesBranch, dir)
+		remoteRef, refErr := s.git.RemoteTrackingRef(s.issuesBranch)
+		if refErr != nil {
+			return refErr
+		}
+		if remoteRef == "" {
+			s.refreshed = true
+			return nil
+		}
+		current, currentExists, err = s.snapshot(remoteRef, dir)
 		if err != nil {
 			return err
 		}
@@ -748,11 +782,18 @@ func (s *BranchStore) missingFromWorkingCopy() ([]string, error) {
 }
 
 // Push sends the storage branch to the remote, if there is one.
+//
+// A failed push is reported as "stored locally, not shared" because that is
+// what happened: the commit on the storage branch is durable, and only the
+// sharing step failed.
 func (s *BranchStore) Push() error {
 	if s.git == nil {
 		return nil
 	}
-	return s.git.PushBranch(s.issuesBranch)
+	if err := s.git.PushBranch(s.issuesBranch); err != nil {
+		return fmt.Errorf("issue changes are on the local %q branch but not on the remote: %w", s.issuesBranch, err)
+	}
+	return nil
 }
 
 // HasPendingChanges reports issue files that are not on the storage branch

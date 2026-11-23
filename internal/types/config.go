@@ -101,6 +101,12 @@ type Config struct {
 	// so a downgrade still works; turn it on to make a repository refuse to run
 	// under a build older than the one that wrote its config.
 	FailOnNewerSchema bool `json:"fail_on_newer_schema"`
+
+	// LegacyAutoSync records that the file carried the pre-2.1 `auto_sync` key
+	// with value true. It is never written back (hence the "-" tag): it is the
+	// evidence status and doctor need to report that the old key no longer
+	// pushes, instead of letting the name promise a sync that never happens.
+	LegacyAutoSync bool `json:"-"`
 }
 
 // DefaultConfig returns the configuration used when a key is missing: the
@@ -131,6 +137,14 @@ func (c *Config) Normalize() error {
 
 // SchemaPosition reports how the config file this value was read from compares
 // with the format this build writes.
+// AutoSyncDowngraded reports that the file asked for auto_sync (commit *and*
+// push) and this build only commits. It is the condition status and doctor
+// explain, so the difference between the key's name and its effect is never
+// silent.
+func (c *Config) AutoSyncDowngraded() bool {
+	return c != nil && c.LegacyAutoSync && !c.AutoPush
+}
+
 func (c *Config) SchemaPosition() SchemaPosition {
 	if c == nil {
 		return SchemaOlder
@@ -226,10 +240,14 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	if raw.FailOnNewerSchema != nil {
 		cfg.FailOnNewerSchema = *raw.FailOnNewerSchema
 	}
-	// auto_sync only ever drove automatic commits, so a legacy "true" enables
-	// commits but never surprise pushes.
+	// `auto_sync: true` meant "commit and push" when the key was documented, and
+	// `--sync` still means exactly that. This build keeps the narrower mapping
+	// (commits only, never a surprise push) but records that the file asked for
+	// the wider one, so status/doctor can report the difference and name the key
+	// that restores it. A silent downgrade is what made this a bug.
 	if raw.AutoSync != nil && *raw.AutoSync {
 		cfg.AutoCommit = true
+		cfg.LegacyAutoSync = true
 	}
 
 	// Record the version the file actually declared. An absent key stays 0 so

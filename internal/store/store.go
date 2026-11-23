@@ -70,6 +70,11 @@ type Store interface {
 	// HasPendingChanges reports issue changes that are not committed to
 	// their git home yet.
 	HasPendingChanges() (bool, error)
+	// SyncNotes returns non-fatal messages about automatic fetch/push work,
+	// for the caller to print once after the command's own output. Remote
+	// failures never fail a command: the local issue change is already
+	// stored, and only sharing it did not happen.
+	SyncNotes() []string
 
 	Config() (*types.Config, error)
 	SetConfig(*types.Config) error

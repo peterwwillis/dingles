@@ -538,3 +538,53 @@ func TestBranchStoreHealthNoRemoteStorageBranch(t *testing.T) {
 		t.Errorf("nothing should be reported: %+v", report.Findings)
 	}
 }
+
+// TestBranchStoreHealthLegacyAutoSync verifies the pre-2.1 `auto_sync: true`
+// is reported as a downgrade rather than silently behaving like auto_commit:
+// the key's name promised a push, and nothing pushes.
+func TestBranchStoreHealthLegacyAutoSync(t *testing.T) {
+	repo := gitRepo(t)
+	s, gitClient := newGitBackedStore(t, repo)
+	ignoreIssueCache(t, repo)
+
+	legacy := `{"mode":"branch","issues_branch":"issues","auto_sync":true}`
+	if err := os.WriteFile(s.configPath, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(s.basePath, types.ModeBranch, gitClient)
+	if err != nil {
+		t.Fatalf("failed to reopen store: %v", err)
+	}
+
+	report, err := reopened.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	finding, ok := findingsByCode(report)[FindingLegacyAutoSync]
+	if !ok {
+		t.Fatalf("legacy auto_sync not reported: %+v", report.Findings)
+	}
+	if finding.Severity != SeverityWarning {
+		t.Errorf("a downgraded auto_sync should be a warning, got %q", finding.Severity)
+	}
+	if !strings.Contains(finding.Repair, "auto_push") {
+		t.Errorf("the remedy should name the key that restores pushing: %q", finding.Repair)
+	}
+
+	// Explicit auto_push means the user already asked for the old behaviour.
+	upgraded := `{"mode":"branch","issues_branch":"issues","auto_sync":true,"auto_push":true}`
+	if err := os.WriteFile(s.configPath, []byte(upgraded), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err = New(s.basePath, types.ModeBranch, gitClient)
+	if err != nil {
+		t.Fatalf("failed to reopen store: %v", err)
+	}
+	report, err = reopened.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	if finding, ok := findingsByCode(report)[FindingLegacyAutoSync]; ok {
+		t.Errorf("auto_push: true already restores the behaviour: %+v", finding)
+	}
+}

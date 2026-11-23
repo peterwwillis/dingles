@@ -139,13 +139,65 @@ func finishChange(cli *commands.CLI) {
 	}
 }
 
+// showSyncWarning says what "local" costs. In branch mode the only copy of the
+// change is .dingles/issues, which is gitignored: a `git clean -xdf` or a fresh
+// clone deletes it. Saying that is the whole point of the warning, so it names
+// the consequence and the command instead of assuming the user knows what a
+// storage branch is.
 func showSyncWarning(cli *commands.CLI) {
 	mode, err := cli.StorageMode()
 	if err == nil && mode == types.ModeBranch {
-		fmt.Fprintln(stderr, "Warning: Issue changes are local. Use --commit (or --sync) to store them on the issues branch.")
+		fmt.Fprintln(stderr, "Warning: Issue changes are local.")
+		fmt.Fprintln(stderr, "  the change exists only in .dingles/issues, which is gitignored: `git clean -xdf` or a fresh clone deletes it")
+		fmt.Fprintln(stderr, "  fix:  run `dingles sync` (commit and push), or set \"auto_commit\": true in .dingles/config.json")
 		return
 	}
 	fmt.Fprintln(stderr, "Warning: Issue changes are local. Use --commit (or --sync), or commit .dingles/ yourself.")
+}
+
+// cmdSync stores pending issue changes in their git home and pushes them, for
+// every storage mode. It is the standalone spelling of `--sync`: before it
+// existed, "commit and push what is pending" had no command, so advice about
+// uncommitted issues could only point at re-running whichever command created
+// them.
+func cmdSync() error {
+	flagSyncCmd := flag.NewFlagSet("sync", flag.ExitOnError)
+	flagSyncCmd.Usage = func() {
+		fmt.Println("Usage: dingles sync")
+		fmt.Println("\nCommit pending issue changes to their git home and push them to the remote.")
+		fmt.Println("In branch mode that is the issues branch; in current mode it is the branch")
+		fmt.Println("you are working on. A repository with no remote is a no-op after the commit.")
+	}
+	parseCommandArgs(flagSyncCmd, os.Args[2:])
+
+	if err := requirePositionals(flagSyncCmd, 0, "no arguments"); err != nil {
+		return err
+	}
+
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	pending, err := cli.HasPendingChanges()
+	if err != nil {
+		return err
+	}
+	if err := cli.SyncIssues("dingles: sync changes"); err != nil {
+		return err
+	}
+
+	if !pending {
+		info("Nothing to sync: issue storage is already committed")
+		return nil
+	}
+	mode, _ := cli.StorageMode()
+	if mode == types.ModeBranch {
+		info("Issue changes committed to the storage branch and pushed where a remote is configured")
+		return nil
+	}
+	info("Issue changes committed to the working branch and pushed where a remote is configured")
+	return nil
 }
 
 // textFromFlags resolves a long-text option that can be given inline or read
@@ -521,6 +573,19 @@ Example:
   dingles init
   dingles init --agents
   dingles init --mode branch
+`)
+	case "sync":
+		fmt.Print(`Usage: dingles sync
+
+Commit pending issue changes to their git home and push them.
+
+In branch mode the git home is the storage branch (issues_branch), which is
+never checked out; in current mode it is the branch you are working on. A
+repository with no remote commits and stops there. This is the standalone form
+of the --sync flag every mutating command accepts.
+
+Example:
+  dingles sync
 `)
 	case "create":
 		fmt.Print(`Usage: dingles create [options] <title>
@@ -969,7 +1034,24 @@ func main() {
 	}
 }
 
+// activeCLI is the CLI the running command built. run defers a flush of the
+// notes it collected, so a warning about automatic remote work (a fetch that
+// could not reach the remote, a push that failed) reaches the user exactly
+// once, after the command's own output — whatever command ran.
+var activeCLI *commands.CLI
+
+func printSyncNotes() {
+	if activeCLI == nil {
+		return
+	}
+	for _, note := range activeCLI.SyncNotes() {
+		warn("%s", note)
+	}
+}
+
 func run() error {
+	defer printSyncNotes()
+
 	// Every audit-log line names the build that wrote it. The 2026-11-11
 	// postmortem could not tell which binary had been installed, and it turned
 	// out to be 38 commits behind the fix; the log now answers that itself.
@@ -1005,6 +1087,8 @@ func run() error {
 		return nil
 	case "init":
 		return cmdInit()
+	case "sync":
+		return cmdSync()
 	case "create":
 		return cmdCreate()
 	case "list":
@@ -1118,6 +1202,7 @@ func getCLI() (*commands.CLI, error) {
 	cli.SetQuiet(flagQuiet)
 	debug("CLI initialized with mode=%s, quiet=%v, verbose=%v, debug=%v", mode, flagQuiet, flagVerbose, flagDebug)
 	warnStorageDrift(cli)
+	activeCLI = cli
 	return cli, nil
 }
 
@@ -1408,6 +1493,12 @@ func cmdInit() error {
 		if flagMode != "" {
 			cfg.StorageMode = mode
 		}
+		// Branch mode's selling point is isolation, not "never persist". A
+		// brand-new branch-mode repository therefore commits by default: the
+		// alternative is a default where the only copy of every new ticket is
+		// a gitignored cache file that `git clean -xdf` deletes. Current mode
+		// keeps the historical default (nothing automatic), because there the
+		// issue files are part of the working tree the user already commits.
 	case flagMode != "":
 		existing, loadErr := loadConfigFile(configFile)
 		if loadErr == nil {
@@ -1441,6 +1532,9 @@ func cmdInit() error {
 			return err
 		}
 		cfg = existing
+	}
+	if !configExists && cfg.StorageMode == types.ModeBranch {
+		cfg.AutoCommit = true
 	}
 	if err := cfg.Normalize(); err != nil {
 		return err
@@ -1540,6 +1634,13 @@ func cmdInit() error {
 		// the issues, is not, and is one `git clean -xdf` from being gone.
 		info("Note: %s holds only a cache of the %q branch and is gitignored; `git clean -xdf` deletes it, and only the branch can restore it.",
 			filepath.Join(dinglesDir, "issues"), cfg.IssuesBranch)
+		if !cfg.AutoCommit {
+			// An explicit off (an existing config, or an edit) is a deliberate
+			// choice, but it brings back the state that loses tickets, so name
+			// the command that stores them instead of leaving the warning to be
+			// discovered later.
+			info("Note: auto_commit is false, so a new ticket stays in that cache until you run `dingles sync` (or pass --commit/--sync).")
+		}
 	}
 
 	if flagAgents {
@@ -1605,15 +1706,19 @@ func getDingablesReadme() string {
 		"- `dingles assign <id> [user]` / `dingles unassign <id>` - Set or clear the holder without changing status\n" +
 		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
 		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n" +
-		"- `dingles update --status open <id>` - Change status (also in_progress, closed)\n\n" +
+		"- `dingles update --status open <id>` - Change status (also in_progress, closed)\n" +
+		"- `dingles sync` - Commit pending issue changes and push them\n\n" +
 		"## Storage\n\n" +
 		"- `dingles init` writes `.dingles/config.json`: `storage_mode` is `current` (issues on your\n" +
 		"  working branch) or `branch` (issues on a dedicated branch, working branch kept clean),\n" +
-		"  plus `auto_commit`, `auto_fetch` and `auto_push` (all false by default), and\n" +
-		"  `allow_dangling_refs` (false: a dependency must name a ticket that exists). The file\n" +
-		"  documents every option in its `_documentation` block.\n" +
-		"- Nothing is committed or pushed automatically unless the config says so: use `--commit`\n" +
-		"  to store issue changes in git, or `--sync` to commit and push.\n" +
+		"  plus `auto_commit`, `auto_fetch` and `auto_push`, and `allow_dangling_refs` (false: a\n" +
+		"  dependency must name a ticket that exists). The file documents every option in its\n" +
+		"  `_documentation` block.\n" +
+		"- `storage_mode: current` commits nothing automatically by default: use `--commit` to\n" +
+		"  store issue changes in git, or `--sync` to commit and push. A new `--mode branch`\n" +
+		"  repository sets `auto_commit: true`, because in branch mode the issue files are a\n" +
+		"  gitignored cache and an uncommitted ticket would exist nowhere else; `dingles sync`\n" +
+		"  stores anything still pending.\n" +
 		"- `dingles init --mode branch` switches to isolated storage on the `issues` branch.\n\n" +
 		"## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
@@ -1641,6 +1746,7 @@ func getDingablesReadme() string {
 		"- `dingles claim --from-file path <id>` - Claim comment from a file; `dingles close --from-file path <id>` sets the description (close is `update --status closed`)\n" +
 		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
 		"- `dingles stats` - Statistics\n" +
+		"- `dingles sync` - Commit pending issue changes (to the storage branch in branch mode) and push\n" +
 		"- `dingles update --status open <id>` - Set any status (open, in_progress, closed)\n" +
 		"- `dingles tree` - Dependency tree\n" +
 		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
@@ -3102,6 +3208,7 @@ Commands:
   ready             List issues with no open dependencies
   status            Report issue-storage health (read-only)
   doctor            Repair issue-storage drift (--fix, --fix-branches)
+  sync              Commit pending issue changes and push them
   stats             Show issue statistics
   dep               Add or remove dependencies
   tree              Show dependency tree

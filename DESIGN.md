@@ -103,10 +103,24 @@ How it works:
   git plumbing: a throwaway index (`GIT_INDEX_FILE`), `git write-tree`,
   `git commit-tree` and `git update-ref`. The branch is never checked out, so
   committing issues cannot disturb the code branch's index or working tree.
-- `--sync` / `auto_push` pushes `refs/heads/<issues_branch>` to `origin`.
-- `auto_fetch` fetches the storage branch into its remote-tracking ref and
-  fast-forwards the local ref when that is safe (a diverged local branch is left
-  alone, never discarded).
+- `--sync` / `auto_push` pushes `refs/heads/<issues_branch>` to the remote
+  `Git.ResolveRemote` picks: `branch.<issues_branch>.pushRemote`, then
+  `branch.<issues_branch>.remote` (unless it is `.`), then
+  `remote.pushDefault`, then the repository's only remote, then `origin`. A
+  repository with no remote is a supported local-only setup and every remote
+  call is a silent no-op there. With several remotes and none of those keys set,
+  the layout is *ambiguous*: the remote operation fails with the `git config`
+  command that fixes it rather than guessing a destination.
+- `auto_fetch` fetches the storage branch from that same remote into its
+  remote-tracking ref and fast-forwards the local ref when that is safe (a
+  diverged local branch is left alone, never discarded). `Git.FetchResult` keeps
+  "no remote", "the remote has no such branch yet" and "fetched"
+  distinguishable, because collapsing them is what made a misconfigured remote
+  look like nothing to do.
+- Local first is the invariant: the commit to the storage branch happens (and
+  succeeds) before any remote work and independently of it. A failed push or
+  fetch is reported once, says the issue change *is* stored locally, and never
+  fails the command; only an explicit `--sync` reports the failure as an error.
 
 **Advantages**: the working branch stays clean, issue history is separate from
 code history, clones hydrate automatically, and local-only work never touches
@@ -151,7 +165,7 @@ JSON.
 | `schema_version` | `2` | Format version of the file. Absent or lower predates this build; higher was written by a newer one. Compared three ways by `Config.SchemaPosition`, so `NeedsRewrite` (older) and `SchemaAhead` (newer) can never be confused. No command rewrites an existing file |
 | `storage_mode` | `current` | `current` or `branch` |
 | `issues_branch` | `issues` | Branch used in branch mode (any name) |
-| `auto_commit` | `false` | Commit after every mutating command |
+| `auto_commit` | `false` (`true` on a brand-new branch-mode repository) | Commit after every mutating command. Branch mode defaults to committing because the issue files there are a gitignored cache; current mode defaults to leaving them to the working-tree commit the user already makes |
 | `auto_fetch` | `false` | Fetch + refresh before every command |
 | `auto_push` | `false` | Push after committing |
 | `fail_on_newer_schema` | `false` | `true` makes a `schema_version` newer than this build a fatal error instead of a warning |
@@ -398,9 +412,10 @@ only one answer.
 | `missing-storage-branch` | warning | branch mode configured, storage branch absent: issues exist only locally |
 | `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
-| `pending-issue-changes` | info | the working copy has changes not on the storage branch |
+| `pending-issue-changes` | info | the working copy has changes not on the storage branch. In branch mode these exist only in the gitignored cache; `dingles sync` or `dingles doctor --fix` commits them |
 | `incomplete-issue-working-copy` | warning | the working copy is missing issue files the storage branch still has; the next `--commit` restores them instead of deleting those tickets, and `doctor --fix` rebuilds them |
-| `remote-divergence` | info | the storage branch is ahead of or behind `origin/<branch>` |
+| `remote-divergence` | info | the storage branch is ahead of or behind its remote-tracking ref on the resolved remote |
+| `legacy-auto-sync` | warning | `config.json` sets the pre-2.1 `auto_sync: true`, which this build maps onto `auto_commit` only: the key promised a push and nothing pushes |
 | `dangling-dependency` | warning | an issue depends on an ID that does not exist (or on itself), so it can never be ready; the fix is a runnable `dingles dep remove` |
 | `unknown-parent` | warning | an issue names a parent that does not exist, so it never appears under a tree root; `--fix` clears the pointer |
 | `corrupt-issue-data` | warning | the store could not read something back (unparseable issue file, unknown event type, hash mismatch): every listing is silently missing it, and **no repair touches it** — dingles will not guess what it said |

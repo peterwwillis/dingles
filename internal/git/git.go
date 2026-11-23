@@ -76,23 +76,32 @@ func (g *Git) add(files []string) error {
 func (g *Git) commit(message string) error {
 	args := []string{"-C", g.repoPath, "commit", "-m", message}
 
-	// exitErr.Stderr is only populated by os/exec when the command's own
-	// Stderr is nil, so the "nothing to commit" check has to read a buffer we
-	// fill ourselves. Without this, a commit with nothing staged reports a
-	// failure that did not happen.
-	var stderr bytes.Buffer
+	// git prints "nothing to commit" on *stdout*, not stderr, so both streams
+	// have to be captured to tell "there was nothing to record" (a successful
+	// no-op) apart from a real failure. Reading only stderr — as this used to —
+	// turned every empty commit into an error.
+	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("git", args...)
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = &stdout
 	cmd.Stderr = io.MultiWriter(os.Stderr, &stderr)
 
 	if err := cmd.Run(); err != nil {
-		out := stderr.String()
-		if strings.Contains(out, "nothing to commit") || strings.Contains(out, "no changes added to commit") {
+		out := stdout.String() + stderr.String()
+		// Git says "nothing to commit" when the index matches HEAD, and
+		// "nothing added to commit but untracked files present" when it does
+		// not. Both mean the commit had nothing to record, which is a no-op
+		// rather than a failure.
+		if strings.Contains(out, "nothing to commit") ||
+			strings.Contains(out, "no changes added to commit") ||
+			strings.Contains(out, "nothing added to commit") {
 			return nil
 		}
 		return fmt.Errorf("git commit failed: %w", err)
 	}
 
+	// Show git's own summary of a commit that happened, as it did before the
+	// output was captured.
+	_, _ = stdout.WriteTo(os.Stdout)
 	return nil
 }
 
@@ -118,16 +127,6 @@ func (g *Git) Identity() (name, email string) {
 		email = strings.TrimSpace(out)
 	}
 	return name, email
-}
-
-func (g *Git) HasRemote() bool {
-	args := []string{"-C", g.repoPath, "remote"}
-	cmd := exec.Command("git", args...)
-	output, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	return len(strings.TrimSpace(string(output))) > 0
 }
 
 func FindRepoRoot(startPath string) (string, error) {

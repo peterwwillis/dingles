@@ -75,6 +75,14 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 		return report, err
 	}
 
+	// Which findings need a commit of their own? The branch repairs commit the
+	// working copy as part of moving the branch, so a separate commit for
+	// pending changes would move the tip they are about to inspect.
+	byCode := make(map[FindingCode]bool, len(health.Findings))
+	for _, finding := range health.Findings {
+		byCode[finding.Code] = true
+	}
+
 	referencesRepaired := false
 	for _, finding := range health.Findings {
 		switch finding.Code {
@@ -84,6 +92,30 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 			report.Results = append(report.Results, s.repairIgnoreEntries())
 		case FindingStrayEventLog:
 			report.Results = append(report.Results, s.repairStrayEventLog())
+		case FindingPendingChanges:
+			// Committing the working copy to the storage branch is the safe
+			// direction: Commit restores every issue file the branch holds and
+			// the working copy lost (unless this working copy deleted it on
+			// purpose, which the removal ledger records), so a repair can only
+			// add or edit what the branch has, never remove a ticket from it.
+			if byCode[FindingMissingStorageBranch] || byCode[FindingStorageBranchHasCode] {
+				// The branch repair does this commit, and only with
+				// --fix-branches. Saying nothing here keeps the report honest:
+				// the finding below names the flag.
+				continue
+			}
+			if len(s.pendingRemovals()) > 0 {
+				// A deliberate delete is the user's decision, not drift. It is
+				// recorded in the removal ledger, and `dingles sync` is the
+				// command that commits it.
+				report.Results = append(report.Results, RepairResult{
+					Code:    finding.Code,
+					Action:  "not committed: the working copy records deliberate deletions, and `dingles sync` is the command that commits those",
+					Skipped: true,
+				})
+				continue
+			}
+			report.Results = append(report.Results, s.repairPendingChanges())
 		case FindingIncompleteWorkingCopy:
 			// Repairing the cache is not ref surgery: it writes issues from the
 			// storage branch into the working copy and moves nothing shared, so
@@ -135,6 +167,34 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 		s.recordAudit("repair", report.String())
 	}
 	return report, nil
+}
+
+// repairPendingChanges stores the working copy on the storage branch, so a
+// ticket that only exists in the gitignored cache becomes durable. This is the
+// one drift a user can lose data to by running `git clean -xdf` afterwards, and
+// it used to be the one drift `doctor --fix` declined.
+func (s *BranchStore) repairPendingChanges() RepairResult {
+	result := RepairResult{Code: FindingPendingChanges}
+
+	// An earlier repair in this pass may already have made the working copy
+	// match the branch (restoring files a cache lost). Say that instead of
+	// claiming a commit that had nothing to record.
+	pending, err := s.HasPendingChanges()
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	if !pending {
+		result.Action = fmt.Sprintf("the working copy already matches the %q branch", s.issuesBranch)
+		return result
+	}
+
+	if err := s.Commit("dingles: store pending issue changes"); err != nil {
+		result.Err = err
+		return result
+	}
+	result.Action = fmt.Sprintf("committed the working copy to the %q branch", s.issuesBranch)
+	return result
 }
 
 // repairIncompleteWorkingCopy puts back the issue files the storage branch holds

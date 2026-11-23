@@ -195,9 +195,9 @@ func TestFetchAndFastForward(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fetched, err := g.FetchBranch("issues")
-	if err != nil || !fetched {
-		t.Fatalf("FetchBranch = %v, %v", fetched, err)
+	result, err := g.FetchBranch("issues")
+	if err != nil || !result.Fetched {
+		t.Fatalf("FetchBranch = %+v, %v", result, err)
 	}
 	moved, err := g.FastForwardBranch("issues")
 	if err != nil || !moved {
@@ -270,4 +270,183 @@ func TestSnapshotBranchReadsNestedFiles(t *testing.T) {
 	if strings.Contains(strings.Join(keysOf(snapshot), ","), ".gitignore") {
 		t.Errorf("snapshot leaked files outside the requested dir: %v", keysOf(snapshot))
 	}
+}
+
+// TestResolveRemote pins the one place that answers "which remote do we talk
+// to". The order matters: a branch-specific setting wins, a repository with
+// exactly one remote needs no configuration, origin is the familiar fallback,
+// and anything else is ambiguous rather than guessed.
+func TestResolveRemote(t *testing.T) {
+	t.Run("no remote is local only", func(t *testing.T) {
+		g, _ := newTestRepo(t)
+		resolved, err := g.ResolveRemote("issues")
+		if err != nil {
+			t.Fatalf("ResolveRemote failed: %v", err)
+		}
+		if resolved.Name != "" || resolved.Ambiguous {
+			t.Errorf("no remote must resolve to local-only, got %+v", resolved)
+		}
+	})
+
+	t.Run("single non-origin remote", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", bareOrigin(t))
+
+		resolved, err := g.ResolveRemote("issues")
+		if err != nil {
+			t.Fatalf("ResolveRemote failed: %v", err)
+		}
+		if resolved.Name != "backup" {
+			t.Errorf("the only remote must be used whatever it is called, got %q", resolved.Name)
+		}
+	})
+
+	t.Run("origin wins over other remotes", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", bareOrigin(t))
+		gitRun(t, repo, "remote", "add", "origin", bareOrigin(t))
+
+		resolved, err := g.ResolveRemote("issues")
+		if err != nil {
+			t.Fatalf("ResolveRemote failed: %v", err)
+		}
+		if resolved.Name != "origin" {
+			t.Errorf("origin must be the fallback among several remotes, got %q", resolved.Name)
+		}
+	})
+
+	t.Run("branch setting wins", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", bareOrigin(t))
+		gitRun(t, repo, "remote", "add", "origin", bareOrigin(t))
+		gitRun(t, repo, "remote", "add", "upstream", bareOrigin(t))
+		gitRun(t, repo, "config", "branch.issues.remote", "upstream")
+
+		resolved, err := g.ResolveRemote("issues")
+		if err != nil {
+			t.Fatalf("ResolveRemote failed: %v", err)
+		}
+		if resolved.Name != "upstream" {
+			t.Errorf("branch.issues.remote must win, got %q", resolved.Name)
+		}
+	})
+
+	t.Run("pushRemote wins over remote", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", bareOrigin(t))
+		gitRun(t, repo, "remote", "add", "mirror", bareOrigin(t))
+		gitRun(t, repo, "remote", "add", "origin", bareOrigin(t))
+		gitRun(t, repo, "config", "branch.issues.remote", "backup")
+		gitRun(t, repo, "config", "branch.issues.pushRemote", "mirror")
+
+		resolved, err := g.ResolveRemote("issues")
+		if err != nil {
+			t.Fatalf("ResolveRemote failed: %v", err)
+		}
+		if resolved.Name != "mirror" {
+			t.Errorf("branch.issues.pushRemote must win for pushes, got %q", resolved.Name)
+		}
+	})
+
+	// Several remotes and no origin: a guess would send tickets somewhere the
+	// user never named, so the answer is an actionable error.
+	t.Run("ambiguous layout", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", bareOrigin(t))
+		gitRun(t, repo, "remote", "add", "mirror", bareOrigin(t))
+
+		resolved, err := g.ResolveRemote("issues")
+		if err != nil {
+			t.Fatalf("ResolveRemote failed: %v", err)
+		}
+		if !resolved.Ambiguous {
+			t.Fatalf("two remotes and no origin must be ambiguous, got %+v", resolved)
+		}
+		if err := g.PushBranch("issues"); err == nil {
+			t.Fatal("PushBranch must refuse an ambiguous remote layout")
+		}
+	})
+}
+
+// TestPushUsesResolvedRemote verifies local-first behaviour for every remote
+// layout: the local branch is written whatever the remote situation, and a
+// non-origin remote actually receives the branch.
+func TestPushUsesResolvedRemote(t *testing.T) {
+	t.Run("non-origin remote receives the branch", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		backup := bareOrigin(t)
+		gitRun(t, repo, "remote", "add", "backup", backup)
+
+		writeFile(t, repo, ".dingles/issues/a/ding-ab.json", "{}")
+		if err := g.CommitToBranch("issues", "seed", []string{".dingles/issues"}); err != nil {
+			t.Fatalf("CommitToBranch failed: %v", err)
+		}
+		if err := g.PushBranch("issues"); err != nil {
+			t.Fatalf("PushBranch failed: %v", err)
+		}
+
+		out, err := exec.Command("git", "-C", backup, "rev-parse", "--verify", "refs/heads/issues").Output()
+		if err != nil {
+			t.Fatalf("the backup remote has no issues branch: %v", err)
+		}
+		want, err := g.ResolveCommit("refs/heads/issues")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(string(out)) != want {
+			t.Errorf("backup/issues is %s, want %s", strings.TrimSpace(string(out)), want)
+		}
+	})
+
+	t.Run("no remote is a silent no-op", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		writeFile(t, repo, ".dingles/issues/a/ding-ab.json", "{}")
+		if err := g.CommitToBranch("issues", "seed", []string{".dingles/issues"}); err != nil {
+			t.Fatalf("CommitToBranch failed: %v", err)
+		}
+		if err := g.PushBranch("issues"); err != nil {
+			t.Errorf("a repository with no remote must not fail a push: %v", err)
+		}
+		result, err := g.FetchBranch("issues")
+		if err != nil {
+			t.Errorf("a repository with no remote must not fail a fetch: %v", err)
+		}
+		if result.Remote != "" || result.Fetched || result.BranchAbsent {
+			t.Errorf("no remote must report local-only, got %+v", result)
+		}
+	})
+
+	t.Run("unreadable remote is an error, not absence", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", filepath.Join(t.TempDir(), "does-not-exist.git"))
+		// A branch that exists locally, so the push has something to send.
+		writeFile(t, repo, ".dingles/issues/a/ding-ab.json", "{}")
+		if err := g.CommitToBranch("issues", "seed", []string{".dingles/issues"}); err != nil {
+			t.Fatalf("CommitToBranch failed: %v", err)
+		}
+
+		result, err := g.FetchBranch("issues")
+		if err == nil {
+			t.Fatalf("fetching from a missing remote must be an error, got %+v", result)
+		}
+		if result.BranchAbsent {
+			t.Error("an unreadable remote must never be reported as a missing branch")
+		}
+		if err := g.PushBranch("issues"); err == nil {
+			t.Error("pushing to a missing remote must be an error")
+		}
+	})
+
+	t.Run("remote without the branch yet", func(t *testing.T) {
+		g, repo := newTestRepo(t)
+		gitRun(t, repo, "remote", "add", "backup", bareOrigin(t))
+
+		result, err := g.FetchBranch("issues")
+		if err != nil {
+			t.Fatalf("an empty remote is not an error: %v", err)
+		}
+		if !result.BranchAbsent || result.Fetched {
+			t.Errorf("an empty remote must report BranchAbsent, got %+v", result)
+		}
+	})
 }

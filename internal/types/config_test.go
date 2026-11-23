@@ -422,3 +422,44 @@ func TestUpdateConfigJSON(t *testing.T) {
 		}
 	})
 }
+
+// TestAutoSyncDowngradeIsVisible verifies the pre-2.1 auto_sync key records
+// that it asked for a push this build will not perform, so status and doctor
+// can say so instead of the name promising a sync that never happens.
+func TestAutoSyncDowngradeIsVisible(t *testing.T) {
+	var cfg Config
+	if err := json.Unmarshal([]byte(`{"mode":"branch","auto_sync":true}`), &cfg); err != nil {
+		t.Fatalf("legacy config failed to load: %v", err)
+	}
+	if !cfg.LegacyAutoSync {
+		t.Error("auto_sync=true must be recorded")
+	}
+	if !cfg.AutoSyncDowngraded() {
+		t.Error("commit-only mapping of auto_sync must be reported as a downgrade")
+	}
+
+	var explicit Config
+	if err := json.Unmarshal([]byte(`{"mode":"branch","auto_sync":true,"auto_push":true}`), &explicit); err != nil {
+		t.Fatalf("legacy config failed to load: %v", err)
+	}
+	if explicit.AutoSyncDowngraded() {
+		t.Error("auto_push=true restores the documented behaviour, so there is nothing to report")
+	}
+
+	// The evidence must never be written back: it describes the file, it is
+	// not an option.
+	encoded, err := cfg.DocumentedJSON()
+	if err != nil {
+		t.Fatalf("DocumentedJSON failed: %v", err)
+	}
+	if strings.Contains(string(encoded), "legacy_auto_sync") {
+		t.Errorf("LegacyAutoSync must not be serialised: %s", encoded)
+	}
+	var noSync Config
+	if err := json.Unmarshal([]byte(`{"mode":"branch"}`), &noSync); err != nil {
+		t.Fatalf("config failed to load: %v", err)
+	}
+	if noSync.AutoSyncDowngraded() {
+		t.Error("a config without auto_sync has nothing downgraded")
+	}
+}

@@ -67,7 +67,8 @@ dingles update --status open ding-abc123
 | `dingles claim <id>` | Claim an issue (assign to yourself, mark in_progress) |
 | `dingles ready [--assignee <who>]` | List the work you can start: open, unblocked, and not held by somebody else |
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
-| `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift |
+| `dingles doctor [--fix] [--fix-branches]` | Repair issue-storage drift (including a working copy that is ahead of the storage branch) |
+| `dingles sync` | Commit pending issue changes and push them |
 | `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
 | `dingles dep add/remove` | Manage dependencies |
 | `dingles tree [--closed] [id]` | Show the ticket tree: children and blocked tickets nested, closed left out unless `--closed` |
@@ -703,7 +704,7 @@ up.
 | `schema_version` | `2` | Format version of the file. A file without it predates the current format (`legacy-config`); a file with a *higher* number was written by a newer dingles (`schema-ahead`). dingles never rewrites an existing `config.json`, in either direction |
 | `storage_mode` | `current` | `current`: issue files live on the branch you work on. `branch`: they live on a dedicated branch |
 | `issues_branch` | `issues` | Branch that stores issue files when `storage_mode` is `branch` |
-| `auto_commit` | `false` | Commit issue changes after every command that changes an issue |
+| `auto_commit` | `false` (branch mode: `true` on a new repository) | Commit issue changes after every command that changes an issue. `dingles init --mode branch` sets it to `true`, because in branch mode the issue files are a gitignored cache: an uncommitted ticket exists nowhere durable |
 | `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
 | `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
 | `allow_dangling_refs` | `false` | `true` lets `create`, `update` and `dep add` record a parent or dependency whose target this clone cannot see (a ticket on another branch or remote) without `--force` on every command; `doctor --fix` then leaves those references alone instead of pruning them |
@@ -717,7 +718,10 @@ this build does not know — exactly as it was. It refuses to edit a file whose
 
 A config from before 2.1 (`mode` / `auto_sync`) keeps working: `mode` maps onto
 `storage_mode`, `auto_sync: true` onto `auto_commit`. `dingles status` reports it
-as `legacy-config`, and a config written by a newer dingles is reported as
+as `legacy-config`; an `auto_sync: true` is also reported as `legacy-auto-sync`,
+because the key promised a push that this binary no longer performs — add
+`"auto_push": true` next to `auto_commit` to get it back. A config written by a
+newer dingles is reported as a config written by a newer dingles is reported as
 `schema-ahead` (a warning on every command, or an error with
 `fail_on_newer_schema`). Neither is ever rewritten: see
 [CONFIG_REPAIRS.md](CONFIG_REPAIRS.md) for the specific config problems dingles
@@ -816,22 +820,52 @@ backup: a directory dingles keeps in `.gitignore` is exactly what
 
 ### Sync Behavior
 
-By default nothing is committed or pushed automatically: the issues become part
-of your next commit (current mode) or wait for `--commit`/`--sync` (branch
-mode). A warning is printed whenever issue changes are still local.
+In **current mode** nothing is committed or pushed automatically by default: the
+issues become part of your next commit. In **branch mode** a new repository sets
+`auto_commit: true`, because the issue files there are a gitignored cache — an
+uncommitted ticket would exist nowhere durable. Whatever the mode, a warning is
+printed whenever issue changes are still local, and in branch mode that warning
+spells out that `.dingles/issues` is one `git clean -xdf` away from gone.
 
 ```bash
 # One-off commit / commit+push
 dingles create "New issue" --commit
 dingles close ding-abc123 --reason "Done" --sync
 
+# Standalone: commit and push whatever is pending
+dingles sync
+
 # Or make it automatic in .dingles/config.json
 # "auto_commit": true, "auto_push": false, "auto_fetch": false
 ```
 
+`dingles sync` is the standalone form of `--sync` for both modes. It is the
+command to run when the warning says a change is still local, and the one
+`dingles doctor --fix` also performs when it repairs `pending-issue-changes`.
+
 In branch mode, `refresh` never overwrites an uncommitted local edit (including
 a local deletion): the storage branch is authoritative only for files you have
 not touched, and `auto_fetch` additionally fetches from the remote first.
+
+#### Which remote
+
+The local step never depends on a remote: committing to the storage branch (or
+the working branch in current mode) happens, and succeeds, on a repository with
+no remote, a remote that is not called `origin`, or a remote that is
+unreachable. Only the sharing step is optional.
+
+The remote is resolved in one order: `branch.<storage_branch>.pushRemote`, then
+`branch.<storage_branch>.remote` (unless it is `.`), then `remote.pushDefault`,
+then the repository's only remote, then `origin`. So a repository whose only
+remote is called `backup` or `upstream` pushes and fetches there without any
+configuration. A repository with several remotes and none of those keys set is
+treated as ambiguous: the push fails with the `git config branch.<branch>.remote
+<remote>` command that resolves it, rather than sending tickets to a remote you
+never named.
+
+A failed fetch or push never fails the command. It is reported once on stderr,
+says the issue change *is* stored on this machine, and names the retry
+(`--sync`). A repository with no remote is silent: that is a supported setup.
 
 ## Exit Codes
 

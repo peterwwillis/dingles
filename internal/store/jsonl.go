@@ -167,6 +167,9 @@ func (s *JSONLStore) Commit(message string) error {
 }
 
 // Push sends the current branch to the remote, if there is one.
+//
+// A failed push means "committed locally, not shared": the commit on the
+// working branch is durable, so the error says exactly that.
 func (s *JSONLStore) Push() error {
 	if s.git == nil {
 		return nil
@@ -175,8 +178,15 @@ func (s *JSONLStore) Push() error {
 	if err != nil {
 		return err
 	}
-	return s.git.PushBranch(branch)
+	if err := s.git.PushBranch(branch); err != nil {
+		return fmt.Errorf("issue changes are on the local %q branch but not on the remote: %w", branch, err)
+	}
+	return nil
 }
+
+// SyncNotes returns the non-fatal messages automatic fetch/push produced.
+// Current storage mode has no automatic fetch, so it never has any.
+func (s *JSONLStore) SyncNotes() []string { return nil }
 
 // HasPendingChanges reports issue files on the working branch that are not
 // committed yet.

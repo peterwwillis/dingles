@@ -346,6 +346,11 @@ func TestDinglesE2E_BranchModeIsolation(t *testing.T) {
 
 	r.mustRun("init", "--mode", "branch")
 
+	// This test is about what *not* committing looks like, so turn off the
+	// branch-mode default explicitly: a new branch-mode repository commits
+	// issue changes, because the working copy is a gitignored cache.
+	r.setConfigValue("auto_commit", false)
+
 	gitignore, err := os.ReadFile(filepath.Join(r.dir, ".gitignore"))
 	if err != nil {
 		t.Fatalf("init should create .gitignore: %v", err)
@@ -503,6 +508,10 @@ func TestDinglesE2E_AutoFetchRefreshesWithoutLosingLocalWork(t *testing.T) {
 
 	cloneDir := r.clone(origin)
 
+	// The fixture is an *uncommitted* local edit, so the clone must not commit
+	// automatically (a new branch-mode repository does).
+	setCloneConfigValue(t, cloneDir, "auto_commit", false)
+
 	// An uncommitted local edit in the clone.
 	if res := r.runIn(cloneDir, "", "update", "--comment", "local work in progress", id); res.code != 0 {
 		t.Fatalf("local comment failed: %s", res.out)
@@ -628,5 +637,28 @@ func TestDinglesE2E_InitLeavesLegacyConfigAlone(t *testing.T) {
 	status := r.mustRun("status")
 	if !strings.Contains(status, "legacy-config") {
 		t.Errorf("status should report the legacy config: %s", status)
+	}
+}
+
+// setCloneConfigValue rewrites one boolean in a clone's config.json, so a test
+// can pin the behaviour it is about instead of inheriting the mode's default.
+func setCloneConfigValue(t *testing.T, dir, key string, value any) {
+	t.Helper()
+	path := filepath.Join(dir, ".dingles", "config.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", path, err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("config is not valid JSON: %v", err)
+	}
+	cfg[key] = value
+	updated, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(updated, '\n'), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

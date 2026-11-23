@@ -298,30 +298,142 @@ func (g *Git) CreateOrphanBranch(branch, message string) error {
 	return nil
 }
 
-// FetchBranch fetches branch from origin into its remote-tracking ref.
-// It reports whether a remote branch was actually fetched, and is a no-op
-// when the repository has no remote or the branch does not exist upstream.
-func (g *Git) FetchBranch(branch string) (bool, error) {
-	if !g.HasRemote() {
-		return false, nil
+// Remotes returns the configured remote names.
+func (g *Git) Remotes() ([]string, error) {
+	out, err := g.output("remote")
+	if err != nil {
+		return nil, fmt.Errorf("failed to list remotes: %w", err)
 	}
-	if !g.RemoteBranchExists(branch) {
-		return false, nil
-	}
-	refspec := fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", branch, defaultRemote, branch)
-	if err := g.run("fetch", defaultRemote, refspec); err != nil {
-		return false, fmt.Errorf("failed to fetch %s from %s: %w", branch, defaultRemote, err)
-	}
-	return true, nil
+	return nonEmptyLines(out), nil
 }
 
-// RemoteBranchExists reports whether origin has the given branch.
-func (g *Git) RemoteBranchExists(branch string) bool {
-	out, err := g.output("ls-remote", "--heads", defaultRemote, branch)
-	if err != nil {
-		return false
+// RemoteResolution names the remote dingles uses for one branch.
+//
+// Remote work is optional: a repository with no remote is a supported
+// local-only setup, where every remote helper is a no-op. Ambiguous means the
+// repository has several remotes and none of the configuration keys below
+// selects one, so a guess would be a silent mistake.
+type RemoteResolution struct {
+	Name      string
+	Ambiguous bool
+}
+
+// ResolveRemote picks the remote to use for branch, in one place, so "there is
+// a remote" and "push to it" can never disagree.
+//
+// Order: branch.<branch>.pushRemote, branch.<branch>.remote (unless it is
+// ".", which names the local repository), remote.pushDefault, the
+// repository's only remote, then "origin". Nothing configured is local-only.
+func (g *Git) ResolveRemote(branch string) (RemoteResolution, error) {
+	for _, key := range []string{
+		"branch." + branch + ".pushRemote",
+		"branch." + branch + ".remote",
+		"remote.pushDefault",
+	} {
+		// An unset key exits non-zero; that is an answer, not a failure.
+		out, err := g.output("config", "--get", key)
+		if err != nil {
+			continue
+		}
+		name := strings.TrimSpace(out)
+		if name == "" || name == "." {
+			continue
+		}
+		return RemoteResolution{Name: name}, nil
 	}
-	return strings.TrimSpace(out) != ""
+
+	remotes, err := g.Remotes()
+	if err != nil {
+		return RemoteResolution{}, err
+	}
+	switch {
+	case len(remotes) == 0:
+		return RemoteResolution{}, nil
+	case len(remotes) == 1:
+		return RemoteResolution{Name: remotes[0]}, nil
+	}
+	for _, name := range remotes {
+		if name == "origin" {
+			return RemoteResolution{Name: name}, nil
+		}
+	}
+	return RemoteResolution{Ambiguous: true}, nil
+}
+
+// remoteForBranch returns the remote operations on branch should use. An empty
+// name means the repository has no remote: local-only, never an error. An
+// ambiguous layout is an actionable error rather than a guess.
+func (g *Git) remoteForBranch(branch string) (string, error) {
+	resolved, err := g.ResolveRemote(branch)
+	if err != nil {
+		return "", err
+	}
+	if resolved.Ambiguous {
+		return "", fmt.Errorf("this repository has several remotes and none is configured for %q: run `git config branch.%s.remote <remote>` to choose one", branch, branch)
+	}
+	return resolved.Name, nil
+}
+
+// RemoteTrackingRef returns the remote-tracking ref that holds branch on the
+// remote dingles uses, or "" when the repository has no remote.
+func (g *Git) RemoteTrackingRef(branch string) (string, error) {
+	remote, err := g.remoteForBranch(branch)
+	if err != nil || remote == "" {
+		return "", err
+	}
+	return fmt.Sprintf("refs/remotes/%s/%s", remote, branch), nil
+}
+
+// FetchResult reports what a branch fetch did, so "no remote", "the remote has
+// no such branch yet" and "fetched" stay distinguishable to the caller.
+//
+// The distinction matters: a local-only repository is a normal setup and must
+// stay silent, while a remote that exists but cannot be read is actionable and
+// must never be mistaken for "nothing to do".
+type FetchResult struct {
+	// Remote is the remote that was used. Empty means local-only.
+	Remote string
+	// Fetched reports that a remote-tracking ref was updated.
+	Fetched bool
+	// BranchAbsent reports that the remote was read successfully and has no
+	// such branch yet (nothing to fetch, and nothing wrong).
+	BranchAbsent bool
+}
+
+// FetchBranch fetches branch from the resolved remote into its remote-tracking
+// ref. An unreadable remote is an error; a repository without a remote is not.
+func (g *Git) FetchBranch(branch string) (FetchResult, error) {
+	remote, err := g.remoteForBranch(branch)
+	if err != nil {
+		return FetchResult{}, err
+	}
+	if remote == "" {
+		return FetchResult{}, nil
+	}
+
+	exists, err := g.RemoteBranchExists(remote, branch)
+	if err != nil {
+		return FetchResult{Remote: remote}, err
+	}
+	if !exists {
+		return FetchResult{Remote: remote, BranchAbsent: true}, nil
+	}
+
+	refspec := fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", branch, remote, branch)
+	if err := g.run("fetch", remote, refspec); err != nil {
+		return FetchResult{Remote: remote}, fmt.Errorf("failed to fetch %s from %s: %w", branch, remote, err)
+	}
+	return FetchResult{Remote: remote, Fetched: true}, nil
+}
+
+// RemoteBranchExists reports whether remote has the given branch. A remote that
+// cannot be read is an error, not a missing branch.
+func (g *Git) RemoteBranchExists(remote, branch string) (bool, error) {
+	out, err := g.output("ls-remote", "--heads", remote, branch)
+	if err != nil {
+		return false, fmt.Errorf("failed to read remote %q: %w", remote, err)
+	}
+	return strings.TrimSpace(out) != "", nil
 }
 
 // FastForwardBranch moves the local branch ref to the remote-tracking ref when
@@ -329,7 +441,13 @@ func (g *Git) RemoteBranchExists(branch string) bool {
 // reports whether the ref moved; diverged branches are left alone so local
 // work is never discarded.
 func (g *Git) FastForwardBranch(branch string) (bool, error) {
-	remoteRef := fmt.Sprintf("refs/remotes/%s/%s", defaultRemote, branch)
+	remoteRef, err := g.RemoteTrackingRef(branch)
+	if err != nil {
+		return false, err
+	}
+	if remoteRef == "" {
+		return false, nil
+	}
 	remoteTip, err := g.ResolveCommit(remoteRef)
 	if err != nil {
 		return false, nil
@@ -361,19 +479,23 @@ func (g *Git) FastForwardBranch(branch string) (bool, error) {
 	return true, nil
 }
 
-// PushBranch pushes the local branch to origin. It is a no-op when there is
-// no remote or the local branch does not exist, so local-only work never
-// touches the network.
+// PushBranch pushes the local branch to the resolved remote. It is a no-op when
+// there is no remote or the local branch does not exist, so local-only work
+// never touches the network.
 func (g *Git) PushBranch(branch string) error {
-	if !g.HasRemote() {
+	remote, err := g.remoteForBranch(branch)
+	if err != nil {
+		return err
+	}
+	if remote == "" {
 		return nil
 	}
 	if _, err := g.ResolveCommit("refs/heads/" + branch); err != nil {
 		return nil
 	}
 	refspec := fmt.Sprintf("refs/heads/%s:refs/heads/%s", branch, branch)
-	if err := g.run("push", defaultRemote, refspec); err != nil {
-		return fmt.Errorf("failed to push %s: %w", branch, err)
+	if err := g.run("push", remote, refspec); err != nil {
+		return fmt.Errorf("failed to push %s to %s: %w", branch, remote, err)
 	}
 	return nil
 }
@@ -396,8 +518,6 @@ func (g *Git) PendingPaths(paths ...string) ([]string, error) {
 	}
 	return pending, nil
 }
-
-const defaultRemote = "origin"
 
 func (g *Git) isAncestor(ancestor, descendant string) (bool, error) {
 	cmd := exec.Command("git", "-C", g.repoPath, "merge-base", "--is-ancestor", ancestor, descendant)

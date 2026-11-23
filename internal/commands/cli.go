@@ -910,9 +910,11 @@ func (c *CLI) persist(message string, explicitCommit bool) error {
 	}
 	if cfg.AutoPush {
 		// The commit it would have sent already landed locally, so a failed
-		// push stays a warning.
+		// push stays a warning — and says so: the ticket is not lost, only
+		// unshared.
 		if err := c.store.Push(); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to push: %v\n", err)
+			fmt.Fprintf(os.Stderr, "warning: %v\n", err)
+			fmt.Fprintf(os.Stderr, "warning: it is stored on this machine; run any mutating command with --sync (or push the branch) to share it\n")
 		}
 	}
 	return nil
@@ -930,6 +932,12 @@ func (c *CLI) SyncIssues(message string) error {
 // HasPendingChanges reports issue changes that are not committed to git yet.
 func (c *CLI) HasPendingChanges() (bool, error) {
 	return c.store.HasPendingChanges()
+}
+
+// SyncNotes returns the non-fatal messages automatic fetch/push work produced,
+// so the caller can print them once after the command's own output.
+func (c *CLI) SyncNotes() []string {
+	return c.store.SyncNotes()
 }
 
 // StorageMode reports the configured storage mode so callers can phrase

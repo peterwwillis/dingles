@@ -68,13 +68,17 @@ func (g *Git) TreePaths(ref string) ([]string, error) {
 }
 
 // RemoteDivergence reports how many commits the local branch is ahead of and
-// behind origin/<branch>. It reports zeros when there is no remote or the
-// branch has never been fetched, so an unconfigured remote is never a finding.
+// behind its remote-tracking ref on the remote dingles resolves for that
+// branch. It reports zeros when there is no remote or the branch has never
+// been fetched, so an unconfigured remote is never a finding.
 func (g *Git) RemoteDivergence(branch string) (ahead, behind int, err error) {
-	if !g.HasRemote() {
+	remoteRef, err := g.RemoteTrackingRef(branch)
+	if err != nil {
+		return 0, 0, err
+	}
+	if remoteRef == "" {
 		return 0, 0, nil
 	}
-	remoteRef := "refs/remotes/origin/" + branch
 	if _, err := g.ResolveCommit(remoteRef); err != nil {
 		return 0, 0, nil
 	}
