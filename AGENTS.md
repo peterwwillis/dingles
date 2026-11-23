@@ -21,6 +21,12 @@ and every other transition — including reopening — is
 A ticket another assignee holds is refused, not silently taken over: use
 `--force` to take it over deliberately.
 
+**Installed CLI help is authoritative.** These instructions and the generated
+`.dingles/README.md` may describe a different dingles version than the one on PATH.
+Before using an unfamiliar command or option, run `dingles <command> --help` and follow
+that synopsis. After a syntax error, consult the named command's help and correct that
+invocation instead of guessing a neighbouring command or positional argument.
+
 **The issue working copy is a cache.** `.dingles/issues/` and
 `.dingles/state.json` mirror the storage branch; never commit them. If they
 appear in `git status`, the ignore entries are missing — `dingles doctor --fix`

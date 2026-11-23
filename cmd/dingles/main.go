@@ -17,6 +17,7 @@ import (
 
 	"peterw.io/dingles/internal/audit"
 	"peterw.io/dingles/internal/commands"
+	"peterw.io/dingles/internal/docs"
 	"peterw.io/dingles/internal/editor"
 	"peterw.io/dingles/internal/git"
 	"peterw.io/dingles/internal/store"
@@ -1466,7 +1467,7 @@ func cmdInit() error {
 	configFile := filepath.Join(dinglesPath, "config.json")
 
 	if flagAgents && fileExists(configFile) {
-		return updateAgentsFile(wd, dinglesPath)
+		return updateAgentsFile(wd, dinglesPath, version)
 	}
 
 	verbose("Creating .dingles directory at %s", dinglesPath)
@@ -1644,7 +1645,7 @@ func cmdInit() error {
 	}
 
 	if flagAgents {
-		if err := updateAgentsFile(wd, dinglesPath); err != nil {
+		if err := updateAgentsFile(wd, dinglesPath, version); err != nil {
 			return fmt.Errorf("failed to update AGENTS.md: %w", err)
 		}
 	}
@@ -1689,6 +1690,11 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 		"`dingles update --priority`.\n" +
 		"A ticket another assignee holds is refused, not silently taken over: use\n" +
 		"`--force` to take it over deliberately.\n\n" +
+		"**Installed CLI help is authoritative.** These instructions and the generated\n" +
+		"`.dingles/README.md` may describe a different dingles version than the one on PATH.\n" +
+		"Before using an unfamiliar command or option, run `dingles <command> --help` and follow\n" +
+		"that synopsis. After a syntax error, consult the named command's help and correct that\n" +
+		"invocation instead of guessing a neighbouring command or positional argument.\n\n" +
 		"**The issue working copy is a cache.** `.dingles/issues/` and\n" +
 		"`.dingles/state.json` mirror the storage branch; never commit them. If they\n" +
 		"appear in `git status`, the ignore entries are missing — `dingles doctor --fix`\n" +
@@ -1696,19 +1702,26 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 		"<!-- END DINGLES INTEGRATION -->\n"
 }
 
-func getDingablesReadme() string {
-	return "# Issue Tracking with dingles\n\n" +
-		"**IMPORTANT**: This project uses **dingles** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.\n\n" +
-		"## Quick Start\n\n" +
-		"- `dingles ready` - Check for ready work\n" +
-		"- `dingles create --commit --description \"Details\" --priority 0 \"Title\"` - Create issue and commit to Git\n" +
-		"- `dingles claim <id>` - Claim an issue (assign to yourself and start it)\n" +
-		"- `dingles assign <id> [user]` / `dingles unassign <id>` - Set or clear the holder without changing status\n" +
-		"- `dingles update --comment \"progress update\" <id>` - Add a progress comment\n" +
-		"- `dingles close --reason \"Done\" <id>` - Close issue when done\n" +
-		"- `dingles update --status open <id>` - Change status (also in_progress, closed)\n" +
-		"- `dingles sync` - Commit pending issue changes and push them\n\n" +
-		"## Storage\n\n" +
+func getDingablesReadme(version string) string {
+	var b strings.Builder
+	b.WriteString("# Issue Tracking with dingles\n\n")
+	b.WriteString(docs.VersionStamp(version))
+	b.WriteString(docs.HelpFirst)
+	b.WriteString("**IMPORTANT**: This project uses **dingles** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.\n\n")
+	for _, section := range docs.Sections() {
+		b.WriteString(docs.RenderSection(section))
+	}
+
+	b.WriteString("## Command forms this version supports\n\n" +
+		"- `dingles create [options] <title>` — the title is **positional**. There is no `--title`\n" +
+		"  flag; for a long description use `--from-file <path>` (or `--from-file -` to read stdin).\n" +
+		"- `dingles tree [issue-id]` shows the hierarchy. There is no `children` command and no\n" +
+		"  `list children` form; if a hierarchy command is not in `dingles --help`, it does not exist.\n" +
+		"- `dingles ready` takes **no positional count**. It lists the work you can start; filter with\n" +
+		"  `--assignee <who>` instead of guessing a numeric argument.\n" +
+		"- Anything else you half-remember: run `dingles <command> --help`.\n\n")
+
+	b.WriteString("## Storage\n\n" +
 		"- `dingles init` writes `.dingles/config.json`: `storage_mode` is `current` (issues on your\n" +
 		"  working branch) or `branch` (issues on a dedicated branch, working branch kept clean),\n" +
 		"  plus `auto_commit`, `auto_fetch` and `auto_push`, and `allow_dangling_refs` (false: a\n" +
@@ -1719,8 +1732,9 @@ func getDingablesReadme() string {
 		"  repository sets `auto_commit: true`, because in branch mode the issue files are a\n" +
 		"  gitignored cache and an uncommitted ticket would exist nowhere else; `dingles sync`\n" +
 		"  stores anything still pending.\n" +
-		"- `dingles init --mode branch` switches to isolated storage on the `issues` branch.\n\n" +
-		"## Issue Types\n\n" +
+		"- `dingles init --mode branch` switches to isolated storage on the `issues` branch.\n\n")
+
+	b.WriteString("## Issue Types\n\n" +
 		"- `task` - General work item (default)\n" +
 		"- `bug` - Bug report\n" +
 		"- `epic` - Large feature with subtasks\n\n" +
@@ -1729,28 +1743,17 @@ func getDingablesReadme() string {
 		"- `1` (P1) - High\n" +
 		"- `2` (P2) - Medium (default)\n" +
 		"- `3` (P3) - Low\n" +
-		"- `4` (P4) - Backlog\n\n" +
-		"## Workflow\n\n" +
+		"- `4` (P4) - Backlog\n\n")
+
+	b.WriteString("## Workflow\n\n" +
 		"1. `dingles ready` - Find unblocked issues\n" +
 		"2. `dingles claim <id>` - Claim your task (a ticket another assignee holds is\n" +
 		"   refused; take it over deliberately with `--force`. Use `--if-unassigned` to\n" +
 		"   only ever grab free work, and `--expect-version N` to refuse a stale read)\n" +
 		"3. Work on it, adding progress comments: `dingles update --comment \"Found root cause\" <id>`\n" +
-		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n\n" +
-		"## Useful Commands\n\n" +
-		"- `dingles list` - List all issues\n" +
-		"- `dingles show <id>` - Show details (includes comments)\n" +
-		"- `dingles update --comment \"text\" <id>` - Add a comment\n" +
-		"- `dingles update --comment-file path <id>` - Add comment from file ('-' reads stdin)\n" +
-		"- `dingles create --from-file path \"Title\"` / `dingles update --from-file path <id>` - Long description from a file\n" +
-		"- `dingles claim --from-file path <id>` - Claim comment from a file; `dingles close --from-file path <id>` sets the description (close is `update --status closed`)\n" +
-		"- `dingles update --author ai --comment \"text\" <id>` - Add comment as AI agent\n" +
-		"- `dingles stats` - Statistics\n" +
-		"- `dingles sync` - Commit pending issue changes (to the storage branch in branch mode) and push\n" +
-		"- `dingles update --status open <id>` - Set any status (open, in_progress, closed)\n" +
-		"- `dingles tree` - Dependency tree\n" +
-		"- `dingles dep add <child> <parent>` - Add dependency\n\n" +
-		"## Rules\n\n" +
+		"4. `dingles close --commit --reason \"Done\" <id>` - Complete\n\n")
+
+	b.WriteString("## Rules\n\n" +
 		"- Use dingles for ALL task tracking\n" +
 		"- Create issues when discovering new work.\n" +
 		"- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set the holder with `dingles assign <id> [user]` or `dingles unassign <id>`, and priority with `dingles update --priority`.\n" +
@@ -1764,8 +1767,9 @@ func getDingablesReadme() string {
 		"- **Never read or handle dingles storage files directly (neither `.dingles/events.jsonl` nor\n" +
 		"  `.dingles/issues/`). Only use the dingles cli tool.**\n" +
 		"- **Never check out or switch to any dingles-related branch (e.g. an \"issues\" branch).**\n" +
-		"  Issues are managed only through the `dingles` CLI from your normal working branch.\n\n" +
-		"## Where the record lives (for diagnosis only)\n\n" +
+		"  Issues are managed only through the `dingles` CLI from your normal working branch.\n\n")
+
+	b.WriteString("## Where the record lives (for diagnosis only)\n\n" +
 		"- `.dingles/issues/` is a **cache** of the storage branch, not the store. It is gitignored,\n" +
 		"  so `git clean -xdf` deletes it. Never treat it as a backup, and never remove a ticket by\n" +
 		"  deleting its file — use `dingles delete`.\n" +
@@ -1776,7 +1780,9 @@ func getDingablesReadme() string {
 		"- A commit that removes issues keeps the tip it replaced as\n" +
 		"  `refs/dingles/backup/<branch>-<timestamp>`, and every commit message carries\n" +
 		"  `issue files: added N, removed M`. `git for-each-ref refs/dingles/backup` lists what is\n" +
-		"  recoverable; `dingles merge <ref>` restores it.\n"
+		"  recoverable; `dingles merge <ref>` restores it.\n")
+
+	return b.String()
 }
 
 // getDefaultHook returns the git hook scripts that `dingles init` and
@@ -1836,7 +1842,7 @@ exit 0
 	return h, nil
 }
 
-func updateAgentsFile(repoPath, dinglesPath string) error {
+func updateAgentsFile(repoPath, dinglesPath, genVersion string) error {
 	agentsFile := filepath.Join(repoPath, "AGENTS.md")
 
 	content := ""
@@ -1873,7 +1879,7 @@ func updateAgentsFile(repoPath, dinglesPath string) error {
 	}
 
 	readmeFile := filepath.Join(dinglesPath, "README.md")
-	if err := os.WriteFile(readmeFile, []byte(getDingablesReadme()), 0644); err != nil {
+	if err := os.WriteFile(readmeFile, []byte(getDingablesReadme(genVersion)), 0644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", readmeFile, err)
 	}
 

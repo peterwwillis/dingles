@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"os"
+	"strings"
 )
 
 // e2eCoveragePkgs is the package set an instrumented CLI reports on. It is the
@@ -22,4 +23,16 @@ func dinglesBuildArgs(bin string) []string {
 		args = append(args, "-cover", "-coverpkg="+e2eCoveragePkgs)
 	}
 	return append(args, "-o", bin, "./cmd/dingles")
+}
+
+// dinglesBuildArgsVersion is dinglesBuildArgs with an injected version, so a
+// test can prove that the version printed by `dingles version` is the one the
+// generated documentation carries. It never mentions a real release number.
+func dinglesBuildArgsVersion(bin, ver string) []string {
+	args := dinglesBuildArgs(bin)
+	if strings.TrimSpace(ver) == "" {
+		return args
+	}
+	stamped := []string{args[0], "-ldflags", "-X main.version=" + ver}
+	return append(stamped, args[1:]...)
 }

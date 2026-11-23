@@ -36,12 +36,23 @@ func buildDingles(t *testing.T, dir string) string {
 // an untracked file.
 func newStorageRepo(t *testing.T) *storageRepo {
 	t.Helper()
+	return newStorageRepoWithBinary(t, "")
+}
+
+// newStorageRepoWithBinary is newStorageRepo with an already-built binary, so a
+// suite of subtests pays for one build instead of one per repository. An empty
+// bin builds one next to the repository.
+func newStorageRepoWithBinary(t *testing.T, bin string) *storageRepo {
+	t.Helper()
 	base := t.TempDir()
 	dir := filepath.Join(base, "repo")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &storageRepo{t: t, dir: dir, bin: buildDingles(t, base)}
+	if bin == "" {
+		bin = buildDingles(t, base)
+	}
+	r := &storageRepo{t: t, dir: dir, bin: bin}
 
 	r.git("init", "-b", "main")
 	r.git("config", "user.email", "test@test.com")
