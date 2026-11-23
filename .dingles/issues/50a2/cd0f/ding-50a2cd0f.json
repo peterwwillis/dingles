@@ -10,8 +10,16 @@
     "agents",
     "cli"
   ],
+  "comments": [
+    {
+      "id": "cmt-834fd57e",
+      "author": "peterw",
+      "body": "Implemented in d86e443.\n\n- `.dingles/README.md` and the managed `AGENTS.md` block now open with an \"Installed CLI help is authoritative\" section: the generated files may describe another dingles version, `dingles \u003ccommand\u003e --help` wins when they differ, and after a syntax error the reader must consult that command's help rather than invent a nearby form.\n- The README states the portable facts this generation supports: `create [options] \u003ctitle\u003e` with a positional title (no `--title`; `--from-file \u003cpath\u003e` for long text), `tree [issue-id]` for hierarchy (no `children` command, no `list children`), and `dingles ready` with no positional count.\n- The existing store-access, status/ownership and cache rules are unchanged, and the managed AGENTS.md block is still idempotent.\n- Guidance lives in `getAgentsTemplate`/`getDingablesReadme` (now routed through `internal/docs`), so the repository's own generated files were refreshed with `dingles init --agents` rather than hand-edited.\n\ne2e: `TestDinglesE2E_GeneratedDocExamplesParse` executes every documented example against the just-built CLI and fails on `unknown command`, `flag provided but not defined`, `unexpected argument`, `invalid value`, or a non-zero exit.",
+      "created_at": "2026-11-23T02:48:00.075951296Z"
+    }
+  ],
   "created_at": "2026-11-17T15:51:26.577823518Z",
-  "updated_at": "2026-11-17T15:51:26.577823518Z",
-  "version": 1,
-  "hash": "523b3bf4597c1f6a0d256cd5abe0b355bbe9ca61b772f0754cdc38b644ab3e53"
+  "updated_at": "2026-11-23T02:48:00.075952127Z",
+  "version": 2,
+  "hash": "1f0096ddd803a4e251076a3b3a75eb4aea195754ac085d78f63b9c975f3f17bc"
 }
