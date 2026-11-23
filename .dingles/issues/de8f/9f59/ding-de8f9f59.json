@@ -5,8 +5,16 @@
   "type": "epic",
   "priority": 1,
   "status": "open",
+  "comments": [
+    {
+      "id": "cmt-3e131a00",
+      "author": "peterw",
+      "body": "All non-optional children are closed, and the optional P4 ticket (ding-b514b1ee) was implemented rather than deferred.\n\nWhat the pipeline now guarantees (each with local tests):\n- **Unknown ≠ absent** (ding-d5a1093f): validated present / handled-404 absent / everything-else unknown; only confirmed absence creates or uploads; failed note reconciliation is fatal; `--check`/`--plan` exit 0/1/2 and name uninspected checks.\n- **Candidate before published refs** (ding-c0ba5dfb): local candidate, isolated worktree gate + artifacts with HEAD asserted, atomic push, both refs re-read by commit; untracked files cannot reach the build and the checkout is never moved; resume, `--only`, `--no-publish` and back-fill keep documented boundaries.\n- **Byte identity across retries** (ding-21849f29): expected manifest before the first upload, version-specific staging with verified reuse, refusal to rebuild when remote assets exist, checksum-vs-archive checks, content verification of present/skipped/uploaded assets, manifest published last as the thirteenth asset.\n- **Governed baseline** (ding-0adb7719): highest stable SemVer tag on the published line, component-wise, with malformed/local-only/off-line tags reported and never selecting a version; annotated tags compared peeled.\n- **Credential hygiene** (ding-88e73880): 0600 curl config, passive `.env` parsing, tracing disabled, no token in argv/env/logs, proven by a test.\n- **One classification policy** (ding-7d56fd39): hook and planner share `commit-policy.sh`; all `!` types major; exact release-commit form; parity suite.\n- **A gate that means something** (ding-2fc324a6): digest-pinned image with pinned packages, gofmt/vet/three layers/build, skip detection with a reviewed allowlist, empty-layer detection, hard failures for missing prerequisites.\n- **Docs describe only what exists** (ding-d83e9a62): repository docs and the global skill agree with the code on taxonomy, statuses, ordering, immutability, remote checks, artifacts and gate contents.\n\nVerification: `make build` (the gate) passes — 417 unit, 63 integration, 204 e2e, zero skips — including the fake-forge end-to-end and crash/resume tests, and the real pipeline was exercised against local bare remotes plus a stubbed release host only. No `.woodpecker/` files were changed; CI remains out of scope and is documented as a thin-wrapper principle rather than an implemented release path.",
+      "created_at": "2026-11-23T03:50:13.948742028Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:43.109810688Z",
-  "updated_at": "2026-11-17T15:46:43.109810688Z",
-  "version": 1,
-  "hash": "e959ef80f6e68f2a276da0e7805c5e432048985194bc26d873062b1c78702794"
+  "updated_at": "2026-11-23T03:50:13.948742659Z",
+  "version": 2,
+  "hash": "1026f38b2e1f9752447881dbc5e06a3d9b0367432cb13bbf7121f02d155f69f4"
 }
