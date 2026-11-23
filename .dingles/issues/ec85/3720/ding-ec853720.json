@@ -9,8 +9,16 @@
     "testing",
     "coverage"
   ],
+  "comments": [
+    {
+      "id": "cmt-ffe4ca55",
+      "author": "peterw",
+      "body": "Fixed in e41d748.\n\n- `scripts/docker-test` and `scripts/docker-test-git` now publish artifacts: `OUT_DIR` is mounted writable at `/out` while the source tree stays read-only, and `CONTAINER_ENV` passes `KEY=VALUE` into the container. That is the \"writable mount plus copy the profile out\" fix, without making the checkout writable and without touching `.git`.\n- `scripts/cover.sh` runs `unit`, `integration`, `e2e`, `all` or `check`. The unit/integration layers pass `-coverpkg=./internal/...,./cmd/...`, so cross-package coverage counts.\n- `make test-cover` = `scripts/cover.sh all`: merges the three layers into `coverage.out` in the repo root, prints the total, and writes `coverage.html`. `make test-cover-unit|integration|e2e` run one layer.\n\nMeasured now: internal/ 84.5% merged (unit 77.6%), cmd 80.9%, whole module 83.2% of 4,231 statements.",
+      "created_at": "2026-11-23T02:44:20.615031838Z"
+    }
+  ],
   "created_at": "2026-11-16T16:22:26.671756898Z",
-  "updated_at": "2026-11-16T16:22:26.671756898Z",
-  "version": 1,
-  "hash": "040106fca03e0f5df06213ebba367250c40f44b6aea21bd8b9a49df7ed9fcbfd"
+  "updated_at": "2026-11-23T02:44:20.615032549Z",
+  "version": 2,
+  "hash": "50cef748624a13518ac3b486714cabb8838247cd3076aff054ad3cce05fb330d"
 }
