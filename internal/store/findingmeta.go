@@ -128,7 +128,7 @@ var findingMetaTable = map[FindingCode]findingMeta{
 		DocsRef: "CONFIG_REPAIRS.md",
 	},
 	FindingPendingChanges: {
-		Meaning: "the issue working copy has changes that are not on its git home yet",
+		Meaning:     "the issue working copy has changes that are not on its git home yet",
 		Consequence: "they exist only in your working tree: in branch mode that is .dingles/issues, which is gitignored and is deleted by `git clean -xdf`; in current mode they die with an abandoned checkout",
 		Expected: func(cfg *types.Config) bool {
 			// In current mode, uncommitted issue files are part of the working

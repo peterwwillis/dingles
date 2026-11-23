@@ -83,23 +83,31 @@ the tooling derives both the version bump and the changelog entry from it:
 |---------|------|
 | `feat:` / `feat(scope):` | minor |
 | `fix:` / `fix(scope):` | patch |
-| any type with `!` before the colon (e.g. `feat!:`) | major |
 | any other type (`chore:`, `docs:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`, `style:`, `revert:`) | patch |
+| any recognised type with `!` before the colon (e.g. `feat!:`, `docs!:`) | major, and the message must contain a `BREAKING CHANGE:` paragraph |
 
-Subjects the tooling cannot classify are rejected at commit time by
-`scripts/hooks/commit-msg` (install once per clone with
-`scripts/install-hooks.sh`), so releasing never has to guess or prompt. Merge
-commits are skipped; the commits they contain carry the types.
+A scope must be non-empty when parentheses are used. Subjects the tooling cannot
+classify are rejected at commit time by `scripts/hooks/commit-msg` (install once
+per clone with `scripts/install-hooks.sh`), so releasing never has to guess or
+prompt. Both the hook and the release planner use the same implementation,
+`scripts/lib/commit-policy.sh`. Merge commits, `Revert …`, `fixup!`, `squash!`,
+`amend!` and the exact `chore: release vX.Y.Z` form are skipped.
 
 **Shipping a release is one command: `scripts/publish.sh`.** It audits the
-repository, cuts the version (`## vX.Y.Z` section in `CHANGELOG.md`, a
-`chore: release vX.Y.Z` commit, an annotated tag), pushes main and the tag,
-runs `make build` on the tagged tree, cross-builds the six binaries, publishes
-the Codeberg release, verifies all twelve assets, and writes
-`dist/manifests/vX.Y.Z.json`. It is idempotent and safe to re-run at any point.
-Use `--plan` to see what it would do, `--check` to ask whether anything is
-pending, `--repair` to fix drift (a release commit whose tag is missing,
-a release with missing assets), and `--only vX.Y.Z` to publish one version.
+repository, cuts a **local** candidate (`## vX.Y.Z` section in `CHANGELOG.md`, a
+`chore: release vX.Y.Z` commit, an annotated tag), gates and builds the
+artifacts in a throwaway `git worktree` at that exact commit, writes the
+expected-artifact manifest, pushes main and the tag atomically and re-reads both,
+then creates/reconciles the Codeberg release, verifies or uploads every asset by
+content, and publishes `dingles-manifest.json` last. Thirteen assets in total
+(six archives, six checksums, the manifest). It is idempotent and safe to re-run
+at any point; an interrupted run resumes its local candidate or completes the
+partly published release.
+
+Use `--plan` to see the ordered plan (exit 2 when part of it is unknown),
+`--check` for the 0/1/2 status contract, `--repair` to fix drift it can, and
+`--only vX.Y.Z` to publish one already-cut version. Published refs and assets are
+immutable: a mismatch is reported, never force-pushed, moved or overwritten.
 The lower-level `scripts/bump.sh` (cut only, nothing pushed) and
 `scripts/release.sh vX.Y.Z` (publish an already-pushed tag) still exist when
 you deliberately want to stop halfway, but `publish.sh` is the normal path.

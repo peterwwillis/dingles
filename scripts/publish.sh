@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The one command that ships a release: audit, cut, gate, build, publish, verify.
+# The one command that ships a release: audit, candidate, isolated gate, build,
+# publish refs, reconcile the release, upload and verify.
 #
 # It converges instead of stepping through a script: git refs and the forge API
 # are the only state, so running it again after a crash, a locked 1Password
@@ -8,15 +9,26 @@
 #
 #   scripts/publish.sh              cut and publish everything pending
 #   scripts/publish.sh --plan       print what would happen; changes nothing
-#   scripts/publish.sh --check      exit 1 when something is pending or drifted
+#   scripts/publish.sh --check      report pending work and drift (exit 0/1/2)
 #   scripts/publish.sh --repair     create missing tags, upload missing assets
 #   scripts/publish.sh --only vX.Y.Z  publish one already-cut version
-#   scripts/publish.sh --no-publish   cut and push only, no forge calls
-#   scripts/publish.sh --no-fetch     inspect local refs only
+#   scripts/publish.sh --no-publish   cut, gate and push refs only
+#   scripts/publish.sh --no-fetch     inspect local refs only (remote is unknown)
+#
+# Order for a new release (each step must pass before the next runs):
+#   1. audit local refs, tags, changelog and (when reachable) the forge
+#   2. create the local candidate commit + tag; nothing is pushed
+#   3. materialise that exact commit in a throwaway worktree and run the gate
+#      and the artifact build there
+#   4. write the expected-artifact manifest from those exact bytes
+#   5. push main and the tag atomically, then re-read both refs
+#   6. create/reconcile the release object and its notes
+#   7. verify or upload each asset by content, upload the manifest last, and
+#      re-read the complete remote set
 #
 # Safety: never force-pushes, never moves or deletes a tag, never overwrites an
-# existing release asset, and refuses to run on a dirty tree, an unsynced main,
-# or a failing gate.
+# existing release asset, and refuses to run on a dirty tree, a diverged main, a
+# failing gate, or a remote state it could not determine.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -24,21 +36,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/publish-common.sh
 . "$SCRIPT_DIR/lib/publish-common.sh"
 
-# Repo settings such as CODEBERG_TOKEN_OP_ITEM live in ./.env. Sourcing it is
-# how the token item name reaches the scripts; nothing is printed.
-if [ -f ./.env ]; then
-    set -a ; . ./.env ; set +a
-fi
+pr_tmpdir_init
+pr_require_tools
+
+# Repo settings such as CODEBERG_TOKEN_OP_ITEM live in ./.env, which is read as
+# data: it is never executed, so a secret cannot be interpolated by accident.
+pr_load_env ./.env
 
 ACTION=publish
 ONLY=""
 DO_FETCH=1
 NO_PUBLISH=0
-DIST=dist
-MANIFEST_DIR=$DIST/manifests
+# Absolute: the artifact build runs inside a throwaway worktree, so a relative
+# output path would land there instead of next to the repository's dist/.
+DIST="$(pwd)/dist"
 
 usage () {
-    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -55,14 +69,18 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# --- audit ----------------------------------------------------------------
-
 LAST_TAG=""
-PENDING=""            # "hash|subject" lines of commits a release would cover
+PENDING=""            # "hash|subject|kind" lines of commits a release would cover
 NEXT_BUMP=""
 NEXT_VERSION=""
 DRIFT=()              # human-readable drift lines
-UNPUBLISHED=()        # tags with no forge release (filled once the token is known)
+SUSPICIOUS=()         # tag-looking names that are not stable SemVer
+UNPUBLISHED=()        # tags whose release is confirmed absent
+INCOMPLETE=()         # tags whose release exists but is missing expected assets
+UNKNOWN=()            # remote checks that could not be completed, with reasons
+CANDIDATE=""          # a local-only release tag that is valid resumable state
+
+# --- audit ----------------------------------------------------------------
 
 audit_git () {
     LAST_TAG="$(pr_highest_tag)"
@@ -73,6 +91,7 @@ audit_git () {
         hash="${line%%|*}" ; subject="${line#*|}"
         kind="$(pr_classify "$subject")"
         [ "$kind" = skip ] && continue
+        [ "$kind" = unknown ] && pr_die "Cannot classify commit $hash: $subject; fix the subject and try again"
         PENDING+="$hash|$subject|$kind"$'\n'
     done < <(git log --no-merges --pretty='%h|%s' "$range")
     if [ -n "$PENDING" ]; then
@@ -81,14 +100,15 @@ audit_git () {
     fi
 }
 
-# Release commits on main must have a tag, the tag must point at that commit,
-# and it must be on origin. Every gap here is what left v2.1-v2.4 unpublishable.
+# Release commits on the published main line must have a tag, the tag must point
+# at that commit, the remote tag must name the same commit, and the changelog
+# must describe it. Every gap here is what left v2.1-v2.4 unpublishable.
 audit_tags () {
-    local line hash subject version tag_commit remote_commit
+    local line hash subject version tag_commit remote_main remote_tag
+    remote_main="$(pr_remote_branch_commit main || true)"
     while IFS= read -r line; do
         [ -n "$line" ] || continue
-        hash="${line%%|*}" ; subject="${line#*|}"
-        version="${subject#chore: release }"
+        hash="${line%%|*}" ; subject="${line#*|}" ; version="${subject#chore: release }"
         tag_commit="$(pr_tag_commit "$version" || true)"
         if [ -z "$tag_commit" ]; then
             DRIFT+=("$version: release commit $hash has no tag")
@@ -99,33 +119,111 @@ audit_tags () {
             continue
         fi
         if [ "$DO_FETCH" = 1 ]; then
-            remote_commit="$(pr_remote_tag_commit "$version" || true)"
-            [ -n "$remote_commit" ] || DRIFT+=("$version: tag exists locally but not on origin")
+            remote_tag="$(pr_remote_tag_commit "$version" || true)"
+            [ -n "$remote_tag" ] || DRIFT+=("$version: tag exists locally but not on origin")
+            if [ -n "$remote_tag" ] && [ "$remote_tag" != "$tag_commit" ]; then
+                DRIFT+=("$version: origin's tag names $remote_tag but the local tag names $tag_commit")
+            fi
         fi
         grep -qE "^## ${version//./\\.}( |\$)" CHANGELOG.md 2>/dev/null ||
             DRIFT+=("$version: no '## $version' section in CHANGELOG.md")
     done < <(pr_release_commits)
 }
 
-# Tags whose release is missing on the forge. Needs a token; skipped silently
-# when 1Password is locked so --check still works offline.
-audit_forge () {
-    local tag floor
-    floor="$(pr_floor)"
-    UNPUBLISHED=()
-    pr_forge_init
-    PR_TOKEN="$(pr_silent_token)"
-    [ -n "${PR_TOKEN:-}" ] || return 0
+# A local tag that is not on the remote is either a resumable candidate or
+# drift. Only a tag whose commit really is an unpublished release commit, with
+# its changelog section and the branch pointing at it, may be resumed.
+audit_candidates () {
+    local tag commit subject remote_tag candidates=() local_only=()
     while IFS= read -r tag; do
         [ -n "$tag" ] || continue
+        pr_semver_valid "$tag" || continue
+        pr_ge "$tag" "$(pr_floor)" || continue
+        commit="$(pr_tag_commit "$tag" || true)"
+        [ -n "$commit" ] || continue
+        remote_tag="$(pr_remote_tag_commit "$tag" || true)"
+        [ -z "$remote_tag" ] || continue
+        local_only+=("$tag")
+        subject="$(git log -1 --pretty='%s' "$commit")"
+        [ "$subject" = "chore: release $tag" ] || continue
+        git merge-base --is-ancestor origin/main "$commit" 2>/dev/null || continue
+        grep -qE "^## ${tag//./\\.}( |\$)" CHANGELOG.md 2>/dev/null || continue
+        candidates+=("$tag")
+    done < <(git tag --list)
+
+    if [ ${#candidates[@]} -gt 1 ]; then
+        pr_die "Several unpublished release tags look resumable (${candidates[*]}); run with --only <version> to choose one"
+    fi
+    if [ ${#candidates[@]} -eq 1 ]; then
+        CANDIDATE="${candidates[0]}"
+        pr_note "Found an unpublished candidate: $CANDIDATE at $(pr_tag_commit "$CANDIDATE")"
+    fi
+    for tag in "${local_only[@]:-}"; do
+        [ -n "$tag" ] || continue
+        [ "$tag" = "$CANDIDATE" ] && continue
+        DRIFT+=("$tag: tag exists locally but not on origin, and it is not a resumable release candidate")
+    done
+}
+
+# A strict release tag that is not reachable from the published main line is
+# outside the single-main-line policy: report it rather than let it pick the next
+# version. An unpublished candidate is the one allowed exception.
+audit_baseline_tags () {
+    local tag
+    while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        [ "$tag" = "$CANDIDATE" ] && continue
+        DRIFT+=("$tag: not reachable from origin/main, so it is not on the release line and cannot select the next version")
+    done < <(pr_tags_not_on_main_line)
+}
+
+audit_suspicious_tags () {
+    local tag
+    while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        SUSPICIOUS+=("$tag")
+    done < <(pr_suspicious_tags)
+}
+
+# Forge state per published tag. Confirmed absence is the only answer that
+# authorizes a back-fill; an unavailable token or a failed request is unknown and
+# stops publication.
+audit_forge () {
+    local tag floor name missing assets
+    floor="$(pr_floor)"
+    UNPUBLISHED=()
+    INCOMPLETE=()
+    pr_forge_init
+    while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        pr_semver_valid "$tag" || continue
         pr_ge "$tag" "$floor" || continue
         [ -n "$(pr_remote_tag_commit "$tag")" ] || continue
-        [ -n "$(pr_release_id "$tag")" ] || UNPUBLISHED+=("$tag")
-    done < <(git tag --list | grep -E "$PR_SEMVER_RE" | sort -V)
+        pr_release_state "$tag"
+        case "$PR_STATE" in
+            present)
+                # A release that exists but is missing expected assets is not
+                # done: a crash between two uploads leaves exactly this state,
+                # and "the release object exists" must not read as "released".
+                missing=0
+                assets="$(pr_release_assets "$tag" | cut -f1)"
+                while IFS= read -r name; do
+                    [ -n "$name" ] || continue
+                    if ! pr_list_contains "$assets" "$name"; then
+                        pr_warn "$tag: expected asset $name is missing"
+                        missing=1
+                    fi
+                done < <(pr_expected_assets ; pr_manifest_asset)
+                [ "$missing" = 0 ] || INCOMPLETE+=("$tag")
+                ;;
+            absent)  UNPUBLISHED+=("$tag") ;;
+            *)       UNKNOWN+=("release $tag: $PR_STATE_REASON") ;;
+        esac
+    done < <(git tag --list)
 }
 
 report_audit () {
-    local n=0 line
+    local n=0 line tag
     while IFS= read -r line; do n=$((n + 1)) ; done < <(printf '%s' "$PENDING")
     if [ -z "$PENDING" ]; then
         pr_say "Commits needing a release: none (highest tag ${LAST_TAG:-none})"
@@ -135,138 +233,481 @@ report_audit () {
             [ -n "$hash" ] && printf '  %s %s [%s]\n' "$hash" "$subject" "$kind"
         done
     fi
+    if [ -n "$CANDIDATE" ]; then
+        pr_say "Resumable candidate: $CANDIDATE (local tag only, gated before any push)"
+    fi
+    if [ ${#SUSPICIOUS[@]} -gt 0 ]; then
+        pr_say "Tags that look like releases but are not stable vX.Y.Z (ignored for the baseline):"
+        printf '  %s\n' "${SUSPICIOUS[@]}"
+    fi
     if [ ${#DRIFT[@]} -gt 0 ]; then
-        pr_say "Drift (run with --repair to fix):"
+        pr_say "Drift (run with --repair to fix what is fixable):"
         printf '  %s\n' "${DRIFT[@]}"
     fi
-    if [ -n "${PR_TOKEN:-}" ]; then
+    if [ ${#UNKNOWN[@]} -gt 0 ]; then
+        pr_say "Remote checks that could not be completed (result unknown):"
+        printf '  %s\n' "${UNKNOWN[@]}"
+    else
         if [ ${#UNPUBLISHED[@]} -gt 0 ]; then
             pr_say "Tags with no Codeberg release: ${UNPUBLISHED[*]}"
+        elif [ ${#INCOMPLETE[@]} -gt 0 ]; then
+            pr_say "Tags with an incomplete release: ${INCOMPLETE[*]}"
         else
-            pr_say "Tags with no Codeberg release: none (at or above $(pr_floor))"
+            pr_say "Tags with no Codeberg release and no incomplete release: none (at or above $(pr_floor))"
         fi
-    else
-        pr_say "Codeberg release state: not inspected (1Password locked)"
     fi
 }
 
-# --- publishing -----------------------------------------------------------
+# --- candidate, gate and artifacts ----------------------------------------
 
-PRE_REF=""
-restore_ref () {
-    local ref="$PRE_REF"
-    [ -n "$ref" ] || return 0
-    PRE_REF=""
-    git checkout -q "$ref" 2>/dev/null || pr_warn "Could not return to $ref"
+# pr_toolchain_json -> the toolchain the artifacts were built with, as JSON.
+#
+# The pinned image is the toolchain when Docker builds are enabled; its id is
+# recorded so a manifest says exactly which compiler produced those bytes. When
+# Docker is disabled the host Go is recorded instead, labelled so nobody mistakes
+# it for the pinned one.
+pr_toolchain_json () {
+    local image="${DINGLES_TEST_IMAGE:-dingles-test:local}" id="" go_version
+    if [ "${DINGLES_BUILD_IN_DOCKER:-1}" = 1 ] && command -v docker >/dev/null 2>&1; then
+        id="$(docker --context default image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)"
+    fi
+    if [ -n "$id" ]; then
+        printf '{"image":"%s","source":"pinned-image"}' "$id"
+        return 0
+    fi
+    go_version="$(go version 2>/dev/null || printf 'unknown')"
+    python3 -c 'import json,sys; print(json.dumps({"go": sys.argv[1], "source": "host-toolchain"}))' "$go_version"
 }
-trap restore_ref EXIT
 
-pr_meta () {
-    pr_expected_assets
+# stage_dir <version> -> the version-specific staging directory.
+stage_dir () { printf '%s/%s\n' "$DIST" "$1" ; }
+
+manifest_path () { printf '%s/expected-manifest.json\n' "$(stage_dir "$1")" ; }
+
+# write_manifest <version> <commit>
+#
+# The expected-artifact manifest is generated from the staged bytes *before* the
+# first upload. It is deterministic (no timestamp) because it is published and
+# compared on every rerun: an existing manifest is immutable evidence, not
+# something to regenerate.
+write_manifest () {
+    local version="$1" commit="$2" stage toolchain
+    stage="$(stage_dir "$version")"
+    mkdir -p "$stage"
+    toolchain="$(pr_toolchain_json)"
+    python3 - "$(manifest_path "$version")" "$version" "$commit" "$stage" "$PR_BUILD_DIST" "$toolchain" <<'PY'
+import hashlib, json, os, subprocess, sys
+from pathlib import Path
+path, version, commit, stage, build_dist, toolchain = sys.argv[1:7]
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+try:
+    go_version = subprocess.run(["go", "version"], capture_output=True, text=True).stdout.strip()
+except Exception:
+    go_version = "unknown"
+try:
+    build_dist_sha = sha256(build_dist)
+except Exception:
+    build_dist_sha = "unknown"
+
+assets = []
+for entry in sorted(Path(stage).glob("dingles-*.zip*")):
+    assets.append({"name": entry.name, "size": entry.stat().st_size, "sha256": sha256(entry)})
+assets.sort(key=lambda a: a["name"])
+if not assets:
+    print("no artifacts in %s to record" % stage, file=sys.stderr)
+    sys.exit(1)
+
+doc = {
+    "version": version,
+    "commit": commit,
+    "gate": "make build",
+    "build": {"go": go_version, "build_dist_sha256": build_dist_sha,
+              "toolchain": json.loads(toolchain)},
+    "assets": assets,
+}
+with open(path, "w") as fh:
+    json.dump(doc, fh, indent=2, sort_keys=False)
+    fh.write("\n")
+PY
+}
+
+# verify_stage <version>
+#
+# The staged bytes must match the manifest, and each checksum file must name and
+# hash its own archive. A mismatch is drift, never a reason to rebuild and
+# pretend the result is the same artifact.
+verify_stage () {
+    local version="$1" stage name size want problems=""
+    stage="$(stage_dir "$version")"
+    [ -f "$(manifest_path "$version")" ] || { printf 'no expected manifest for %s\n' "$version" ; return 1 ; }
+
+    while IFS=$'\t' read -r name size want; do
+        [ -n "$name" ] || continue
+        if [ ! -f "$stage/$name" ]; then
+            problems+="missing staged $name; "
+            continue
+        fi
+        if [ "$(stat -c %s "$stage/$name")" != "$size" ]; then
+            problems+="staged $name has the wrong size; "
+            continue
+        fi
+        if [ "$(pr_sha256_file "$stage/$name")" != "$want" ]; then
+            problems+="staged $name hashes differently from the manifest; "
+        fi
+    done < <(manifest_rows "$version")
+
+    local checksum artifact
+    while IFS= read -r name; do
+        case "$name" in *.sha256) ;; *) continue ;; esac
+        artifact="${name%.sha256}"
+        if ! reason="$(pr_verify_checksum_file "$stage/$name" "$stage/$artifact")"; then
+            problems+="$reason; "
+        fi
+    done < <(manifest_names "$version")
+
+    [ -z "$problems" ] || { printf '%s' "$problems" ; return 1 ; }
+    return 0
+}
+
+# manifest_rows <version> -> "name<TAB>size<TAB>sha256" for each recorded asset.
+manifest_rows () {
+    python3 - "$(manifest_path "$1")" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+for a in doc["assets"]:
+    print("%s\t%s\t%s" % (a["name"], a["size"], a["sha256"]))
+PY
+}
+
+manifest_names () {
+    python3 - "$(manifest_path "$1")" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+for a in doc["assets"]:
+    print(a["name"])
+PY
+}
+
+manifest_asset_sha () {
+    python3 - "$(manifest_path "$1")" "$2" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1]))
+for a in doc["assets"]:
+    if a["name"] == sys.argv[2]:
+        print(a["sha256"])
+PY
+}
+
+# stage_for <version> <commit>
+#
+# Produces the version's artifacts from the exact candidate commit in a throwaway
+# worktree, then records their bytes in the manifest.
+#
+# Resume rules:
+#   - staging and manifest exist and agree: reuse those bytes (a rebuild is not
+#     guaranteed to produce the same zip, so reusing is the strong option)
+#   - staging is gone and the remote already has assets: fail, because a rebuild
+#     could silently mix generations
+#   - staging is gone and the remote is confirmed empty: build fresh
+stage_for () {
+    local version="$1" commit="$2" stage
+    stage="$(stage_dir "$version")"
+
+    if [ -f "$(manifest_path "$version")" ] && [ -d "$stage" ]; then
+        if verify_stage "$version" >/dev/null; then
+            pr_say "Reusing the staged artifacts recorded by the manifest"
+            return 0
+        fi
+        pr_say "Staged artifacts do not match their manifest; rebuilding is not allowed for a release that may be partly published"
+        if remote_has_any_asset "$version"; then
+            pr_die "Refusing to rebuild: $stage does not match $version's manifest and the release already has assets. Recover the staged bytes (or cut a new version); never mix artifact generations"
+        fi
+        rm -rf "$stage"
+    fi
+
+    rm -rf "$stage"
+    mkdir -p "$stage"
+    pr_say "Building release artifacts from $commit in an isolated worktree"
+    PR_WORKTREE="$PR_TMP/worktree-$version"
+    git worktree add --detach "$PR_WORKTREE" "$commit" >/dev/null 2>&1 ||
+        pr_die "Cannot create an isolated worktree for $commit"
+    local worktree_head
+    worktree_head="$(git -C "$PR_WORKTREE" rev-parse HEAD)"
+    [ "$worktree_head" = "$commit" ] || pr_die "The isolated worktree is at $worktree_head, expected $commit"
+
+    pr_say "Gate: $PR_MAKE build (isolated worktree)"
+    if ! ( cd "$PR_WORKTREE" && "$PR_MAKE" build ) >"$PR_TMP/gate-$version.log" 2>&1; then
+        tail -25 "$PR_TMP/gate-$version.log" >&2
+        pr_die "Gate failed for $version. Public refs are untouched; the candidate tag stays local. Fix the failure and rerun, or delete the local tag to abandon the candidate"
+    fi
+    [ "$(git -C "$PR_WORKTREE" rev-parse HEAD)" = "$commit" ] ||
+        pr_die "The gate changed the candidate commit; refusing to build artifacts from something else"
+    pr_say "Gate: ok"
+
+    ( cd "$PR_WORKTREE" && "$PR_BUILD_DIST" "$version" "$stage" ) >&2 || {
+        pr_die "Building the release artifacts failed for $version"
+    }
+    [ "$(git -C "$PR_WORKTREE" rev-parse HEAD)" = "$commit" ] ||
+        pr_die "The artifact build changed the candidate commit; refusing to publish"
+
+    git worktree remove --force "$PR_WORKTREE" >/dev/null 2>&1 || true
+    PR_WORKTREE=""
+    write_manifest "$version" "$commit"
+    verify_stage "$version" >/dev/null || pr_die "The freshly built artifacts do not verify against their own manifest"
+    pr_say "Artifacts: $(manifest_names "$version" | wc -l) recorded in $(manifest_path "$version")"
+}
+
+remote_has_any_asset () {
+    local version="$1" state
+    [ "$PR_TOKEN_READY" = 1 ] || return 0
+    pr_release_state "$version"
+    [ "$PR_STATE" = present ] || return 1
+    [ -n "$(pr_release_assets "$version")" ]
+}
+
+# --- refs -----------------------------------------------------------------
+
+# push_refs <version>
+#
+# Publishes main and the tag together and then proves what landed. `--atomic` is
+# requested; if the server refuses it, the script does not fall back to a
+# two-step push — it re-reads the remote and reports exactly which ref changed,
+# which is the only way a partial publication can be detected instead of assumed
+# away.
+push_refs () {
+    local version="$1" commit remote_main remote_tag
+    commit="$(pr_tag_commit "$version")"
+    [ -n "$commit" ] || pr_die "Tag $version does not exist locally"
+
+    pr_step "Publishing refs: main and $version"
+    if ! git push --atomic origin main "refs/tags/$version" >&2; then
+        remote_main="$(pr_remote_branch_commit main || true)"
+        remote_tag="$(pr_remote_tag_commit "$version" || true)"
+        pr_warn "The atomic push failed. Remote state now: main=${remote_main:-none} tag=${remote_tag:-none}"
+        if [ "$remote_main" = "$commit" ] || [ "$remote_tag" = "$commit" ]; then
+            pr_die "Partial publication detected. Do not force anything: rerun once the remote is reachable; the next run re-reads both refs and converges from whatever is published"
+        fi
+        pr_die "Nothing was published (both refs unchanged on the remote). Fix the push error and rerun"
+    fi
+
+    remote_main="$(pr_remote_branch_commit main || true)"
+    remote_tag="$(pr_remote_tag_commit "$version" || true)"
+    [ "$remote_main" = "$commit" ] ||
+        pr_die "origin/main is ${remote_main:-none} after the push, expected $commit"
+    [ "$remote_tag" = "$commit" ] ||
+        pr_die "origin's $version names ${remote_tag:-none} after the push, expected $commit"
+    pr_say "Refs verified: main and $version both at $commit"
+}
+
+# --- release object and assets --------------------------------------------
+
+# reconcile_release <version> <commit> -> sets PR_RELEASE_ID
+#
+# Creation happens only on a confirmed absence. An existing release is patched
+# with the changelog body, and a failed patch stops the run: a release whose
+# notes could not be reconciled did not converge.
+reconcile_release () {
+    local version="$1" commit="$2" body body_file code
+    pr_release_state "$version"
+    case "$PR_STATE" in
+        absent)
+            body="$(pr_changelog_section CHANGELOG.md "$version")"
+            [ -n "$body" ] || pr_die "No release body found for $version"
+            body_file="$PR_TMP/release-body.json"
+            python3 - "$body_file" "$version" "$body" "$commit" <<'PY'
+import json, sys
+path, version, body, commit = sys.argv[1:5]
+json.dump({"tag_name": version, "target_commitish": commit, "name": version,
+           "body": body, "draft": False}, open(path, "w"))
+PY
+            pr_say "Creating the Codeberg release for $version ..."
+            pr_http POST "/releases" -H 'Content-Type: application/json' --data-binary "@$body_file"
+            code="$PR_HTTP_CODE"
+            case "$code" in
+                200|201) : ;;
+                *) pr_die "Creating the release answered HTTP $code: $(pr_safe_error)" ;;
+            esac
+            printf '%s' "$PR_HTTP_BODY" > "$PR_TMP/created.json"
+            [ "$(pr_validate_release_json "$PR_TMP/created.json")" = ok ] ||
+                pr_die "The create response is not a usable release object"
+            PR_RELEASE_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$PR_TMP/created.json")"
+            ;;
+        present)
+            PR_RELEASE_ID="$(printf '%s' "$PR_RELEASE_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+            body="$(pr_changelog_section CHANGELOG.md "$version")"
+            [ -n "$body" ] || pr_die "No release body found for $version"
+            body_file="$PR_TMP/release-body.json"
+            python3 - "$body_file" "$version" "$body" "$commit" <<'PY'
+import json, sys
+path, version, body, commit = sys.argv[1:5]
+json.dump({"tag_name": version, "target_commitish": commit, "name": version,
+           "body": body, "draft": False}, open(path, "w"))
+PY
+            pr_say "Release exists (id $PR_RELEASE_ID); reconciling its notes"
+            pr_http PATCH "/releases/$PR_RELEASE_ID" -H 'Content-Type: application/json' --data-binary "@$body_file"
+            case "$PR_HTTP_CODE" in
+                200) : ;;
+                *) pr_die "Updating the release notes answered HTTP $PR_HTTP_CODE: $(pr_safe_error)" ;;
+            esac
+            ;;
+        *)
+            pr_die "Cannot determine whether release $version exists: $PR_STATE_REASON"
+            ;;
+    esac
+}
+
+# pr_safe_error prints the forge's error message without any request detail.
+pr_safe_error () {
+    printf '%s' "${PR_HTTP_BODY:-}" | python3 -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    print("no usable error body")
+    sys.exit(0)
+msg = doc.get("message") if isinstance(doc, dict) else None
+print(msg if isinstance(msg, str) else "no error message")
+' 2>/dev/null || printf 'no usable error body'
+}
+
+# verify_remote_assets <version> -> confirms every published asset by content
+#
+# Names are not evidence: each expected asset is downloaded and hashed, its size
+# compared, and any unexpected asset reported as drift. Assets that were skipped
+# as present are verified here too, because the retry that skipped them did not
+# see their bytes.
+verify_remote_assets () {
+    local version="$1" id="$2" name size want url download problems=""
+    local -a unexpected=()
+    local -A present=()
+
+    while IFS=$'\t' read -r name size; do
+        [ -n "$name" ] || continue
+        present["$name"]="$size"
+    done < <(pr_release_assets "$version")
+
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        if [ -z "${present[$name]:-}" ]; then
+            problems+="missing remote $name; "
+            continue
+        fi
+        want="$(manifest_rows "$version" | awk -F'\t' -v n="$name" '$1 == n {print $3}')"
+        url="$(pr_asset_url "$version" "$name")"
+        download="$PR_TMP/verify-$name"
+        if ! pr_http_download "$url" "$download"; then
+            problems+="cannot download $name ($PR_HTTP_ERR); "
+            continue
+        fi
+        if [ "$(pr_sha256_file "$download")" != "$want" ]; then
+            problems+="remote $name does not match the manifest digest; "
+        fi
+        if [ "$(stat -c %s "$download")" != "${present[$name]}" ]; then
+            problems+="remote $name reports a different size than its bytes; "
+        fi
+        rm -f "$download"
+    done < <(manifest_names "$version")
+
+    for name in "${!present[@]}"; do
+        case "$name" in
+            dingles-manifest.json) continue ;;
+        esac
+        if ! pr_list_contains "$(manifest_names "$version")" "$name"; then
+            unexpected+=("$name")
+        fi
+    done
+    if [ ${#unexpected[@]} -gt 0 ]; then
+        problems+="unexpected remote assets: ${unexpected[*]}; "
+    fi
+
+    [ -z "$problems" ] || { printf '%s' "$problems" ; return 1 ; }
+    return 0
+}
+
+# upload_assets <version> <id>
+#
+# Uploads whatever is missing, the manifest last, and then re-reads the complete
+# set. An asset that is already present is verified rather than replaced: a
+# published asset is immutable.
+upload_assets () {
+    local version="$1" id="$2" name
+    local -A present=()
+
+    while IFS=$'\t' read -r name _; do
+        [ -n "$name" ] || continue
+        present["$name"]=1
+    done < <(pr_release_assets "$version")
+
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        if [ -n "${present[$name]:-}" ]; then
+            pr_say "  present: $name (verified by content)"
+            continue
+        fi
+        [ -f "$(stage_dir "$version")/$name" ] || pr_die "Missing built artifact $name"
+        upload_asset "$id" "$name" "$(stage_dir "$version")/$name"
+    done < <(manifest_names "$version")
+
+    local manifest
+    manifest="$(pr_manifest_asset)"
+    if [ -n "${present[$manifest]:-}" ]; then
+        pr_say "  present: $manifest (completion record already published)"
+    else
+        upload_asset "$id" "$manifest" "$(manifest_path "$version")"
+    fi
+}
+
+upload_asset () {
+    local id="$1" name="$2" file="$3" code
+    pr_say "  uploading: $name"
+    pr_http POST "/releases/$id/assets?name=$name" -F "attachment=@$file"
+    code="$PR_HTTP_CODE"
+    case "$code" in
+        200|201|202) : ;;
+        # A retry that lost the race finds its own upload already there: that is
+        # the same asset, not a failure.
+        409) pr_say "  already present after a retry: $name" ;;
+        *) pr_die "Upload of $name answered HTTP $code: $(pr_safe_error)" ;;
+    esac
 }
 
 publish_version () {
-    local version="$1" log="$DIST/gate-$1.log" body body_json id assets_json missing=() name
+    local version="$1" commit state
+    pr_forge_init
+    commit="$(pr_tag_commit "$version" || true)"
+    [ -n "$commit" ] || pr_die "Tag $version does not exist locally"
+    [ -n "$(pr_remote_tag_commit "$version")" ] || pr_die "Tag $version is not on origin; push it first"
+
     pr_step "Publishing $version"
-
-    git rev-parse -q --verify "refs/tags/$version" >/dev/null ||
-        pr_die "Tag $version does not exist locally"
-    [ -n "$(pr_remote_tag_commit "$version")" ] ||
-        pr_die "Tag $version is not on origin; push it first"
-
-    PRE_REF="${PRE_REF:-$(git symbolic-ref -q --short HEAD || git rev-parse HEAD)}"
-    git checkout -q "$version" || pr_die "Cannot check out $version"
-
-    grep -qE "^## ${version//./\\.}( |\$)" CHANGELOG.md ||
+    if ! grep -qE "^## ${version//./\\.}( |\$)" CHANGELOG.md; then
         pr_die "CHANGELOG.md has no '## $version' section"
-
-    mkdir -p "$DIST"
-    pr_say "Gate: make build on $version ..."
-    if ! make build >"$log" 2>&1; then
-        tail -25 "$log" >&2
-        pr_die "Gate failed for $version (full log: $log)"
-    fi
-    pr_say "Gate: ok"
-
-    "$SCRIPT_DIR/build-dist.sh" "$version" "$DIST" >&2
-
-    body="$(awk -v v="## $version" '
-        index($0, v) == 1 {
-            c = substr($0, length(v) + 1, 1)
-            if (c == "" || c == " ") { f = 1; print; next }
-        }
-        f && /^## / { exit }
-        f { print }
-    ' CHANGELOG.md)"
-    [ -n "$body" ] || pr_die "No release body found for $version"
-    body_json="$(printf '%s' "$body" | python3 -c '
-import json, sys
-print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1],
-                  "body": sys.stdin.read(), "draft": False}))' "$version")"
-
-    id="$(pr_release_id "$version")"
-    if [ -z "$id" ]; then
-        pr_say "Creating the Codeberg release ..."
-        local created
-        created="$(curl -sS --max-time 60 -w '\n%{http_code}' -X POST "$PR_API/releases" \
-            -H "Authorization: token $PR_TOKEN" -H 'Content-Type: application/json' \
-            -d "$body_json")" || pr_die "POST $PR_API/releases failed"
-        local code="${created##*$'\n'}"
-        [ "$code" = 201 ] || [ "$code" = 200 ] ||
-            pr_die "Creating the release answered HTTP $code: ${created%$'\n'*}"
-        id="$(printf '%s' "${created%$'\n'*}" |
-            python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
-        [ -n "$id" ] || pr_die "No release id in the create response"
-    else
-        pr_say "Release already exists (id $id); reconciling"
-        curl -sS --max-time 60 -o /dev/null -X PATCH "$PR_API/releases/$id" \
-            -H "Authorization: token $PR_TOKEN" -H 'Content-Type: application/json' \
-            -d "$body_json" || pr_warn "Could not update the release notes"
     fi
 
-    assets_json="$(pr_release_assets "$version")"
-    while IFS= read -r name; do
-        [ -n "$name" ] || continue
-        if printf '%s\n' "$assets_json" | grep -qx "$name"; then
-            pr_say "  present: $name"
-            continue
-        fi
-        [ -f "$DIST/$name" ] || pr_die "Missing build artifact $DIST/$name"
-        curl -fsSL --max-time 300 -X POST "$PR_API/releases/$id/assets?name=$name" \
-            -H "Authorization: token $PR_TOKEN" -F "attachment=@$DIST/$name" >/dev/null ||
-            pr_die "Upload of $name failed"
-        pr_say "  uploaded: $name"
-    done < <(pr_meta)
+    pr_release_state "$version"
+    case "$PR_STATE" in
+        unknown) pr_die "Cannot inspect release $version: $PR_STATE_REASON" ;;
+    esac
 
-    # Converge: re-read the release and insist every asset is there.
-    assets_json="$(pr_release_assets "$version")"
-    while IFS= read -r name; do
-        [ -n "$name" ] || continue
-        printf '%s\n' "$assets_json" | grep -qx "$name" || missing+=("$name")
-    done < <(pr_meta)
-    [ ${#missing[@]} -eq 0 ] ||
-        pr_die "Release $version is incomplete; missing: ${missing[*]}"
+    stage_for "$version" "$commit"
 
-    mkdir -p "$MANIFEST_DIR"
-    python3 - "$MANIFEST_DIR/$version.json" "$version" "$id" "$PR_OWNER/$PR_REPO" <<'PY'
-import hashlib, json, subprocess, sys
-from pathlib import Path
-path, version, rid, repo = sys.argv[1:5]
-commit = subprocess.run(["git", "rev-parse", "HEAD"],
-                        capture_output=True, text=True).stdout.strip()
-assets = []
-for entry in Path("dist").glob("dingles-*.zip*"):
-    digest = hashlib.sha256(entry.read_bytes()).hexdigest()
-    assets.append({"name": entry.name, "bytes": entry.stat().st_size, "sha256": digest})
-assets.sort(key=lambda a: a["name"])
-json.dump({"version": version, "commit": commit, "release_id": rid,
-           "repo": repo, "gate": "make build", "assets": assets},
-          open(path, "w"), indent=2)
-PY
+    reconcile_release "$version" "$commit"
+    upload_assets "$version" "$PR_RELEASE_ID"
 
-    restore_ref
-    pr_say "Manifest: $MANIFEST_DIR/$version.json"
+    pr_say "Verifying the complete published set ..."
+    if ! problem="$(verify_remote_assets "$version" "$PR_RELEASE_ID")"; then
+        pr_die "Release $version did not verify: $problem"
+    fi
 
+    mkdir -p "$DIST/manifests"
+    cp "$(manifest_path "$version")" "$DIST/manifests/$version.json"
+    pr_say "Manifest: $DIST/manifests/$version.json"
     pr_say "Released $version: https://codeberg.org/$PR_OWNER/$PR_REPO/releases/tag/$version"
 }
 
@@ -275,34 +716,93 @@ PY
 do_check () {
     pr_forge_init
     audit_git
-    audit_tags
-    audit_forge
+    if [ "$DO_FETCH" = 1 ]; then
+        git fetch -q --prune --tags origin main || UNKNOWN+=("fetch origin: cannot reach the remote")
+    else
+        UNKNOWN+=("remote refs: not inspected (--no-fetch)")
+    fi
+    if [ "$DO_FETCH" = 1 ]; then
+        audit_tags
+        audit_candidates
+    fi
+    audit_baseline_tags
+    audit_suspicious_tags
+    if pr_token_optional; then
+        audit_forge
+    else
+        UNKNOWN+=("Codeberg release state: no token available (set CODEBERG_TOKEN_OP_ITEM and unlock 1Password)")
+    fi
     report_audit
-    if [ -n "$PENDING" ] || [ ${#DRIFT[@]} -gt 0 ] || [ ${#UNPUBLISHED[@]} -gt 0 ]; then
+
+    if [ ${#UNKNOWN[@]} -gt 0 ]; then
+        [ -n "$PENDING" ] && pr_say "Local pending work exists, but the result is unknown until the unchecked places are inspected"
+        exit "$PR_EXIT_UNKNOWN"
+    fi
+    if [ -n "$PENDING" ] || [ ${#DRIFT[@]} -gt 0 ] || [ ${#UNPUBLISHED[@]} -gt 0 ] || [ ${#INCOMPLETE[@]} -gt 0 ] || [ -n "$CANDIDATE" ]; then
         [ -n "$PENDING" ] && printf 'PENDING: %s (%s commit(s))\n' "$NEXT_VERSION" \
             "$(printf '%s' "$PENDING" | grep -c . || true)"
-        exit 1
+        [ -n "$CANDIDATE" ] && printf 'PENDING: resume the unpublished candidate %s\n' "$CANDIDATE"
+        [ ${#INCOMPLETE[@]} -gt 0 ] && printf 'PENDING: complete the release for %s\n' "${INCOMPLETE[*]}"
+        exit "$PR_EXIT_PENDING"
     fi
     pr_say "Everything is released and in sync"
+    exit "$PR_EXIT_OK"
 }
 
 do_plan () {
     pr_forge_init
+    local remote_unknown=0
     audit_git
-    audit_tags
-    audit_forge
-    report_audit
-    if [ -n "$ONLY" ]; then
-        pr_say "Plan: publish $ONLY only"
-    elif [ -n "$PENDING" ]; then
-        pr_say "Plan: cut $NEXT_VERSION, push main + tag, gate, build 6 binaries, publish 12 assets"
+    if [ "$DO_FETCH" = 1 ]; then
+        git fetch -q --prune --tags origin main || { UNKNOWN+=("fetch origin: cannot reach the remote") ; remote_unknown=1 ; }
+        audit_tags
+        audit_candidates
+    else
+        UNKNOWN+=("remote refs: not inspected (--no-fetch)")
+        remote_unknown=1
     fi
+    audit_baseline_tags
+    audit_suspicious_tags
+    if pr_token_optional; then
+        audit_forge
+        [ ${#UNKNOWN[@]} -gt 0 ] && remote_unknown=1
+    else
+        UNKNOWN+=("Codeberg release state: no token available")
+        remote_unknown=1
+    fi
+    report_audit
+
+    pr_say ""
+    if [ -n "$ONLY" ]; then
+        pr_say "Plan: publish only $ONLY (no new version is cut)"
+    elif [ -n "$CANDIDATE" ]; then
+        pr_say "Plan: gate the unpublished candidate $CANDIDATE in an isolated worktree, build its artifacts,"
+        pr_say "      then push main + $CANDIDATE atomically and publish/verify its 6 archives, 6 checksums and manifest"
+    elif [ -n "$PENDING" ]; then
+        pr_say "Plan: cut $NEXT_VERSION locally, gate it in an isolated worktree, build and verify 6 archives"
+        pr_say "      plus 6 checksums, push main + tag atomically, then create the release and verify by content"
+    fi
+    for tag in "${UNPUBLISHED[@]:-}"; do
+        [ -n "$tag" ] || continue
+        pr_say "Plan: gate and back-fill the confirmed-missing release for $tag"
+    done
+    for tag in "${INCOMPLETE[@]:-}"; do
+        [ -n "$tag" ] || continue
+        pr_say "Plan: verify and complete the partially published release $tag"
+    done
     if [ ${#DRIFT[@]} -gt 0 ]; then
         pr_say "Plan: --repair would fix the drift above"
     fi
-    for tag in "${UNPUBLISHED[@]:-}"; do
-        if [ -n "$tag" ]; then pr_say "Plan: back-fill the missing release for $tag" ; fi
-    done
+    if [ "$NO_PUBLISH" = 1 ]; then
+        pr_say "Plan: --no-publish stops after the ref push is verified (no release-host work)"
+    fi
+    if [ "$remote_unknown" = 1 ]; then
+        pr_say ""
+        pr_say "Remote-dependent steps are UNKNOWN: this is not a complete publication plan."
+        printf '  %s\n' "${UNKNOWN[@]}"
+        exit "$PR_EXIT_UNKNOWN"
+    fi
+    exit "$PR_EXIT_OK"
 }
 
 do_repair () {
@@ -311,6 +811,8 @@ do_repair () {
     pr_sync
     audit_git
     audit_tags
+    audit_baseline_tags
+    audit_suspicious_tags
 
     local line hash subject version tag_commit
     if [ ${#DRIFT[@]} -gt 0 ]; then
@@ -336,12 +838,15 @@ do_repair () {
     fi
     [ ${#DRIFT[@]} -eq 0 ] || { printf '  %s\n' "${DRIFT[@]}" ; pr_die "Drift remains; fix the lines above by hand" ; }
 
-    PR_TOKEN="$(pr_token)"
+    pr_token_init
     audit_forge
-    [ ${#UNPUBLISHED[@]} -eq 0 ] || {
-        pr_say "Back-filling releases: ${UNPUBLISHED[*]}"
-        for tag in "${UNPUBLISHED[@]}"; do publish_version "$tag" ; done
-    }
+    [ ${#UNKNOWN[@]} -eq 0 ] || { printf '  %s\n' "${UNKNOWN[@]}" ; pr_die "Cannot determine the forge state; nothing was published" ; }
+    if [ ${#UNPUBLISHED[@]} -gt 0 ] || [ ${#INCOMPLETE[@]} -gt 0 ]; then
+        pr_say "Back-filling releases: ${UNPUBLISHED[*]:-} ${INCOMPLETE[*]:-}"
+        for version in "${UNPUBLISHED[@]:-}" "${INCOMPLETE[@]:-}"; do
+            [ -n "$version" ] && publish_version "$version"
+        done
+    fi
     pr_say "Repair complete"
 }
 
@@ -352,9 +857,17 @@ do_publish () {
         git fetch -q --prune --tags origin main || pr_die "Cannot fetch origin/main"
     fi
     pr_require_not_behind
-    PR_ALLOW_AHEAD=1
+
     audit_git
-    audit_tags
+    if [ "$DO_FETCH" = 1 ]; then
+        audit_tags
+        audit_candidates
+    fi
+    audit_baseline_tags
+    audit_suspicious_tags
+    # Cutting a release commit on top of a local-only main is the normal case
+    # here: this command pushes main itself.
+    PR_ALLOW_AHEAD=1
     if [ ${#DRIFT[@]} -gt 0 ]; then
         printf 'Error: the history drifts from the changelog/tags:\n' >&2
         printf '  %s\n' "${DRIFT[@]}" >&2
@@ -364,11 +877,16 @@ do_publish () {
     # Authenticate before any expensive step: a locked 1Password session is the
     # one interaction this command has, and it belongs at the top.
     pr_step "Checking the Codeberg token"
-    PR_TOKEN="$(pr_token)"
+    pr_token_init
     pr_say "Token: ok"
 
     audit_forge
-    if [ -z "$PENDING" ] && [ ${#UNPUBLISHED[@]} -eq 0 ] && [ -z "$ONLY" ]; then
+    if [ ${#UNKNOWN[@]} -gt 0 ]; then
+        printf 'Error: the forge state could not be determined, so nothing will be created or uploaded:\n' >&2
+        printf '  %s\n' "${UNKNOWN[@]}" >&2
+        pr_die "Inspect the remote (or fix the token) and rerun; absence is the only thing that authorizes a create"
+    fi
+    if [ -z "$PENDING" ] && [ ${#UNPUBLISHED[@]} -eq 0 ] && [ ${#INCOMPLETE[@]} -eq 0 ] && [ -z "$ONLY" ] && [ -z "$CANDIDATE" ]; then
         pr_say "Nothing to publish: main is released and every tag has a release"
         return 0
     fi
@@ -376,27 +894,53 @@ do_publish () {
     local version=""
     if [ -n "$ONLY" ]; then
         version="$ONLY"
+        pr_semver_valid "$version" || pr_die "--only needs a stable vX.Y.Z version, got '$version'"
+        pr_tag_commit "$version" >/dev/null || pr_die "--only $version: no such tag locally"
+        [ "$(git log -1 --pretty='%s' "$(pr_tag_commit "$version")")" = "chore: release $version" ] ||
+            pr_die "--only $version: the tag does not point at a release commit"
+        [ -n "$(pr_remote_tag_commit "$version")" ] || pr_die "--only $version is not on origin; push it first"
         [ "$NO_PUBLISH" = 1 ] && { pr_say "Nothing to do with --only and --no-publish" ; return 0 ; }
+    elif [ -n "$CANDIDATE" ]; then
+        version="$CANDIDATE"
+        pr_step "Resuming the unpublished candidate $version"
     elif [ -n "$PENDING" ]; then
         pr_step "Cutting $NEXT_VERSION"
         version="$(pr_cut_release)"
-        pr_say "Pushing main and $version"
-        git push origin main "refs/tags/$version"
-        [ "$NO_PUBLISH" = 1 ] && { pr_say "Cut $version and pushed; not publishing (--no-publish)" ; return 0 ; }
+        pr_say "Cut $version locally; nothing is pushed until its gate and artifacts pass"
+    fi
+
+    # A new version is gated *before* its refs exist on the server. A tag that is
+    # already on origin is published state: back-filling it must not move
+    # anything, so it is only gated and built.
+    if [ -n "$version" ]; then
+        local commit
+        commit="$(pr_tag_commit "$version")"
+
+        if [ -n "$(pr_remote_tag_commit "$version")" ]; then
+            [ "$(pr_remote_tag_commit "$version")" = "$commit" ] ||
+                pr_die "origin's $version names a different commit; refusing to touch it"
+            pr_say "Tag $version is already published; gating its existing commit"
+        else
+            stage_for "$version" "$commit"
+            if [ "$NO_PUBLISH" = 1 ]; then
+                push_refs "$version"
+                pr_say "Cut, gated and pushed $version; not publishing (--no-publish)"
+                return 0
+            fi
+            push_refs "$version"
+        fi
     fi
 
     local -a todo=()
-    # Back-fill anything that never got a release, oldest first, then the new one.
-    for v in "${UNPUBLISHED[@]:-}"; do
-        [ -n "$v" ] || continue
-        [ "$v" = "$version" ] && continue
-        todo+=("$v")
+    for tag in "${UNPUBLISHED[@]:-}" "${INCOMPLETE[@]:-}"; do
+        [ -n "$tag" ] || continue
+        [ "$tag" = "$version" ] && continue
+        todo+=("$tag")
     done
     [ -n "$version" ] && todo+=("$version")
     [ ${#todo[@]} -gt 0 ] || { pr_say "Nothing left to publish" ; return 0 ; }
 
-    for v in "${todo[@]}"; do publish_version "$v" ; done
-    restore_ref
+    for tag in "${todo[@]}"; do publish_version "$tag" ; done
     pr_step "Done"
     printf ' %s\n' "${todo[@]}"
 }

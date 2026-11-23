@@ -1,50 +1,31 @@
 #!/usr/bin/env bash
 # Reject subjects the release tooling cannot classify, so `scripts/publish.sh`
-# never has to guess a bump type or ask a question. Installed with
-# scripts/install-hooks.sh (core.hooksPath=scripts/hooks).
+# never has to guess a bump type or ask a question.
+#
+# The policy itself lives in scripts/lib/commit-policy.sh, which the release
+# planner sources too: an accepted commit and a classifiable commit are the same
+# thing by construction, not by two hand-copied regexes agreeing.
+#
+# Installed with scripts/install-hooks.sh (core.hooksPath=scripts/hooks).
 set -uo pipefail
 
 msgfile="${1:?commit-msg hook needs the message file}"
-subject="$(sed -n '1p' "$msgfile")"
 
-# What git itself and the rebase/merge flows generate.
-case "$subject" in
-    'Merge '*|'Revert '*|'fixup!'*|'squash!'*|'amend!'*) exit 0 ;;
-esac
-
-types='feat|fix|docs|chore|refactor|test|ci|build|perf|style|revert'
-if ! printf '%s' "$subject" | grep -Eq "^($types)(\([^)]+\))?!?: .+"; then
-    cat >&2 <<EOF
-Commit subject must follow the conventional-commit format the release tooling
-classifies, or the change can never be released automatically:
-
-    <type>[(scope)][!]: <summary>
-
-  types: feat fix docs chore refactor test ci build perf style revert
-  '!' before the colon marks a breaking change (major bump)
-  feat -> minor, fix and the rest -> patch
-
-Subject was: $subject
-
-Fix it with: git commit --amend
-EOF
-    exit 1
+# Find the policy next to this hook (core.hooksPath=scripts/hooks) or in the
+# repository the commit is being made in. A checkout without the tooling keeps
+# working: the hook warns instead of blocking, because it cannot know the policy.
+hookdir="$(cd "$(dirname "$0")" && pwd)"
+lib="$hookdir/../lib/commit-policy.sh"
+if [ ! -f "$lib" ]; then
+    root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    [ -n "$root" ] && lib="$root/scripts/lib/commit-policy.sh"
+fi
+if [ ! -f "$lib" ]; then
+    printf 'dingles: commit-msg policy not found (%s); allowing the commit\n' "$lib" >&2
+    exit 0
 fi
 
-# A '!' without an explanation makes for an empty changelog entry.
-case "$subject" in
-    *'!:'*)
-        if ! grep -qiE '^BREAKING[ -]CHANGE:' "$msgfile"; then
-            cat >&2 <<EOF
-A '!' subject is a breaking change and needs a paragraph explaining it:
+# shellcheck source=scripts/lib/commit-policy.sh
+. "$lib"
 
-    BREAKING CHANGE: what breaks, and what to do instead
-
-Subject was: $subject
-EOF
-            exit 1
-        fi
-        ;;
-esac
-
-exit 0
+cp_check_message "$msgfile"
