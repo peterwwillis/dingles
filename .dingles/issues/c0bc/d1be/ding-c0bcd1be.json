@@ -9,8 +9,16 @@
     "testing",
     "coverage"
   ],
+  "comments": [
+    {
+      "id": "cmt-e91bfae6",
+      "author": "peterw",
+      "body": "Fixed in e41d748.\n\nThe e2e layer is now measured the standard Go way: `dinglesBuildArgs` in `e2e/build_test.go` adds `-cover -coverpkg=./internal/...,./cmd/...` when `DINGLES_E2E_COVERAGE` is set, the test process exports `GOCOVERDIR`, and the CLI subprocesses write their counters there. `scripts/cover.sh e2e` runs the suite through the container with `GOCOVERDIR=/out` and converts the result with `go tool covdata textfmt`.\n\n`make test-cover-e2e` prints per-package e2e coverage (`go tool cover -func`), and `make test-cover` prints the merged unit + integration + e2e total, so the split is answerable without ad-hoc arithmetic. The normal gate does not set the variable, so `make build` keeps its current speed (it went from ~51s to ~46-48s; instrumented e2e is ~54s).\n\nE2E now reports 74.1% of internal/ and 80.5% of cmd/dingles instead of 0%.",
+      "created_at": "2026-11-23T02:44:20.91755426Z"
+    }
+  ],
   "created_at": "2026-11-16T16:22:32.709904828Z",
-  "updated_at": "2026-11-16T16:22:32.709904828Z",
-  "version": 1,
-  "hash": "8d6f22912cc4f2276e5e852bf17df9930265bbcdbe28b936fc28b9926479c4b0"
+  "updated_at": "2026-11-23T02:44:20.917554611Z",
+  "version": 2,
+  "hash": "942a359c95a849e463698dfc71a415c97c432032a13370459ae8a4d38b3ca666"
 }
