@@ -5,8 +5,16 @@
   "type": "bug",
   "priority": 1,
   "status": "open",
+  "comments": [
+    {
+      "id": "cmt-39b9ced2",
+      "author": "peterw",
+      "body": "Implemented in 119510d.\n\nDecisions on the ticket's open questions:\n\n1. **init --mode branch defaults auto_commit to true** for a brand-new repository. Branch mode's promise is durable storage, and a default that keeps the only copy in a gitignored cache is indefensible. Current mode keeps its historical default (nothing automatic), because there the issue files are part of the working tree the user already commits. Switching an existing config with `--mode` still writes only that key, but init now prints \"auto_commit is false, so a new ticket stays in that cache until you run `dingles sync`\" when branch mode is configured without it.\n2. A mutating command does not *refuse* in branch mode. With the default above, cache-only is now an explicit opt-out; the warning was made impossible to misread rather than adding a `--no-commit` override to every mutating command. It now says the change exists only in .dingles/issues, which is gitignored, that `git clean -xdf` or a fresh clone deletes it, and to run `dingles sync` or set auto_commit.\n3. `doctor --fix` now commits a working copy that is **strictly ahead** of the storage branch. It declines when the working copy records deliberate deletions (the removal ledger) and leaves those to `dingles sync`, and it defers to the branch repairs (`missing-storage-branch`, `storage-branch-has-code`) which already commit as part of moving the branch. Restoring missing files happens before that commit, so the repair can only add or edit what the branch has.\n4. Remote storage stays explicit: only `--sync`/auto_push touch the network, now through one resolved remote (see ding-7eb52e14). The advice after a cache-only change names `dingles sync` — a new standalone command that commits pending issue changes and pushes them — so \"get these stored and pushed\" has one documented spelling.\n5. `pending-issue-changes` now comes after `incomplete-issue-working-copy` (the data-loss direction is reported, and repaired, first) and its fix text names `dingles sync` and `doctor --fix`.\n\nTests: `e2e/branch_durability_test.go` covers `init --mode branch` + `create` reachable from the storage branch, the loud cache-only warning, `dingles sync` locally and with a non-origin remote, auto_push to a non-origin remote, and `doctor --fix` committing a pending ticket. Existing isolation/auto_fetch/merge tests were updated to pin `auto_commit: false` where the fixture is about an uncommitted state. `make build` passes.\n\nDocs updated: README (Sync Behavior, config table, command table), DESIGN.md (sync behavior, config default, findings table), CONFIG_REPAIRS.md, TESTING.md, and the generated `.dingles/README.md` template.",
+      "created_at": "2026-11-23T02:35:51.60308225Z"
+    }
+  ],
   "created_at": "2026-11-23T01:45:57.04917723Z",
-  "updated_at": "2026-11-23T01:45:57.04917723Z",
-  "version": 1,
-  "hash": "374ba06e9fbb958c7006665932d4935326d719a966b70fb0fa2292ce4e3343a8"
+  "updated_at": "2026-11-23T02:35:51.603082651Z",
+  "version": 2,
+  "hash": "1e8de0db21840e83cc9924c4a0474fc7abe864c9d900d1805053bde627a45768"
 }
