@@ -14,8 +14,16 @@
     "release",
     "local"
   ],
+  "comments": [
+    {
+      "id": "cmt-5a1fd919",
+      "author": "peterw",
+      "body": "Implemented in adc09e9.\n\nAssets are now bound to an expected-artifact manifest recorded **before the first upload** (`dist/vX.Y.Z/expected-manifest.json`): version, source commit, gate name, toolchain (pinned image id or host Go, labelled) and every asset's name/size/sha256. It contains no timestamp and not its own hash, so it is byte-stable and can be published as immutable content.\n\n- Version-specific staging (`dist/vX.Y.Z/`) is preserved for resume. A rerun verifies the staged bytes against the manifest and **reuses** them; a rebuild is not assumed equivalent.\n- If staging is gone but the remote already has assets, the run fails with an actionable message instead of rebuilding and guessing.\n- If staging is gone and the release is confirmed empty, it builds fresh and writes a new manifest.\n- Every present remote asset is verified by **downloading and hashing** it (size and digest), including assets skipped as already present; the complete set is re-read after upload.\n- Checksum files are verified both ways: the `.sha256` must name its artifact and its digest must equal the artifact's bytes.\n- Unexpected remote assets are reported as drift; nothing is deleted or overwritten.\n- `dingles-manifest.json` is uploaded **last** as the completion record and re-read/verified like any other asset. On a rerun an existing manifest is compared, not regenerated.\n- The release now carries **thirteen** assets (six archives, six checksums, the manifest). `dist/manifests/vX.Y.Z.json` remains as a local diagnostic copy; the published manifest is the durable proof.\n\nTests: `TestPublishShEndToEnd` (13 assets, manifest last, published bytes equal staged bytes), `TestPublishShRecoversFromLostUploadResponse` (server committed an asset, client saw a failure → rerun verifies the surviving bytes and completes, no second generation), `TestPublishShAssetMismatchStops` (corrupted published asset is reported and left alone), `TestPublishShRejectsTruncatedArtifact` (checksum/archive mismatch stops before refs). RELEASING.md documents the staging/resume rules, the asset count and that checksums do not authenticate the publisher.",
+      "created_at": "2026-11-23T03:40:53.250640489Z"
+    }
+  ],
   "created_at": "2026-11-17T15:46:52.311008699Z",
-  "updated_at": "2026-11-17T15:46:52.311008699Z",
-  "version": 1,
-  "hash": "224a249dd06e47a28bc1f3d491d2cfbabcace979abb2305adbae4e99a821eea4"
+  "updated_at": "2026-11-23T03:40:53.25064098Z",
+  "version": 2,
+  "hash": "25768cdfe44180e120140f50b9ab15133474061e95196dd095c6f1a72981e4e6"
 }
