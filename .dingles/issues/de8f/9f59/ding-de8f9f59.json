@@ -4,7 +4,7 @@
   "description": "## Purpose\n\nHarden the **local** build/test/release pipeline and align the general build-test-release skill with guarantees the implementation actually provides. This epic comes from a review of `scripts/publish.sh`, `scripts/lib/publish-common.sh`, `scripts/build-dist.sh`, the container test wrappers, `Makefile`, `RELEASING.md`, and `/home/peterw/.agents/skills/build-test-release/`.\n\nThe desired release property is not the impossible claim that a release can never be partially visible. It is: **a partial result is detectable, no published ref or asset is silently overwritten, retries cannot mix different artifact bytes, unknown remote state never looks like absence, and a rerun either converges to one verified release or stops with an actionable error.**\n\n## Scope\n\nIn scope:\n\n- Local developer entry points: `make build`, `scripts/publish.sh`, `scripts/bump.sh`, `scripts/release.sh`, shared shell helpers, local container wrappers, hooks, and local release artifacts.\n- Focused automated tests for classification, ref/version invariants, local candidate handling, API result handling, and artifact integrity.\n- `RELEASING.md`, `.agents/skills/release/SKILL.md`, `/home/peterw/.agents/skills/build-test-release/SKILL.md`, and `EXAMPLE-dingles.md` so documentation matches implemented behavior.\n- A short general principle in the skill saying CI should be a thin wrapper around the same core implementation.\n\nOut of scope:\n\n- Editing `.woodpecker/` files or changing CI publication behavior.\n- Implementing CI workflows, automatic CI releases, container-registry changes, signing infrastructure, or a new hosted release service.\n- Treating the optional fault-injection ticket as a blocker for this epic.\n\n## Implementation constraints\n\n- Preserve the one-command local publisher and its useful modes rather than returning to several manual release steps.\n- Published Git refs and release assets are immutable. A mismatch is drift to report, not permission to force-push, move a tag, delete, or overwrite.\n- Do not contact the real Codeberg API or push to the real origin in automated tests. Use temporary repositories, local bare remotes, and stubbed API commands.\n- Keep secrets out of logs, process arguments, test fixtures, and committed files.\n- Follow the repository rule to run `make build` before completing implementation work and commit completed changes with conventional-commit subjects.\n- Update affected documentation in the same change as behavior; do not leave claims such as “cannot half-ship” or “verified” broader than the actual checks.\n\n## Completion criteria\n\nEvery non-optional child ticket is closed, the local publisher has consistent source/ref/artifact/remote verification behavior, and both release documentation and the general skill describe only safeguards that exist. The optional P4 fault-injection ticket may remain open without blocking this epic.",
   "type": "epic",
   "priority": 1,
-  "status": "open",
+  "status": "closed",
   "comments": [
     {
       "id": "cmt-3e131a00",
@@ -14,7 +14,9 @@
     }
   ],
   "created_at": "2026-11-17T15:46:43.109810688Z",
-  "updated_at": "2026-11-23T03:50:13.948742659Z",
-  "version": 2,
-  "hash": "1026f38b2e1f9752447881dbc5e06a3d9b0367432cb13bbf7121f02d155f69f4"
+  "updated_at": "2026-11-23T03:50:14.090869479Z",
+  "closed_at": "2026-11-23T03:50:14.090869419Z",
+  "closed_reason": "Every non-optional child is closed and the optional P4 fault-injection ticket is implemented; the local publisher has consistent source/ref/artifact/remote verification and all release documentation describes only safeguards that exist.",
+  "version": 3,
+  "hash": "2797f459d2ca153a4d3a6dda407c32ed93f03a14a349270f8d9e67ccc22892b1"
 }
