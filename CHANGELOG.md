@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.6.0 (2026-11-25)
+
+### Features
+
+- retrofit a manifest onto releases published before manifests (ca3d460)
+- gate the candidate before publishing and verify assets by content (adc09e9)
+- explain every health finding and publish/migrate the config schema (b0d7946)
+
+### Fixes
+
+- store branch-mode tickets by default and resolve the storage remote (119510d)
+
+### Other changes
+
+- align README and TESTING with the pinned gate and the thirteen-asset release (5e1d057)
+- pin the gate image, detect skips and run every required check (2636796)
+- make generated agent docs defer to installed help and name their version (d86e443)
+- measure coverage per layer and merge unit, integration and e2e (e41d748)
+- drop the leftover current-mode issue log from branch storage (11b32f3)
+
+
 ## v2.5.0 (2026-11-16)
 
 ### Features
