@@ -28,6 +28,7 @@ and never publishes anything twice.
 | `scripts/publish.sh --plan` | print what would happen, in order; changes nothing |
 | `scripts/publish.sh --check` | report pending work and drift (exit 0/1/2, below) |
 | `scripts/publish.sh --repair` | fix drift it can: create/push missing tags, complete missing releases |
+| `scripts/publish.sh --retrofit` | record the completion manifest for releases published before manifests existed; cuts, moves and uploads nothing else |
 | `scripts/publish.sh --only vX.Y.Z` | publish one already-cut version (never cuts a new one) |
 | `scripts/publish.sh --no-publish` | cut, gate and push the refs, then stop |
 | `scripts/publish.sh --no-fetch` | do not touch the network; remote state is reported as unknown |
@@ -134,10 +135,35 @@ Staging lives at `dist/vX.Y.Z/` and survives a rerun:
 
 - staging and manifest agree → those exact bytes are reused (a rebuild is not
   guaranteed to produce the same zip);
-- staging is gone and the release already has assets → the run **fails**. A
-  rebuild could mix generations, so recovering the staged bytes (or cutting a new
-  version) is the only safe answer;
+- staging and manifest disagree while the release has assets → the run **fails**.
+  The staged bytes contradict immutable published ones, so recovering them (or
+  cutting a new version) is the only safe answer;
+- staging is gone and the release is already published → the **published bytes
+  are adopted**: they are downloaded into `dist/vX.Y.Z/`, every checksum file is
+  checked against the archive it is published next to, and the record is the one
+  already recorded (locally or on the forge) if it verifies against those bytes.
+  A rebuild is never passed off as the published artifact, because it cannot
+  reproduce it;
 - staging is gone and the release is confirmed empty → build fresh.
+
+### Releases that predate the manifest
+
+A release published before the manifest existed has its twelve assets and no
+completion record, so `--check` reports it as incomplete. `--retrofit` completes
+it without rebuilding: the published bytes are downloaded, each checksum is
+verified against its archive, and if no recorded manifest exists the record is
+written from those bytes with
+
+```json
+"provenance": "retrofit",
+"retrofit": { "observed_from": "published release assets", "note": "…" }
+```
+
+It claims no gate and no toolchain, because those facts are gone — the record
+attests the published set, not a build. An older record that stores the size
+under `bytes` is rewritten to the current `size` key with its values untouched;
+the readers accept both. The retrofit refuses a set that is missing an asset or
+carries one nothing accounts for, and it never touches refs or release notes.
 
 `dist/manifests/vX.Y.Z.json` is a copy of the published manifest, kept for local
 diagnosis. It is not the durability guarantee: the published one is.

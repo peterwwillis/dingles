@@ -11,6 +11,9 @@
 #   scripts/publish.sh --plan       print what would happen; changes nothing
 #   scripts/publish.sh --check      report pending work and drift (exit 0/1/2)
 #   scripts/publish.sh --repair     create missing tags, upload missing assets
+#   scripts/publish.sh --retrofit   record the completion manifest for releases
+#                                   published before manifests existed; nothing
+#                                   else is cut, moved or uploaded
 #   scripts/publish.sh --only vX.Y.Z  publish one already-cut version
 #   scripts/publish.sh --no-publish   cut, gate and push refs only
 #   scripts/publish.sh --no-fetch     inspect local refs only (remote is unknown)
@@ -52,7 +55,9 @@ NO_PUBLISH=0
 DIST="$(pwd)/dist"
 
 usage () {
-    sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    # Print the leading comment block only. A fixed line range leaked the
+    # `set -` line and the cd into --help as soon as the header grew.
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
 }
 
 while [ $# -gt 0 ]; do
@@ -60,6 +65,7 @@ while [ $# -gt 0 ]; do
         --plan)       ACTION=plan ;;
         --check)      ACTION=check ;;
         --repair)     ACTION=repair ;;
+        --retrofit)   ACTION=retrofit ;;
         --only)       ONLY="${2:?--only needs a version}" ; shift ;;
         --no-publish) NO_PUBLISH=1 ;;
         --no-fetch)   DO_FETCH=0 ;;
@@ -377,12 +383,45 @@ verify_stage () {
 }
 
 # manifest_rows <version> -> "name<TAB>size<TAB>sha256" for each recorded asset.
+#
+# A manifest written before the key was called `size` records the same number
+# under `bytes`; both are read so an older published record is still evidence.
 manifest_rows () {
     python3 - "$(manifest_path "$1")" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1]))
 for a in doc["assets"]:
-    print("%s\t%s\t%s" % (a["name"], a["size"], a["sha256"]))
+    size = a["size"] if "size" in a else a["bytes"]
+    print("%s\t%s\t%s" % (a["name"], size, a["sha256"]))
+PY
+}
+
+# normalise_manifest <path>
+#
+# Rewrites an adopted record in the current schema (`bytes` -> `size`) so every
+# published manifest reads the same way. The recorded values are not touched and
+# nothing is invented.
+normalise_manifest () {
+    python3 - "$1" <<'PY'
+import json, sys
+path = sys.argv[1]
+doc = json.load(open(path))
+changed = False
+assets = []
+for a in doc.get("assets", []):
+    if "size" not in a and "bytes" in a:
+        rebuilt = {}
+        for key, value in a.items():
+            rebuilt["size" if key == "bytes" else key] = value
+        a = rebuilt
+        changed = True
+    assets.append(a)
+if changed:
+    doc["assets"] = assets
+    with open(path, "w") as fh:
+        json.dump(doc, fh, indent=2, sort_keys=False)
+        fh.write("\n")
+print("normalised" if changed else "unchanged")
 PY
 }
 
@@ -405,6 +444,144 @@ for a in doc["assets"]:
 PY
 }
 
+# remote_set_is_expected <version>
+#
+# The forged set must be exactly the twelve archives and their checksums, plus
+# the manifest when it is already there. A record written from a set that is
+# missing an asset, or carrying one nothing accounts for, would describe
+# something the release does not carry.
+remote_set_is_expected () {
+    local version="$1" names name problem=""
+    local -A expected=()
+    names="$(pr_release_assets "$version" | cut -f1)"
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        expected["$name"]=1
+        pr_list_contains "$names" "$name" || problem+="missing $name; "
+    done < <(pr_expected_assets)
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        expected["$name"]=1
+    done < <(pr_manifest_asset)
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        [ -n "${expected[$name]:-}" ] || problem+="unexpected $name; "
+    done <<<"$names"
+    [ -z "$problem" ] || { printf '%s' "$problem" ; return 1 ; }
+    return 0
+}
+
+# seed_stage_from_remote <version>
+#
+# Downloads the published bytes into dist/vX.Y.Z/ and checks every checksum file
+# against the archive it is published next to. Used when the build that produced
+# them is gone: those bytes are the only truth left, so the record is written
+# from them instead of from a rebuild that cannot reproduce them.
+seed_stage_from_remote () {
+    local version="$1" stage name url reason
+    stage="$(stage_dir "$version")"
+    mkdir -p "$stage"
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        url="$(pr_asset_url "$version" "$name")"
+        pr_http_download "$url" "$stage/$name" ||
+            pr_die "Cannot download published $name of $version ($PR_HTTP_ERR)"
+        pr_say "  downloaded: $name"
+    done < <(pr_expected_assets)
+    while IFS= read -r name; do
+        case "$name" in *.sha256) ;; *) continue ;; esac
+        reason="$(pr_verify_checksum_file "$stage/$name" "$stage/${name%.sha256}")" ||
+            pr_die "$version: the published $name does not verify: $reason"
+    done < <(pr_expected_assets)
+}
+
+# write_observed_manifest <version> <commit>
+#
+# Records the bytes that are actually published. It invents nothing: no gate and
+# no toolchain are claimed, and `provenance` marks the record as taken from the
+# published set, so a reader can tell it apart from a build record.
+write_observed_manifest () {
+    local version="$1" commit="$2" stage
+    stage="$(stage_dir "$version")"
+    python3 - "$(manifest_path "$version")" "$version" "$commit" "$stage" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+path, version, commit, stage = sys.argv[1:5]
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+assets = [{"name": entry.name,
+           "size": entry.stat().st_size,
+           "sha256": sha256(entry)}
+          for entry in sorted(Path(stage).glob("dingles-*.zip*"))]
+assets.sort(key=lambda a: a["name"])
+if not assets:
+    print("no published artifacts in %s to record" % stage, file=sys.stderr)
+    sys.exit(1)
+
+doc = {
+    "version": version,
+    "commit": commit,
+    "provenance": "retrofit",
+    "retrofit": {
+        "observed_from": "published release assets",
+        "note": "taken from the published bytes; the build that produced them is "
+                "gone, so this record attests the published set and claims no build",
+    },
+    "assets": assets,
+}
+with open(path, "w") as fh:
+    json.dump(doc, fh, indent=2, sort_keys=False)
+    fh.write("\n")
+PY
+}
+
+# adopt_published_artifacts <version> <commit>
+#
+# Reconstructs the staging record for a release whose build is gone. The
+# published bytes are downloaded and hashed; the manifest is the one already
+# recorded (locally, or published) verified against those bytes, or a record
+# written from them and marked as a retrofit. It never papers over a mismatch.
+adopt_published_artifacts () {
+    local version="$1" commit="$2" recorded problem
+    recorded="$DIST/manifests/$version.json"
+
+    pr_release_state "$version"
+    [ "$PR_STATE" = present ] ||
+        pr_die "Cannot adopt the artifacts of $version: its release is ${PR_STATE}${PR_STATE_REASON:+ ($PR_STATE_REASON)}"
+    pr_say "The build for $version is gone and the release is published; adopting the published bytes"
+    problem="$(remote_set_is_expected "$version")" ||
+        pr_die "The published assets of $version are not the expected set: $problem"
+    seed_stage_from_remote "$version"
+
+    if [ ! -f "$(manifest_path "$version")" ] &&
+        pr_list_contains "$(pr_release_assets "$version" | cut -f1)" "$(pr_manifest_asset)"; then
+        pr_http_download "$(pr_asset_url "$version" "$(pr_manifest_asset)")" "$(manifest_path "$version")" ||
+            pr_die "Cannot download the published $(pr_manifest_asset) of $version ($PR_HTTP_ERR)"
+        pr_say "  using the manifest that is already published"
+    fi
+    if [ ! -f "$(manifest_path "$version")" ] && [ -f "$recorded" ]; then
+        cp "$recorded" "$(manifest_path "$version")"
+        pr_say "  reusing the build record at $recorded"
+    fi
+    if [ -f "$(manifest_path "$version")" ]; then
+        [ "$(normalise_manifest "$(manifest_path "$version")")" = normalised ] &&
+            pr_say "  rewrote the adopted record in the current schema (bytes -> size)"
+        problem="$(verify_stage "$version")" ||
+            pr_die "The recorded manifest of $version does not describe its published bytes: $problem"
+    else
+        write_observed_manifest "$version" "$commit"
+        pr_say "  wrote a record from the published bytes (provenance: retrofit)"
+        verify_stage "$version" >/dev/null ||
+            pr_die "Internal error: the record just written does not verify against its own bytes"
+    fi
+}
+
 # stage_for <version> <commit>
 #
 # Produces the version's artifacts from the exact candidate commit in a throwaway
@@ -413,8 +590,11 @@ PY
 # Resume rules:
 #   - staging and manifest exist and agree: reuse those bytes (a rebuild is not
 #     guaranteed to produce the same zip, so reusing is the strong option)
-#   - staging is gone and the remote already has assets: fail, because a rebuild
-#     could silently mix generations
+#   - staging and manifest disagree while the release has assets: fail, because
+#     the staged bytes contradict immutable published ones
+#   - staging is gone and the release is published: adopt the published bytes.
+#     A rebuild cannot reproduce a published zip, so a record written from one
+#     would misdescribe artifacts that can never be replaced
 #   - staging is gone and the remote is confirmed empty: build fresh
 stage_for () {
     local version="$1" commit="$2" stage
@@ -430,6 +610,11 @@ stage_for () {
             pr_die "Refusing to rebuild: $stage does not match $version's manifest and the release already has assets. Recover the staged bytes (or cut a new version); never mix artifact generations"
         fi
         rm -rf "$stage"
+    fi
+
+    if remote_has_any_asset "$version"; then
+        adopt_published_artifacts "$version" "$commit"
+        return 0
     fi
 
     rm -rf "$stage"
@@ -850,6 +1035,95 @@ do_repair () {
     pr_say "Repair complete"
 }
 
+# retrofit_version <version>
+#
+# Completes one published release. The artifacts are adopted from the forge
+# because the build is gone, the manifest is uploaded last if it is missing, and
+# the whole set is then re-read and verified by content. Refs and release notes
+# are not touched: a retrofit completes a record, it does not re-describe a
+# release. The expected set is checked first, so the only thing that can be
+# uploaded is the manifest itself.
+retrofit_version () {
+    local version="$1" commit id problem
+    pr_forge_init
+    commit="$(pr_tag_commit "$version" || true)"
+    [ -n "$commit" ] || pr_die "Tag $version does not exist locally"
+    [ -n "$(pr_remote_tag_commit "$version")" ] || pr_die "Tag $version is not on origin"
+
+    pr_step "Retrofitting $version"
+    pr_release_state "$version"
+    [ "$PR_STATE" = present ] ||
+        pr_die "Release $version is ${PR_STATE}${PR_STATE_REASON:+ ($PR_STATE_REASON)}; a retrofit only completes a published release"
+    id="$(pr_release_id "$version")"
+    problem="$(remote_set_is_expected "$version")" ||
+        pr_die "The published assets of $version are not the expected set: $problem"
+
+    stage_for "$version" "$commit"
+    upload_assets "$version" "$id"
+
+    pr_say "Verifying the complete published set ..."
+    problem="$(verify_remote_assets "$version" "$id")" ||
+        pr_die "Release $version did not verify: $problem"
+
+    mkdir -p "$DIST/manifests"
+    cp "$(manifest_path "$version")" "$DIST/manifests/$version.json"
+    pr_say "Manifest: $DIST/manifests/$version.json"
+    pr_say "Retrofitted $version: https://codeberg.org/$PR_OWNER/$PR_REPO/releases/tag/$version"
+}
+
+# do_retrofit: complete releases published before the manifest existed.
+#
+# It refuses to cut, move or publish anything else: the only write it makes to
+# the forge is a manifest, for a release that already exists and is fully
+# populated. Unknown remote state stops it, exactly as it stops a publication.
+do_retrofit () {
+    pr_forge_init
+    pr_require_clean_main
+    if [ "$DO_FETCH" = 1 ]; then
+        git fetch -q --prune --tags origin main || pr_die "Cannot fetch origin/main"
+    fi
+    pr_require_not_behind
+
+    audit_git
+    if [ "$DO_FETCH" = 1 ]; then
+        audit_tags
+        audit_candidates
+    fi
+    audit_baseline_tags
+    audit_suspicious_tags
+    if [ ${#DRIFT[@]} -gt 0 ]; then
+        printf 'Error: the history drifts from the changelog/tags:\n' >&2
+        printf '  %s\n' "${DRIFT[@]}" >&2
+        pr_die "Run scripts/publish.sh --repair first"
+    fi
+
+    pr_step "Checking the Codeberg token"
+    pr_token_init
+    pr_say "Token: ok"
+
+    audit_forge
+    if [ ${#UNKNOWN[@]} -gt 0 ]; then
+        printf 'Error: the forge state could not be determined, so nothing will be recorded:\n' >&2
+        printf '  %s\n' "${UNKNOWN[@]}" >&2
+        pr_die "Inspect the remote (or fix the token) and rerun"
+    fi
+    if [ ${#UNPUBLISHED[@]} -gt 0 ]; then
+        pr_die "Tags with no release at all: ${UNPUBLISHED[*]}; a retrofit completes a published release, so publish those first"
+    fi
+    if [ ${#INCOMPLETE[@]} -eq 0 ]; then
+        pr_say "Every published release carries its completion record; nothing to retrofit"
+        return 0
+    fi
+
+    pr_say "Retrofitting the completion record for: ${INCOMPLETE[*]}"
+    local version
+    for version in "${INCOMPLETE[@]}"; do
+        retrofit_version "$version"
+    done
+    pr_step "Done"
+    printf ' %s\n' "retrofitted ${INCOMPLETE[*]}"
+}
+
 do_publish () {
     pr_forge_init
     pr_require_clean_main
@@ -945,9 +1219,15 @@ do_publish () {
     printf ' %s\n' "${todo[@]}"
 }
 
-case "$ACTION" in
-    check)  do_check ;;
-    plan)   do_plan ;;
-    repair) do_repair ;;
-    publish) do_publish ;;
-esac
+# Only run an action when the script is executed. Sourcing it is how the helpers
+# are exercised without a forge: the library and the argument parsing load, and
+# nothing is published.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    case "$ACTION" in
+        check)    do_check ;;
+        plan)     do_plan ;;
+        repair)   do_repair ;;
+        retrofit) do_retrofit ;;
+        publish)  do_publish ;;
+    esac
+fi

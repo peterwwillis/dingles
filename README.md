@@ -949,7 +949,9 @@ Dingles uses conventional commits and a per-version workflow:
   completes a partly published release, and never publishes twice.
 - `--plan` previews (exit 2 when part of the plan is unknown), `--check` reports
   pending work with a documented 0/1/2 status, `--repair` fixes drift such as a
-  release commit whose tag is missing or a release missing assets.
+  release commit whose tag is missing or a release missing assets, and
+  `--retrofit` records the manifest for a release published before manifests
+  existed — from the bytes actually on the forge, never from a rebuild.
 - Published tags and assets are immutable: a mismatch is reported as drift, never
   force-pushed, moved or overwritten.
 - The lower-level `scripts/bump.sh` (cut only) and `scripts/release.sh vX.Y.Z`

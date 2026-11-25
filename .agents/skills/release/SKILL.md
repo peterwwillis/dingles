@@ -66,6 +66,11 @@ verify the whole set by content.
 
 - `scripts/publish.sh --repair` — create/push missing tags for existing release
   commits, and complete releases that are missing assets.
+- `scripts/publish.sh --retrofit` — complete a release published before the
+  manifest existed. The published bytes are downloaded and their checksums
+  verified; the record is the one already recorded if it verifies against them,
+  otherwise one written from those bytes with `"provenance": "retrofit"` (no
+  gate, no toolchain claimed). Refs and release notes are untouched.
 - `scripts/publish.sh --only vX.Y.Z` — publish one already-cut version; it never
   cuts a new one and refuses a tag that is not a release commit.
 - `scripts/publish.sh --no-publish` — cut, gate and push the refs, then stop.
@@ -81,6 +86,8 @@ leaves the candidate local; the rerun resumes it.
   `dingles-manifest.json` (published last)
 - `dist/manifests/vX.Y.Z.json` is the local copy of the published manifest; the
   published one is the durable record
+- A manifest whose assets carry `bytes` instead of `size` is an old record; the
+  readers accept both and `--retrofit` rewrites the key, never the values
 
 ## Gate and toolchain
 
