@@ -1250,7 +1250,12 @@ func printSyncNotes() {
 }
 
 func run() error {
-	defer printSyncNotes()
+	defer func() {
+		printSyncNotes()
+		if activeCLI != nil && !flagQuiet {
+			warnFindings(activeCLI.TakePendingFindings())
+		}
+	}()
 
 	// Every audit-log line names the build that wrote it. The 2026-11-11
 	// postmortem could not tell which binary had been installed, and it turned
@@ -1359,9 +1364,14 @@ func getCLI() (*commands.CLI, error) {
 		return nil, fmt.Errorf("failed to get working directory: %w", err)
 	}
 
-	repoRoot, err := git.FindRepoRoot(wd)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find git repository: %w", err)
+	repoRoot, findErr := git.FindRepoRoot(wd)
+	noRepo := findErr != nil
+	if noRepo {
+		// No git repository: current-mode storage is plain files under this
+		// directory and works without git (decision 32). Branch mode needs git,
+		// and git-backed options report that git is not available rather than
+		// every command failing here.
+		repoRoot = wd
 	}
 
 	dinglesPath := filepath.Join(repoRoot, dinglesDir)
@@ -1387,8 +1397,12 @@ func getCLI() (*commands.CLI, error) {
 		}
 	}
 
+	if noRepo && mode != types.ModeCurrent {
+		return nil, fmt.Errorf("storage mode %q needs a git repository: run inside a repository or switch with 'dingles init --mode current'", mode)
+	}
+
 	var gitClient *git.Git
-	if !flagNoGit {
+	if !flagNoGit && !noRepo {
 		gitClient, err = git.New(repoRoot)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create git client: %w", err)
@@ -1492,7 +1506,15 @@ func warnStorageDrift(cli *commands.CLI) {
 	// One line per warning: the routine per-command output is not the place for
 	// a full explanation. The meaning, cost and remedies live in `dingles
 	// status`, which the line points at.
-	for _, finding := range report.Warnings() {
+	warnFindings(report.Warnings())
+}
+
+// warnFindings prints findings on stderr in the one format the per-command
+// warnings use. It is shared by the pre-command storage-health check and by
+// findings about events of the command itself (a commit that had to restore
+// lost issue files), so both look the same to the reader.
+func warnFindings(findings []store.Finding) {
+	for _, finding := range findings {
 		warn("%s — see `dingles status` (code: %s)", finding.Message, finding.Code)
 	}
 }
@@ -1688,6 +1710,7 @@ func cmdInit() error {
 	// still an error.
 	configExists := fileExists(configFile)
 	modeWritten := false
+	previousMode := types.ModeCurrent
 
 	cfg := types.DefaultConfig()
 	switch {
@@ -1704,6 +1727,7 @@ func cmdInit() error {
 	case flagMode != "":
 		existing, loadErr := loadConfigFile(configFile)
 		if loadErr == nil {
+			previousMode = existing.StorageMode
 			if err := requireSupportedSchema(existing, configFile); err != nil {
 				return err
 			}
@@ -1823,6 +1847,11 @@ func cmdInit() error {
 			// discovered later.
 			info("Note: auto_commit is false, so a new ticket stays in that cache until you run `dingles sync` (or pass --commit/--sync).")
 		}
+	}
+
+	if modeWritten && previousMode != cfg.StorageMode {
+		warn("storage mode changed from %q to %q: tickets still in the other storage layout are hidden until you run `dingles doctor --fix`, which moves them into this store",
+			previousMode, cfg.StorageMode)
 	}
 
 	if flagAgents {

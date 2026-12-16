@@ -188,6 +188,10 @@ func (s *JSONLStore) Push() error {
 // Current storage mode has no automatic fetch, so it never has any.
 func (s *JSONLStore) SyncNotes() []string { return nil }
 
+// TakePendingFindings returns findings from the most recent writes.
+// Current-mode writes append to the event log and report no event findings.
+func (s *JSONLStore) TakePendingFindings() []Finding { return nil }
+
 // HasPendingChanges reports issue files on the working branch that are not
 // committed yet.
 func (s *JSONLStore) HasPendingChanges() (bool, error) {

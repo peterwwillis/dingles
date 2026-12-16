@@ -77,6 +77,7 @@ awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
 - [35. A commit says what it changed and keeps what it shrinks](0035-a-commit-states-its-delta-and-keeps-its-tip.md)
 - [36. Branch mode keeps a command log outside the issue cache](0036-branch-mode-keeps-a-command-log.md)
 - [37. Branch-mode reads compare content addresses and use a local parsed index](0037-content-address-reads-and-local-index-cache.md)
+- [38. The audit log can be disabled with `disable_audit_log`](0038-audit-log-can-be-disabled.md)
 
 ## History
 

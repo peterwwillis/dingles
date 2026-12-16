@@ -127,6 +127,17 @@ var findingMetaTable = map[FindingCode]findingMeta{
 		},
 		DocsRef: "CONFIG_REPAIRS.md",
 	},
+	FindingOtherModeTickets: {
+		Meaning:     "the other storage layout still holds tickets that the configured store does not have",
+		Consequence: "they are hidden from every view until they are moved, and deleting the old layout would lose them",
+		Actions: func(*types.Config) []Action {
+			return []Action{
+				{Label: "move the tickets into the configured store", Command: "dingles doctor --fix", Scope: ActionOneOff},
+				{Label: "or merge a whole branch instead", Command: "dingles merge", Scope: ActionOneOff},
+			}
+		},
+		DocsRef: "DESIGN.md",
+	},
 	FindingPendingChanges: {
 		Meaning:     "the issue working copy has changes that are not on its git home yet",
 		Consequence: "they exist only in your working tree: in branch mode that is .dingles/issues, which is gitignored and is deleted by `git clean -xdf`; in current mode they die with an abandoned checkout",
@@ -269,6 +280,7 @@ func AllFindingCodes() []FindingCode {
 		FindingMissingStorageBranch,
 		FindingStorageBranchHasCode,
 		FindingStrayEventLog,
+		FindingOtherModeTickets,
 		FindingPendingChanges,
 		FindingIncompleteWorkingCopy,
 		FindingRemoteDivergence,

@@ -103,6 +103,10 @@ type Config struct {
 	// so a downgrade still works; turn it on to make a repository refuse to run
 	// under a build older than the one that wrote its config.
 	FailOnNewerSchema bool `json:"fail_on_newer_schema"`
+	// DisableAuditLog turns off the branch-mode command log written to
+	// $(git dir)/dingles-audit.jsonl. The default keeps every store write
+	// logged, so the command that changed the store can always be traced.
+	DisableAuditLog bool `json:"disable_audit_log"`
 
 	// LegacyAutoSync records that the file carried the pre-2.1 `auto_sync` key
 	// with value true. It is never written back (hence the "-" tag): it is the
@@ -198,6 +202,8 @@ type rawConfig struct {
 
 	FailOnNewerSchema *bool `json:"fail_on_newer_schema"`
 
+	DisableAuditLog *bool `json:"disable_audit_log"`
+
 	Mode     string `json:"mode"`
 	AutoSync *bool  `json:"auto_sync"`
 }
@@ -241,6 +247,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 	if raw.FailOnNewerSchema != nil {
 		cfg.FailOnNewerSchema = *raw.FailOnNewerSchema
+	}
+	if raw.DisableAuditLog != nil {
+		cfg.DisableAuditLog = *raw.DisableAuditLog
 	}
 	// `auto_sync: true` meant "commit and push" when the key was documented, and
 	// `--sync` still means exactly that. This build keeps the narrower mapping
@@ -290,6 +299,10 @@ var configDocumentation = map[string]string{
 	"fail_on_newer_schema": `true makes a config file whose schema_version is newer than the ` +
 		`running dingles a fatal error instead of a warning. false (default) warns and carries ` +
 		`on, so an older binary still works on a repository a newer one set up.`,
+	"disable_audit_log": `true turns off the branch-mode command log ` +
+		`($(git dir)/dingles-audit.jsonl), which appends one JSON line for every store write so ` +
+		`the command that changed a ticket can always be traced. false (default) keeps the log on. ` +
+		`It is local only, never pushed, and never affects ticket storage.`,
 }
 
 type documentedConfig struct {
@@ -304,6 +317,8 @@ type documentedConfig struct {
 	AllowDanglingRefs bool `json:"allow_dangling_refs"`
 
 	FailOnNewerSchema bool `json:"fail_on_newer_schema"`
+
+	DisableAuditLog bool `json:"disable_audit_log"`
 }
 
 // DocumentedJSON renders the config file: live values plus an inline
@@ -330,6 +345,8 @@ func (c *Config) DocumentedJSON() ([]byte, error) {
 		AllowDanglingRefs: cfg.AllowDanglingRefs,
 
 		FailOnNewerSchema: cfg.FailOnNewerSchema,
+
+		DisableAuditLog: cfg.DisableAuditLog,
 	}
 
 	data, err := json.MarshalIndent(doc, "", "  ")
@@ -397,6 +414,7 @@ func ConfigSchema() []ConfigKeyDoc {
 		{Name: "auto_push", Type: "bool", Default: "false", Meaning: configDocumentation["auto_push"]},
 		{Name: "allow_dangling_refs", Type: "bool", Default: "false", Meaning: configDocumentation["allow_dangling_refs"]},
 		{Name: "fail_on_newer_schema", Type: "bool", Default: "false", Meaning: configDocumentation["fail_on_newer_schema"]},
+		{Name: "disable_audit_log", Type: "bool", Default: "false", Meaning: configDocumentation["disable_audit_log"]},
 	}
 }
 
@@ -544,6 +562,7 @@ func UpgradeConfigJSON(data []byte) ([]byte, ConfigUpgrade, error) {
 		"auto_push":            cfg.AutoPush,
 		"allow_dangling_refs":  cfg.AllowDanglingRefs,
 		"fail_on_newer_schema": cfg.FailOnNewerSchema,
+		"disable_audit_log":    cfg.DisableAuditLog,
 	}
 	sets := map[string]any{}
 	for _, key := range ConfigSchema() {

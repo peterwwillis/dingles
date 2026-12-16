@@ -330,10 +330,16 @@ func TestCommitRestoresIssuesLostFromWorkingCopy(t *testing.T) {
 		t.Errorf("lost issue file was not restored to the working copy: %v", err)
 	}
 
-	// The repair is reported rather than done in silence.
-	restored := strings.Join(s.Problems(), "\n")
-	if !strings.Contains(restored, victim.ID) && !strings.Contains(restored, "restored") {
-		t.Errorf("restoring a lost issue was not reported through Problems(): %q", restored)
+	// The repair is reported rather than done in silence: it is a finding about
+	// this commit, so the CLI drains and prints it as the usual warning.
+	restored := false
+	for _, finding := range s.TakePendingFindings() {
+		if finding.Code == FindingIncompleteWorkingCopy && strings.Contains(finding.Message, "restored") {
+			restored = true
+		}
+	}
+	if !restored {
+		t.Errorf("restoring a lost issue was not reported as a finding about the commit")
 	}
 }
 

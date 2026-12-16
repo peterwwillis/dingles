@@ -173,8 +173,8 @@ func TestBranchStoreKeepsAnAuditLog(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("expected commit, remove and commit in the audit log, got %d line(s):\n%s", len(lines), data)
+	if len(lines) != 4 {
+		t.Fatalf("expected write, commit, remove and commit in the audit log, got %d line(s):\n%s", len(lines), data)
 	}
 
 	entries := make([]audit.Entry, 0, len(lines))
@@ -186,27 +186,62 @@ func TestBranchStoreKeepsAnAuditLog(t *testing.T) {
 		entries = append(entries, entry)
 	}
 
-	events := []string{entries[0].Event, entries[1].Event, entries[2].Event}
-	if got := strings.Join(events, ","); got != "commit,remove,commit" {
-		t.Errorf("audit log records %s, want commit,remove,commit", got)
+	events := []string{entries[0].Event, entries[1].Event, entries[2].Event, entries[3].Event}
+	if got := strings.Join(events, ","); got != "write,commit,remove,commit" {
+		t.Errorf("audit log records %s, want write,commit,remove,commit", got)
 	}
 	for _, entry := range entries {
 		if entry.Time == "" || entry.PID == 0 || len(entry.Argv) == 0 || entry.Dir == "" {
 			t.Errorf("audit entry is missing who/when/where: %+v", entry)
 		}
 	}
-	if !strings.Contains(entries[0].Detail, "added 1, removed 0") {
-		t.Errorf("the create commit's audit detail lost its counts: %q", entries[0].Detail)
+	if !strings.Contains(entries[0].Detail, issue.ID) {
+		t.Errorf("the write entry does not name the ticket: %q", entries[0].Detail)
 	}
-	if !strings.Contains(entries[1].Detail, issue.ID) {
-		t.Errorf("the removal entry does not name the ticket: %q", entries[1].Detail)
+	if !strings.Contains(entries[1].Detail, "added 1, removed 0") {
+		t.Errorf("the create commit's audit detail lost its counts: %q", entries[1].Detail)
 	}
-	if !strings.Contains(entries[2].Detail, "removed 1") || !strings.Contains(entries[2].Detail, "refs/dingles/backup/") {
-		t.Errorf("the delete commit's audit detail lost its counts or backup ref: %q", entries[2].Detail)
+	if !strings.Contains(entries[2].Detail, issue.ID) {
+		t.Errorf("the removal entry does not name the ticket: %q", entries[2].Detail)
+	}
+	if !strings.Contains(entries[3].Detail, "removed 1") || !strings.Contains(entries[3].Detail, "refs/dingles/backup/") {
+		t.Errorf("the delete commit's audit detail lost its counts or backup ref: %q", entries[3].Detail)
 	}
 
 	// It lives in the git directory, which `git clean -xdf` does not touch.
 	if _, err := os.Stat(filepath.Join(repo, ".dingles", audit.File)); !os.IsNotExist(err) {
 		t.Errorf("the audit log must not live in the issue working copy")
+	}
+}
+
+// TestAuditLogCanBeDisabled verifies the config opt-out: with
+// disable_audit_log true no audit file is written, while ticket writes still
+// succeed.
+func TestAuditLogCanBeDisabled(t *testing.T) {
+	repo := gitRepo(t)
+	s, gitClient := newGitBackedStore(t, repo)
+
+	cfg, err := s.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DisableAuditLog = true
+	if err := s.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.CreateIssue("No audit", "", types.TypeTask, types.PriorityP3, "", "", nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Commit("dingles: create issue"); err != nil {
+		t.Fatal(err)
+	}
+
+	gitDir, err := gitClient.GitDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, audit.File)); !os.IsNotExist(err) {
+		t.Errorf("disable_audit_log did not stop the audit log from being written")
 	}
 }

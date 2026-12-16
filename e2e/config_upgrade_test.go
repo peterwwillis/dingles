@@ -46,7 +46,8 @@ func TestDinglesE2E_ConfigSchemaAndCheck(t *testing.T) {
 	schema := r.mustRun("config", "--schema")
 	for _, key := range []string{
 		"schema_version", "storage_mode", "issues_branch", "auto_commit",
-		"auto_fetch", "auto_push", "allow_dangling_refs", "fail_on_newer_schema",
+		"auto_fetch", "auto_push", "allow_dangling_refs", "disable_audit_log",
+		"fail_on_newer_schema",
 	} {
 		if !strings.Contains(schema, key) {
 			t.Errorf("schema does not document %q:\n%s", key, schema)
@@ -74,8 +75,8 @@ func TestDinglesE2E_ConfigSchemaAndCheck(t *testing.T) {
 	if err := json.Unmarshal([]byte(res.out), &schemaDoc); err != nil {
 		t.Fatalf("schema JSON is invalid: %v\n%s", err, res.out)
 	}
-	if len(schemaDoc.Keys) != 8 {
-		t.Errorf("schema has %d keys, want 8", len(schemaDoc.Keys))
+	if len(schemaDoc.Keys) != 9 {
+		t.Errorf("schema has %d keys, want 9", len(schemaDoc.Keys))
 	}
 
 	// A current file matches.

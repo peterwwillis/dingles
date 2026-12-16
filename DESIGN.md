@@ -94,11 +94,14 @@ How it works:
   one commit after the damage, and a ref is cheap next to that.
 - Branch mode keeps a command log (`internal/audit`) at
   `$(git rev-parse --git-dir)/dingles-audit.jsonl`, one JSON line per store
-  write (time, argv, directory, pid, build, event, detail). It lives in the git
+  write (time, argv, directory, pid, build, event, detail). Every write is
+  logged: `write` (ticket file written), `remove`, `commit`, `refresh`,
+  `merge`, `repair`. It lives in the git
   directory because the thing it explains — the issue cache — is the thing a
   `git clean -xdf` deletes; a log inside the artifact it describes would be
   worthless in exactly the incident it exists for. It records commands, not
-  ticket content, and a failure to write it never fails the command.
+  ticket content, and a failure to write it never fails the command. Setting
+  `disable_audit_log: true` turns it off (ADR 38).
 - `--commit` / `auto_commit` writes the working copy to the storage branch with
   git plumbing: a throwaway index (`GIT_INDEX_FILE`), `git write-tree`,
   `git commit-tree` and `git update-ref`. The branch is never checked out, so
@@ -165,13 +168,14 @@ JSON.
 
 ```json
 {
-  "_documentation": { "schema_version": "...", "storage_mode": "...", "issues_branch": "...", "auto_commit": "...", "auto_fetch": "...", "auto_push": "...", "fail_on_newer_schema": "..." },
+  "_documentation": { "schema_version": "...", "storage_mode": "...", "issues_branch": "...", "auto_commit": "...", "auto_fetch": "...", "auto_push": "...", "disable_audit_log": "...", "fail_on_newer_schema": "..." },
   "schema_version": 2,
   "storage_mode": "current",
   "issues_branch": "issues",
   "auto_commit": false,
   "auto_fetch": false,
   "auto_push": false,
+  "disable_audit_log": false,
   "fail_on_newer_schema": false
 }
 ```
@@ -184,6 +188,7 @@ JSON.
 | `auto_commit` | `false` (`true` on a brand-new branch-mode repository) | Commit after every mutating command. Branch mode defaults to committing because the issue files there are a gitignored cache; current mode defaults to leaving them to the working-tree commit the user already makes |
 | `auto_fetch` | `false` | Fetch + refresh before every command |
 | `auto_push` | `false` | Push after committing |
+| `disable_audit_log` | `false` | `true` turns off the branch-mode command log (`dingles-audit.jsonl`); ticket storage is unaffected |
 | `fail_on_newer_schema` | `false` | `true` makes a `schema_version` newer than this build a fatal error instead of a warning |
 
 Pre-2.1 config files (`"mode"`, `"auto_sync"`) are decoded by
@@ -420,7 +425,7 @@ storage branch, not data of its own.** Everything else follows from it — the
 working copy is ignored by git, never committed to a code branch, and refreshed
 from the branch before each command.
 
-Fifteen conditions can break that invariant, and they can do it silently: one real
+Sixteen conditions can break that invariant, and they can do it silently: one real
 repository ran for months with branch mode active, the storage branch correct,
 and 115 issue files committed to code branches with nothing in `.gitignore` to
 stop the next `git add -A`. The CLI said nothing, because nothing checked.
@@ -438,6 +443,7 @@ only one answer.
 | `schema-ahead` | warning | `config.json` was written by a newer dingles: this build may ignore options it does not know, and must never rewrite the file |
 | `missing-storage-branch` | warning | branch mode configured, storage branch absent: issues exist only locally |
 | `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
+| `other-mode-tickets` | warning | tickets exist in the other storage layout (`.dingles/events.jsonl` in branch mode, `.dingles/issues/` in current mode) that this store does not have; `doctor --fix` moves them across |
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
 | `pending-issue-changes` | info | the working copy has changes not on the storage branch. In branch mode these exist only in the gitignored cache; `dingles sync` or `dingles doctor --fix` commits them |
 | `incomplete-issue-working-copy` | warning | the working copy is missing issue files the storage branch still has; the next `--commit` restores them instead of deleting those tickets, and `doctor --fix` rebuilds them |
