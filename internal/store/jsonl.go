@@ -188,6 +188,10 @@ func (s *JSONLStore) Push() error {
 // Current storage mode has no automatic fetch, so it never has any.
 func (s *JSONLStore) SyncNotes() []string { return nil }
 
+// TakePendingFindings returns findings from the most recent writes.
+// Current-mode writes append to the event log and report no event findings.
+func (s *JSONLStore) TakePendingFindings() []Finding { return nil }
+
 // HasPendingChanges reports issue files on the working branch that are not
 // committed yet.
 func (s *JSONLStore) HasPendingChanges() (bool, error) {
@@ -497,17 +501,13 @@ func (s *JSONLStore) ClaimIssueWithComment(id, assignee, comment, author string,
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot claim closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
+	// Closed is a state, not a lock (decision 21): claim is assign-to-self plus
+	// update --status in_progress (decision 14), so it moves a closed ticket
+	// back to in_progress like any other status transition and clears the close
+	// metadata on the way.
 	issue.Assignee = assignee
-	issue.Status = types.StatusInProgress
+	inProgress := types.StatusInProgress
+	applyStatusFields(issue, &inProgress, "")
 	if comment != "" {
 		issue.Comments = append(issue.Comments, types.Comment{
 			ID:        types.GenerateCommentID(id, comment),

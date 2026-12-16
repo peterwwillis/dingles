@@ -57,6 +57,20 @@ type BranchStore struct {
 	// because sharing did: the issue change is already stored locally, so the
 	// note explains what did not happen and how to retry.
 	syncNotes []string
+
+	// pendingFindings holds findings about events of the writes this process
+	// performed (a commit that restored lost issue files). They are drained by
+	// the CLI after the command's output so a repairing commit never looks
+	// clean; they are not current-state conditions Health can observe later.
+	pendingFindings []Finding
+}
+
+// TakePendingFindings returns and clears the findings produced by writes in
+// this process.
+func (s *BranchStore) TakePendingFindings() []Finding {
+	pending := s.pendingFindings
+	s.pendingFindings = nil
+	return pending
 }
 
 // noteSync records a non-fatal message about automatic remote work.
@@ -574,9 +588,13 @@ func (s *BranchStore) Commit(message string) error {
 		return err
 	}
 	if len(restored) > 0 {
-		s.recordProblem(
-			"restored %s missing from the issue working copy using the %q branch; committing the working copy as it was would have deleted them",
-			pluralCount(len(restored), "issue file"), s.issuesBranch)
+		s.pendingFindings = append(s.pendingFindings, Finding{
+			Code:     FindingIncompleteWorkingCopy,
+			Severity: SeverityWarning,
+			Message: fmt.Sprintf("restored %s the working copy had lost from the %q branch; committing the working copy as it was would have deleted them",
+				pluralCount(len(restored), "issue file"), s.issuesBranch),
+			Repair: "confirm the working copy matches the branch with `dingles status`",
+		})
 	}
 	if _, err := os.Stat(s.issuesPath); os.IsNotExist(err) {
 		return nil
@@ -687,6 +705,9 @@ func commitAuditDetail(added, removed, restored int, backupRef string) string {
 // explains the store, it is not the store.
 func (s *BranchStore) recordAudit(event, detail string) {
 	if s.git == nil {
+		return
+	}
+	if cfg, err := s.Config(); err == nil && cfg.DisableAuditLog {
 		return
 	}
 	gitDir, err := s.git.GitDir()
@@ -1153,17 +1174,13 @@ func (s *BranchStore) ClaimIssueWithComment(id, assignee, comment, author string
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot claim closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
+	// Closed is a state, not a lock (decision 21): claim is assign-to-self plus
+	// update --status in_progress (decision 14), so it moves a closed ticket
+	// back to in_progress like any other status transition and clears the close
+	// metadata on the way.
 	issue.Assignee = assignee
-	issue.Status = types.StatusInProgress
+	inProgress := types.StatusInProgress
+	applyStatusFields(issue, &inProgress, "")
 	if comment != "" {
 		issue.Comments = append(issue.Comments, types.Comment{
 			ID:        types.GenerateCommentID(id, comment),
@@ -1460,6 +1477,7 @@ func (s *BranchStore) writeIssue(issue *types.Issue) error {
 		return fmt.Errorf("failed to write issue file: %w", err)
 	}
 
+	s.recordAudit("write", fmt.Sprintf("%s v%d %s", issue.ID, issue.Version, issue.Status))
 	return nil
 }
 

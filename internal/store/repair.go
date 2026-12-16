@@ -83,8 +83,17 @@ func (s *BranchStore) Repair(opts RepairOptions) (RepairReport, error) {
 		byCode[finding.Code] = true
 	}
 
+	// Move tickets stranded in the other storage layout first: the stray-event-log
+	// repair removes the old event log, so importing has to happen before it.
+	if byCode[FindingOtherModeTickets] {
+		report.Results = append(report.Results, s.repairOtherModeTickets())
+	}
+
 	referencesRepaired := false
 	for _, finding := range health.Findings {
+		if finding.Code == FindingOtherModeTickets {
+			continue
+		}
 		switch finding.Code {
 		case FindingTrackedIssueCache:
 			report.Results = append(report.Results, s.repairTrackedCache())
@@ -273,6 +282,26 @@ func (s *BranchStore) repairIgnoreEntries() RepairResult {
 func (s *BranchStore) repairStrayEventLog() RepairResult {
 	result := RepairResult{Code: FindingStrayEventLog}
 
+	// Never remove an event log that still holds tickets the branch store does
+	// not have: the move repair runs first, and a stuck or conflicting ticket
+	// must keep the file rather than lose the only copy.
+	if data, readErr := os.ReadFile(s.eventsPath()); readErr == nil {
+		if src, problems, convErr := collectedIssues(map[string][]byte{"events.jsonl": data}); convErr == nil {
+			if existing, listErr := s.listIssuesNoRefresh(); listErr == nil {
+				missing, conflicts := strandedTickets(src, existing)
+				if len(missing) > 0 || len(conflicts) > 0 || len(problems) > 0 {
+					result.Skipped = true
+					if n := len(missing) + len(conflicts); n > 0 {
+						result.Action = fmt.Sprintf("left .dingles/events.jsonl in place: it still holds %s that did not move into the branch store", pluralCount(n, "ticket"))
+					} else {
+						result.Action = "left .dingles/events.jsonl in place: it could not be read cleanly"
+					}
+					return result
+				}
+			}
+		}
+	}
+
 	eventsPath := s.eventsPath()
 	if rel := s.relToRepo(eventsPath); rel != "" {
 		tracked, err := s.git.TrackedPaths(rel)
@@ -358,7 +387,15 @@ func (s *JSONLStore) Repair(opts RepairOptions) (RepairReport, error) {
 		return report, err
 	}
 	referencesRepaired := false
+	otherTicketsMoved := false
 	for _, finding := range health.Findings {
+		if finding.Code == FindingOtherModeTickets {
+			if !otherTicketsMoved {
+				otherTicketsMoved = true
+				report.Results = append(report.Results, s.repairOtherModeTickets())
+			}
+			continue
+		}
 		switch finding.Code {
 		case FindingLegacyConfig, FindingSchemaAhead:
 			report.Results = append(report.Results, RepairResult{

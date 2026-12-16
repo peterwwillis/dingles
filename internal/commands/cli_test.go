@@ -345,18 +345,26 @@ func TestCLI_Claim_WithComment_ClosedIssue(t *testing.T) {
 	created, _ := cli.Create("Claim Closed Comment", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
 	closeNow(t, cli, created.ID, "done")
 
-	_, err := cli.Claim(created.ID, "charlie", "should not land", "alice", false, false)
-	if err == nil {
-		t.Fatal("expected error claiming closed issue with comment")
+	claimed, err := cli.Claim(created.ID, "charlie", "picking it back up", "alice", false, false)
+	if err != nil {
+		t.Fatalf("claiming a closed issue should succeed (decision 21): %v", err)
+	}
+	if claimed.Status != types.StatusInProgress || claimed.Assignee != "charlie" {
+		t.Fatalf("claim state wrong: assignee=%q status=%s", claimed.Assignee, claimed.Status)
+	}
+	if claimed.ClosedAt != nil || claimed.ClosedReason != "" {
+		t.Errorf("claim must clear close metadata: closed_at=%v closed_reason=%q", claimed.ClosedAt, claimed.ClosedReason)
 	}
 
-	// All-or-nothing: claim failed, so the comment must not have landed.
 	fresh, err := cli.GetIssue(created.ID)
 	if err != nil {
 		t.Fatalf("reload failed: %v", err)
 	}
-	if len(fresh.Comments) != 0 {
-		t.Errorf("comment must not be applied when claim fails, got %d", len(fresh.Comments))
+	if len(fresh.Comments) != 1 || fresh.Comments[0].Body != "picking it back up" {
+		t.Errorf("claim comment was not persisted: %+v", fresh.Comments)
+	}
+	if fresh.Status != types.StatusInProgress {
+		t.Errorf("status = %s, want in_progress", fresh.Status)
 	}
 }
 

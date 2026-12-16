@@ -1137,8 +1137,9 @@ Example:
 	case "compact":
 		fmt.Print(`Usage: dingles compact [options]
 
-Compact the events file by removing closed issues. This keeps the
-events file lean while preserving all open issues.
+Remove closed issues from issue storage. In current mode this compacts the
+event log while preserving every open issue; in branch mode it removes the
+closed ticket files.
 
 Compacting follows the same reference discipline delete does (decision 23): a
 closed ticket that an open ticket still depends on, or names as its parent, is
@@ -1249,7 +1250,12 @@ func printSyncNotes() {
 }
 
 func run() error {
-	defer printSyncNotes()
+	defer func() {
+		printSyncNotes()
+		if activeCLI != nil && !flagQuiet {
+			warnFindings(activeCLI.TakePendingFindings())
+		}
+	}()
 
 	// Every audit-log line names the build that wrote it. The 2026-11-11
 	// postmortem could not tell which binary had been installed, and it turned
@@ -1358,9 +1364,14 @@ func getCLI() (*commands.CLI, error) {
 		return nil, fmt.Errorf("failed to get working directory: %w", err)
 	}
 
-	repoRoot, err := git.FindRepoRoot(wd)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find git repository: %w", err)
+	repoRoot, findErr := git.FindRepoRoot(wd)
+	noRepo := findErr != nil
+	if noRepo {
+		// No git repository: current-mode storage is plain files under this
+		// directory and works without git (decision 32). Branch mode needs git,
+		// and git-backed options report that git is not available rather than
+		// every command failing here.
+		repoRoot = wd
 	}
 
 	dinglesPath := filepath.Join(repoRoot, dinglesDir)
@@ -1386,8 +1397,12 @@ func getCLI() (*commands.CLI, error) {
 		}
 	}
 
+	if noRepo && mode != types.ModeCurrent {
+		return nil, fmt.Errorf("storage mode %q needs a git repository: run inside a repository or switch with 'dingles init --mode current'", mode)
+	}
+
 	var gitClient *git.Git
-	if !flagNoGit {
+	if !flagNoGit && !noRepo {
 		gitClient, err = git.New(repoRoot)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create git client: %w", err)
@@ -1491,7 +1506,15 @@ func warnStorageDrift(cli *commands.CLI) {
 	// One line per warning: the routine per-command output is not the place for
 	// a full explanation. The meaning, cost and remedies live in `dingles
 	// status`, which the line points at.
-	for _, finding := range report.Warnings() {
+	warnFindings(report.Warnings())
+}
+
+// warnFindings prints findings on stderr in the one format the per-command
+// warnings use. It is shared by the pre-command storage-health check and by
+// findings about events of the command itself (a commit that had to restore
+// lost issue files), so both look the same to the reader.
+func warnFindings(findings []store.Finding) {
+	for _, finding := range findings {
 		warn("%s — see `dingles status` (code: %s)", finding.Message, finding.Code)
 	}
 }
@@ -1687,6 +1710,7 @@ func cmdInit() error {
 	// still an error.
 	configExists := fileExists(configFile)
 	modeWritten := false
+	previousMode := types.ModeCurrent
 
 	cfg := types.DefaultConfig()
 	switch {
@@ -1703,6 +1727,7 @@ func cmdInit() error {
 	case flagMode != "":
 		existing, loadErr := loadConfigFile(configFile)
 		if loadErr == nil {
+			previousMode = existing.StorageMode
 			if err := requireSupportedSchema(existing, configFile); err != nil {
 				return err
 			}
@@ -1822,6 +1847,11 @@ func cmdInit() error {
 			// discovered later.
 			info("Note: auto_commit is false, so a new ticket stays in that cache until you run `dingles sync` (or pass --commit/--sync).")
 		}
+	}
+
+	if modeWritten && previousMode != cfg.StorageMode {
+		warn("storage mode changed from %q to %q: tickets still in the other storage layout are hidden until you run `dingles doctor --fix`, which moves them into this store",
+			previousMode, cfg.StorageMode)
 	}
 
 	if flagAgents {
@@ -2466,45 +2496,89 @@ func cmdUpdate() error {
 			return err
 		}
 
-		// The form starts as the issue's current state, so a field is only
-		// sent when it actually differs. An untouched form is therefore a
-		// no-op rather than a version bump with identical content.
+		// The form starts from the issue's current state with any field flags
+		// already applied (decision 7), so a flag seeds the editor form instead
+		// of fighting it. A field is only sent when the result actually differs
+		// from the current ticket; an untouched form is therefore a no-op
+		// rather than a version bump with identical content.
+		seedTitle := existing.Title
+		if flagWasSet(flagUpdate, "title") {
+			seedTitle = flagTitle
+		}
+		seedDescription := existing.Description
+		if flagClearDescription {
+			seedDescription = ""
+		} else if flagWasSet(flagUpdate, "description") || flagWasSet(flagUpdate, "from-file") {
+			seedDescription = flagDescription
+		}
+		seedType := string(existing.Type)
+		if flagWasSet(flagUpdate, "type") {
+			seedType = flagType
+		}
+		seedAssignee := existing.Assignee
+		if flagWasSet(flagUpdate, "assignee") {
+			seedAssignee = flagAssignee
+		}
+		seedParent := existing.Parent
+		if flagClearParent {
+			seedParent = ""
+		} else if flagWasSet(flagUpdate, "parent") {
+			seedParent = flagParent
+		}
+		seedPriority := int(existing.Priority)
+		if flagWasSet(flagUpdate, "priority") {
+			seedPriority = flagPriority
+		}
+		seedDeps := existing.DependsOn
+		if dependsOn != nil {
+			seedDeps = dependsOn
+		}
+		seedTags := existing.Tags
+		if flagWasSet(flagUpdate, "tags") {
+			seedTags = splitCSV(flagTags)
+		}
+
 		title, issueType, assignee, parent, description, priority, deps, tags2, editComment, err := parseIssueFromEditor(
-			existing.Title, existing.Description, string(existing.Type), existing.Assignee, existing.Parent, int(existing.Priority), existing.DependsOn, existing.Tags,
+			seedTitle, seedDescription, seedType, seedAssignee, seedParent, seedPriority, seedDeps, seedTags,
 		)
 		if err != nil {
 			return err
 		}
 
-		if title != existing.Title {
+		// Compare with what the form was seeded with: a value the user edited
+		// in the form wins, and an untouched section leaves the flag value (or
+		// the stored value when there was no flag) in place.
+		if title != seedTitle {
 			flagTitle = title
 		}
-		if description != existing.Description {
+		if description != seedDescription {
 			flagDescription = description
 			descriptionCleared = description == ""
+			flagClearDescription = false
 		}
-		if assignee != existing.Assignee {
+		if assignee != seedAssignee {
 			flagAssignee = assignee
 		}
-		if parent != existing.Parent {
+		if parent != seedParent {
 			flagParent = parent
 			parentCleared = parent == ""
+			flagClearParent = false
 		}
-		if issueType != string(existing.Type) {
+		if issueType != seedType {
 			flagType = issueType
 		}
-		if priority != int(existing.Priority) {
+		if priority != seedPriority {
 			flagPriority = priority
 			priorityPtr = &flagPriority
 		}
-		if !slices.Equal(deps, existing.DependsOn) {
+		if !slices.Equal(deps, seedDeps) {
 			// An empty (but non-nil) slice clears the dependency list.
 			dependsOn = deps
 			if dependsOn == nil {
 				dependsOn = []string{}
 			}
 		}
-		if !slices.Equal(tags2, existing.Tags) {
+		if !slices.Equal(tags2, seedTags) {
 			// Emptying the tags field has to reach the store even though the
 			// joined form is "": that string is what --tags would carry, and
 			// tagsEdited is what says the user meant it.
@@ -3579,7 +3653,14 @@ func cmdHooks() error {
 		info("Installed shared hooks to .dingles-hooks/ (git hooksPath already set)")
 		info("Commit the hooks: git add .dingles-hooks/ && git commit -m 'Add dingles git hooks'")
 	} else {
-		hooksDir := filepath.Join(repoRoot, ".git", "hooks")
+		gitClient, err := git.New(repoRoot)
+		if err != nil {
+			return fmt.Errorf("failed to create git client: %w", err)
+		}
+		hooksDir, err := gitClient.HooksDir()
+		if err != nil {
+			return err
+		}
 		verbose("Installing hooks to %s", hooksDir)
 
 		files := []string{"pre-commit", "pre-push", "post-merge"}
@@ -3592,7 +3673,7 @@ func cmdHooks() error {
 			}
 		}
 
-		info("Installed hooks to .git/hooks/")
+		info("Installed hooks to %s", hooksDir)
 	}
 
 	return nil

@@ -51,6 +51,10 @@ const (
 	// FindingStrayEventLog: branch mode does not use the issue event log, but
 	// one is present (left over from current mode).
 	FindingStrayEventLog FindingCode = "stray-event-log"
+	// FindingOtherModeTickets: tickets exist in the storage layout the
+	// configured mode does not use, so this store cannot show them until
+	// `doctor --fix` moves them across (decision 32).
+	FindingOtherModeTickets FindingCode = "other-mode-tickets"
 	// FindingPendingChanges: the working copy differs from the storage branch.
 	FindingPendingChanges FindingCode = "pending-issue-changes"
 	// FindingIncompleteWorkingCopy: the storage branch holds issues the working
@@ -160,6 +164,7 @@ func (s *BranchStore) Health() (HealthReport, error) {
 	}
 	report.Findings = append(report.Findings, dataFindings(s.Problems())...)
 	report.Findings = append(report.Findings, issueFindings(issues)...)
+	report.Findings = append(report.Findings, s.otherModeFindings(issues)...)
 	report.decorate(cfg)
 	return report, nil
 }
@@ -367,6 +372,7 @@ func (s *JSONLStore) Health() (HealthReport, error) {
 	}
 	report.Findings = append(report.Findings, dataFindings(s.Problems())...)
 	report.Findings = append(report.Findings, issueFindings(issues)...)
+	report.Findings = append(report.Findings, s.otherModeFindings(issues)...)
 	report.decorate(cfg)
 	return report, nil
 }

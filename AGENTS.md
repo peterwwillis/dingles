@@ -35,6 +35,31 @@ repairs it, and `dingles status` reports it.
 <!-- END DINGLES INTEGRATION -->
 
 
+## Design Decisions (ADRs)
+
+Record every new design decision as an ADR in `docs/adrs/`: one decision per
+file, continuing the numbering (`NNNN-<slug>.md`). Open each file with YAML
+frontmatter containing a `summary` of the decision, add it to the index in
+`docs/adrs/README.md`, and refer to the decision by its number in docs, code
+comments and tickets.
+
+**Read a decision in full before you make or change a design that depends on
+it.** The summaries are an index only: never design from a summary alone.
+To list every decision with its summary, run:
+
+```bash
+awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
+```
+
+Then read the whole ADR files you rely on before making or changing the design.
+
+After creating a new ADR, update `DESIGN.md` to match it, so the design
+document never trails the recorded decisions.
+
+When a new ADR conflicts with an older ADR, the new ADR must say why the older
+ADR's rule does not apply; the older ADR does not need to be changed.
+
+
 ## Development Practices
 
 ### Running Tests

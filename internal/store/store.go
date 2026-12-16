@@ -75,6 +75,12 @@ type Store interface {
 	// failures never fail a command: the local issue change is already
 	// stored, and only sharing it did not happen.
 	SyncNotes() []string
+	// TakePendingFindings returns findings about events of the most recent
+	// writes (a commit that restored lost issue files) and clears them. They
+	// describe what the command just did rather than a condition Health can see
+	// later, so the caller renders them through the usual finding warning after
+	// the command's own output.
+	TakePendingFindings() []Finding
 
 	Config() (*types.Config, error)
 	SetConfig(*types.Config) error

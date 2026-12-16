@@ -164,3 +164,84 @@ func TestDinglesE2E_InstalledHookIsAShim(t *testing.T) {
 		t.Errorf("installed pre-push hook is not the shim:\n%s", installed)
 	}
 }
+
+// TestDinglesE2E_HooksUseGitReportedDirectory verifies 'dingles hooks' installs
+// into the directory git reports (git rev-parse --git-path hooks), not a
+// hard-coded .git/hooks (decision 31). In a linked worktree .git is a file, so
+// the old path failed; a configured core.hooksPath was ignored for the same
+// reason.
+func TestDinglesE2E_HooksUseGitReportedDirectory(t *testing.T) {
+	projectRoot := findProjectRoot(t)
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	worktree := filepath.Join(base, "wt")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dinglesBin := filepath.Join(base, "dingles")
+	buildCmd := exec.Command("go", dinglesBuildArgs(dinglesBin)...)
+	buildCmd.Dir = projectRoot
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("Build failed: %v\n%s", err, out)
+	}
+
+	runIn := func(dir string, args ...string) (string, int) {
+		cmd := exec.Command(dinglesBin, args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				code = ee.ExitCode()
+			} else {
+				t.Fatalf("failed to run dingles %v: %v", args, err)
+			}
+		}
+		return string(out), code
+	}
+	runGit := func(dir string, args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	runGit(repo, "init", "-b", "main")
+	runGit(repo, "config", "user.email", "test@test.com")
+	runGit(repo, "config", "user.name", "Test")
+	runGit(repo, "commit", "--allow-empty", "-m", "Initial")
+	if out, code := runIn(repo, "init"); code != 0 {
+		t.Fatalf("init failed: %s", out)
+	}
+	runGit(repo, "worktree", "add", "--detach", worktree, "HEAD")
+	if out, code := runIn(worktree, "init"); code != 0 {
+		t.Fatalf("init in worktree failed: %s", out)
+	}
+
+	t.Run("LinkedWorktree", func(t *testing.T) {
+		if out, code := runIn(worktree, "hooks"); code != 0 {
+			t.Fatalf("hooks in linked worktree failed: %s", out)
+		}
+		hooksDir := runGit(worktree, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+		installed, err := os.ReadFile(filepath.Join(hooksDir, "pre-push"))
+		if err != nil {
+			t.Fatalf("expected pre-push in %s: %v", hooksDir, err)
+		}
+		if !strings.Contains(string(installed), "exec dingles hook pre-push") {
+			t.Errorf("installed pre-push hook is not the shim:\n%s", installed)
+		}
+	})
+
+	t.Run("ConfiguredHooksPath", func(t *testing.T) {
+		runGit(repo, "config", "core.hooksPath", ".custom-hooks")
+		if out, code := runIn(repo, "hooks"); code != 0 {
+			t.Fatalf("hooks with core.hooksPath failed: %s", out)
+		}
+		hooksDir := runGit(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+		if _, err := os.Stat(filepath.Join(hooksDir, "pre-push")); err != nil {
+			t.Errorf("pre-push was not installed into the configured hooksPath %s: %v", hooksDir, err)
+		}
+	})
+}

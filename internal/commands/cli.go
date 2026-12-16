@@ -1011,6 +1011,12 @@ func (c *CLI) SyncNotes() []string {
 	return c.store.SyncNotes()
 }
 
+// TakePendingFindings drains findings about the events of the latest writes, so
+// the caller can print them as usual warnings after the command's own output.
+func (c *CLI) TakePendingFindings() []store.Finding {
+	return c.store.TakePendingFindings()
+}
+
 // StorageMode reports the configured storage mode so callers can phrase
 // sync advice correctly.
 func (c *CLI) StorageMode() (types.Mode, error) {

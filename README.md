@@ -559,12 +559,14 @@ git for-each-ref --format='delete %(refname)' refs/dingles/backup | git update-r
 Branch mode also keeps a command log, outside the issue cache, at
 `$(git rev-parse --git-dir)/dingles-audit.jsonl`: one JSON line per store write,
 with time, argv, working directory, pid, the dingles build and what the write
-touched (`refresh`, `commit`, `remove`, `merge`, `repair`). It is local-only and
+touched (`write`, `remove`, `commit`, `refresh`, `merge`, `repair`). It is
+local-only and
 never pushed, and it is the only record of *which command* did something once the
 working copy is gone — see
 [the 2026-11-11 postmortem](docs/postmortem/2026-11-11-issue-branch-data-loss.md)
 for why that matters. It records the arguments of the command that wrote, so
-treat it like shell history.
+treat it like shell history. Set `disable_audit_log: true` in the config to turn
+it off.
 
 ## AI Agent Setup
 
@@ -639,14 +641,14 @@ dingles list
 
 Dingles includes git hooks to ensure issues stay synced with your commits and pushes:
 
-- **pre-commit**: Flushes pending changes before commit
-- **pre-push**: Blocks push if there are uncommitted dingles changes
-- **post-merge**: Syncs issues after git pull/merge
+- **pre-commit**: nothing to flush — issue storage commits happen through the CLI
+- **pre-push**: in current mode, blocks the push while `.dingles/events.jsonl` has uncommitted changes
+- **post-merge**: nothing to do — the next command refreshes the issue working copy
 
 ### Install Hooks
 
 ```bash
-# Install hooks to .git/hooks/ (local only)
+# Install hooks to the git hooks directory (local only)
 dingles hooks
 
 # Install to .dingles-hooks/ and configure git hooksPath (for teams)
@@ -656,10 +658,13 @@ dingles hooks --shared
 The `--shared` option is useful for teams because the hooks are stored in `.dingles-hooks/` which can be committed to the repository, ensuring all team members have the same hooks.
 
 **If the repository already has hooks** — a pre-commit that runs your test or
-docs gates, say — `dingles hooks` moves the existing file aside to
-`<hook>.backup-<timestamp>` and installs its own, and `--shared` goes further by
-setting `core.hooksPath`, which bypasses `.git/hooks` entirely. Dingles' own
-hooks are inert by design (`exit 0`, except the current-mode pre-push check),
+docs gates, say — `dingles hooks` leaves any hook it did not generate alone and
+reports it rather than replacing it, and its hooks install into the directory
+git reports (`git rev-parse --git-path hooks`), so a linked worktree or a
+configured `core.hooksPath` is honoured; `--shared` goes further by setting
+`core.hooksPath` to `.dingles-hooks`, which bypasses `.git/hooks` entirely.
+Dingles' own hooks are inert by design (`exit 0`, except the current-mode
+pre-push check),
 because dingles writes and commits issue changes itself — so in a repository
 with its own hooks, the usual answer is not to install these at all.
 
@@ -695,6 +700,7 @@ up.
     "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files …",
     "auto_push": "true pushes issue commits to the remote …",
     "allow_dangling_refs": "true lets a dependency name an issue this clone cannot see (another branch, another remote) …",
+    "disable_audit_log": "true turns off the branch-mode command log (dingles-audit.jsonl) …",
     "fail_on_newer_schema": "true makes a config from a newer dingles a fatal error …"
   },
   "schema_version": 2,
@@ -704,6 +710,7 @@ up.
   "auto_fetch": false,
   "auto_push": false,
   "allow_dangling_refs": false,
+  "disable_audit_log": false,
   "fail_on_newer_schema": false
 }
 ```
@@ -719,6 +726,7 @@ up.
 | `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
 | `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
 | `allow_dangling_refs` | `false` | `true` lets `create`, `update` and `dep add` record a parent or dependency whose target this clone cannot see (a ticket on another branch or remote) without `--force` on every command; `doctor --fix` then leaves those references alone instead of pruning them |
+| `disable_audit_log` | `false` | `true` turns off the branch-mode command log (`$(git dir)/dingles-audit.jsonl`); ticket storage is unaffected |
 | `fail_on_newer_schema` | `false` | `true` turns a `schema_version` newer than this binary into a fatal error instead of a warning: the binary refuses to run against a configuration it does not fully understand |
 
 `dingles init` writes `config.json` only when the file is absent; it never
@@ -755,7 +763,9 @@ can and cannot fix, and why.
 
 **Current mode (default)**: Issues stored in `.dingles/events.jsonl` as an
 append-only event log, committed to the same branch as code. Full audit trail,
-one branch to push.
+one branch to push. It works on plain files in a directory that is not a git
+repository; only the git-backed options (`--commit`, `--sync`, `auto_commit`)
+need git.
 
 **Branch mode**: One JSON file per issue, stored on a dedicated `issues` branch
 (created as an issues-only branch). Your working branch never contains issue
@@ -769,18 +779,17 @@ See [DESIGN.md](DESIGN.md) for the details.
 
 The two modes keep their issues in different files under the same directory —
 `events.jsonl` for current mode, `issues/` for branch mode — so switching modes
-leaves a store the newly configured mode cannot see. `merge` is how those
-tickets come across:
+leaves a store the newly configured mode cannot see. `init --mode` warns about
+this, and `doctor --fix` moves the stranded tickets into the configured store:
 
 ```bash
-# Tickets filed while the repo was in current mode, read once it is in branch mode
 dingles init --mode branch
-dingles merge --dry-run     # what would be added, without writing anything
-dingles merge
-
-# The same, but from another branch's .dingles tree
-dingles merge feature-x
+dingles doctor --fix          # moves tickets stranded in the other layout
+dingles merge --dry-run       # or merge from a chosen source, reporting conflicts
 ```
+
+`merge` is the general tool for tickets filed in the other mode (on this branch
+or another):
 
 With no argument the source is the working tree; with a branch it is that
 branch's `.dingles` tree, read out of git without checking anything out. A merge
@@ -832,10 +841,10 @@ working copy and the storage branch: issue files that exist on the branch but no
 locally. Left alone, the next `--commit` would republish that absence and delete
 the tickets from the store (it happened: 92 of 124). The commit restores them
 first and reports the repair instead of performing it silently, `doctor --fix`
-rebuilds them from the branch, `merge` re-hydrates everything, and
-`status --strict` fails on the condition, so CI sees it too. Two things the
-repair never touches: a file the working copy still has (whatever was in it may
-be uncommitted work), and a file `delete` or `compact` removed on purpose
+rebuilds them from the branch, and `status --strict` fails on the condition, so
+CI sees it too. Two things the repair never touches: a file the working copy
+still has (whatever was in it may be uncommitted work), and a file `delete` or
+`compact` removed on purpose
 (`state.json` records those, and that record is what makes a deliberate delete
 propagate). The finding names the files it would restore. Every `status` and
 `doctor` run in branch mode also ends with a note that the issue cache is not a

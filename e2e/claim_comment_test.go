@@ -10,7 +10,8 @@ import (
 
 // TestDinglesE2E_ClaimComment verifies 'claim <id> --comment' records the
 // comment atomically with the claim transition (ding-a4aade63), including
-// flag-order independence and all-or-nothing behavior on closed issues.
+// flag-order independence, and that a closed ticket can be claimed because
+// closed is a state, not a lock (decision 21).
 func TestDinglesE2E_ClaimComment(t *testing.T) {
 	projectRoot := findProjectRoot(t)
 	tmpDir := t.TempDir()
@@ -114,20 +115,23 @@ func TestDinglesE2E_ClaimComment(t *testing.T) {
 		}
 	})
 
-	t.Run("ClosedIssueAllOrNothing", func(t *testing.T) {
+	t.Run("ClosedIssueCanBeClaimed", func(t *testing.T) {
 		id := createID("Claim Comment Closed")
 		if r := run("close", id, "--reason", "done"); r.code != 0 {
 			t.Fatalf("close failed: %s", r.out)
 		}
-		if r := run("claim", id, "--comment", "should not land"); r.code == 0 {
-			t.Fatalf("claiming closed issue with comment should fail: %s", r.out)
+		if r := run("claim", id, "--comment", "picking it back up"); r.code != 0 {
+			t.Fatalf("claiming a closed issue should succeed: %s", r.out)
 		}
 		showOut := run("show", id).out
-		if strings.Contains(showOut, "should not land") {
-			t.Errorf("comment must not be applied when claim fails: %s", showOut)
+		if !strings.Contains(showOut, "picking it back up") {
+			t.Errorf("claim comment was not applied: %s", showOut)
 		}
-		if !strings.Contains(showOut, "closed") {
-			t.Errorf("issue must remain closed: %s", showOut)
+		if !strings.Contains(showOut, "in_progress") {
+			t.Errorf("issue must be in_progress after claim: %s", showOut)
+		}
+		if strings.Contains(showOut, "Closed Reason") {
+			t.Errorf("claim must clear the close reason: %s", showOut)
 		}
 	})
 }

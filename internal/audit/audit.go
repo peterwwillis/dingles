@@ -1,4 +1,4 @@
-// Package audit appends a line for every command that changed the issue store.
+// Package audit appends a line for every write to the branch-mode issue store.
 //
 // Branch storage keeps no event log: the issue files live on their own branch,
 // so .dingles/events.jsonl is deliberately not used. That left the postmortem

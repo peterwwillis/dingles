@@ -117,6 +117,21 @@ func (g *Git) Branch() (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
+// HooksDir returns the directory git runs hooks from. Git resolves it rather
+// than dingles guessing `.git/hooks`, so a linked worktree (where `.git` is a
+// file) and a configured core.hooksPath both point at the real hooks directory.
+func (g *Git) HooksDir() (string, error) {
+	out, err := g.output("rev-parse", "--path-format=absolute", "--git-path", "hooks")
+	if err != nil {
+		return "", fmt.Errorf("failed to locate the git hooks directory: %w", err)
+	}
+	dir := strings.TrimSpace(out)
+	if dir == "" {
+		return "", fmt.Errorf("git reported no hooks directory")
+	}
+	return dir, nil
+}
+
 // Identity returns the configured commit identity. Empty strings mean git
 // would refuse to commit, which dingles can predict instead of failing later.
 func (g *Git) Identity() (name, email string) {
