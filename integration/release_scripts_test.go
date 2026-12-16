@@ -582,6 +582,81 @@ func TestPublishShUnknownRemoteStops(t *testing.T) {
 	}
 }
 
+// fakeLsRemoteCount delegates to the real git and records every listing, so a
+// test can prove how many times origin was asked about its refs.
+const fakeLsRemoteCount = `#!/bin/sh
+printf '%s\n' "$*" >> "$FAKE_STATE/ls-remote.log"
+exec git ls-remote "$@"
+`
+
+// fakeLsRemote429 is a rate-limited host: the listing fails with the answer
+// Codeberg gives after too many requests.
+const fakeLsRemote429 = `#!/bin/sh
+printf 'error: RPC failed; HTTP 429 curl 22 The requested URL returned error: 429\n' >&2
+exit 128
+`
+
+// TestPublishShAsksTheRemoteOnceForAllRefs proves the ref listing is cached: a
+// rate-limited host answers 429 long before one request per tag would finish.
+func TestPublishShAsksTheRemoteOnceForAllRefs(t *testing.T) {
+	f := newReleaseFixture(t)
+	f.writeShim("ls-remote", fakeLsRemoteCount)
+	over := []string{"PR_LS_REMOTE=" + filepath.Join(f.bin, "ls-remote")}
+
+	if _, stderr, code := f.publish(over); code != 0 {
+		t.Fatalf("publish failed: %s", stderr)
+	}
+
+	listings := 0
+	for _, line := range strings.Split(f.readLog("ls-remote.log"), "\n") {
+		if strings.TrimSpace(line) != "" {
+			listings++
+		}
+	}
+	// One listing for the audit and one after the push. Anything that grew with
+	// the number of tags would be the per-ref question this cache replaced.
+	if listings == 0 {
+		t.Fatal("the listing seam was never used")
+	}
+	if listings > 3 {
+		t.Errorf("origin was listed %d times; the audit must reuse one listing", listings)
+	}
+}
+
+// TestPublishShRateLimitedRemoteIsUnknown proves a failed listing is unknown, not
+// absence: the publisher must not report drift, push a tag or create a release.
+func TestPublishShRateLimitedRemoteIsUnknown(t *testing.T) {
+	f := newReleaseFixture(t)
+	f.writeShim("ls-remote", fakeLsRemote429)
+	over := []string{"PR_LS_REMOTE=" + filepath.Join(f.bin, "ls-remote")}
+
+	stdout, stderr, code := f.publish(over)
+	if code == 0 {
+		t.Fatalf("a failed ref listing must stop the run\n%s\n%s", stdout, stderr)
+	}
+	if !strings.Contains(stderr, "could not be read") {
+		t.Errorf("the error should say the remote refs were unknown:\n%s", stderr)
+	}
+	if strings.Contains(stderr, "not on origin") || strings.Contains(stderr, "resumable release candidate") {
+		t.Errorf("a failed listing was reported as absent tags:\n%s", stderr)
+	}
+	if f.releaseState("v2.1.0") != nil {
+		t.Error("an unknown remote state created a release")
+	}
+	if f.remoteTagCommit("v2.1.0") != "" {
+		t.Error("an unknown remote state published a ref")
+	}
+
+	// --check reports the same condition as an unfinished check, never as drift.
+	stdout, stderr, code = f.publish(over, "--check")
+	if code != 2 {
+		t.Fatalf("check with an unreadable remote = %d, want 2\n%s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout+stderr, "could not be completed") {
+		t.Errorf("check must name the unanswered remote checks:\n%s\n%s", stdout, stderr)
+	}
+}
+
 // TestPublishShAssetMismatchStops verifies immutability: an existing asset whose
 // bytes disagree with the manifest is drift to report, never something to
 // overwrite.

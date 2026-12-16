@@ -111,6 +111,10 @@ audit_git () {
 # must describe it. Every gap here is what left v2.1-v2.4 unpublishable.
 audit_tags () {
     local line hash subject version tag_commit remote_main remote_tag
+    if ! pr_remote_refs_load; then
+        pr_remote_unknown "origin refs: $PR_REMOTE_ERROR"
+        return 0
+    fi
     remote_main="$(pr_remote_branch_commit main || true)"
     while IFS= read -r line; do
         [ -n "$line" ] || continue
@@ -141,6 +145,10 @@ audit_tags () {
 # its changelog section and the branch pointing at it, may be resumed.
 audit_candidates () {
     local tag commit subject remote_tag candidates=() local_only=()
+    if ! pr_remote_refs_load; then
+        pr_remote_unknown "origin refs: $PR_REMOTE_ERROR"
+        return 0
+    fi
     while IFS= read -r tag; do
         [ -n "$tag" ] || continue
         pr_semver_valid "$tag" || continue
@@ -226,6 +234,16 @@ audit_forge () {
             *)       UNKNOWN+=("release $tag: $PR_STATE_REASON") ;;
         esac
     done < <(git tag --list)
+}
+
+# require_remote_known stops the publishing modes when origin could not be asked
+# about its refs: an empty answer from a failed listing is not an absent tag, and
+# proving drift from it would report a lie.
+require_remote_known () {
+    [ ${#PR_REMOTE_UNKNOWN[@]} -eq 0 ] && return 0
+    printf 'Error: the remote refs could not be read, so nothing was assumed missing:\n' >&2
+    printf '  %s\n' "${PR_REMOTE_UNKNOWN[@]}" >&2
+    pr_die "A failed request is unknown, not absence; fix the remote access and rerun"
 }
 
 report_audit () {
@@ -673,6 +691,13 @@ push_refs () {
 
     pr_step "Publishing refs: main and $version"
     if ! git push --atomic origin main "refs/tags/$version" >&2; then
+        # The push may have moved something before it failed, so the cached
+        # listing is stale: ask origin again.
+        pr_remote_refs_reset
+        if ! pr_remote_refs_load; then
+            pr_remote_unknown "origin refs: $PR_REMOTE_ERROR"
+            pr_die "The push failed and the remote refs could not be read afterwards ($PR_REMOTE_ERROR). Do not force anything: rerun once the remote answers; the next run re-reads both refs and converges"
+        fi
         remote_main="$(pr_remote_branch_commit main || true)"
         remote_tag="$(pr_remote_tag_commit "$version" || true)"
         pr_warn "The atomic push failed. Remote state now: main=${remote_main:-none} tag=${remote_tag:-none}"
@@ -682,6 +707,11 @@ push_refs () {
         pr_die "Nothing was published (both refs unchanged on the remote). Fix the push error and rerun"
     fi
 
+    pr_remote_refs_reset
+    if ! pr_remote_refs_load; then
+        pr_remote_unknown "origin refs: $PR_REMOTE_ERROR"
+        require_remote_known
+    fi
     remote_main="$(pr_remote_branch_commit main || true)"
     remote_tag="$(pr_remote_tag_commit "$version" || true)"
     [ "$remote_main" = "$commit" ] ||
@@ -909,6 +939,9 @@ do_check () {
     if [ "$DO_FETCH" = 1 ]; then
         audit_tags
         audit_candidates
+        if [ ${#PR_REMOTE_UNKNOWN[@]} -gt 0 ]; then
+            UNKNOWN+=("${PR_REMOTE_UNKNOWN[@]}")
+        fi
     fi
     audit_baseline_tags
     audit_suspicious_tags
@@ -942,6 +975,10 @@ do_plan () {
         git fetch -q --prune --tags origin main || { UNKNOWN+=("fetch origin: cannot reach the remote") ; remote_unknown=1 ; }
         audit_tags
         audit_candidates
+        if [ ${#PR_REMOTE_UNKNOWN[@]} -gt 0 ]; then
+            UNKNOWN+=("${PR_REMOTE_UNKNOWN[@]}")
+            remote_unknown=1
+        fi
     else
         UNKNOWN+=("remote refs: not inspected (--no-fetch)")
         remote_unknown=1
@@ -996,10 +1033,11 @@ do_repair () {
     pr_sync
     audit_git
     audit_tags
+    require_remote_known
     audit_baseline_tags
     audit_suspicious_tags
 
-    local line hash subject version tag_commit
+    local line hash subject version tag_commit remote_tag
     if [ ${#DRIFT[@]} -gt 0 ]; then
         pr_step "Repairing tags"
         while IFS= read -r line; do
@@ -1013,9 +1051,11 @@ do_repair () {
                 pr_warn "$version: tag points at $tag_commit, release commit is $hash; not moving it"
                 continue
             fi
-            if [ -z "$(pr_remote_tag_commit "$version")" ]; then
+            remote_tag="$(pr_remote_tag_commit "$version")" || require_remote_known
+            if [ -z "$remote_tag" ]; then
                 pr_say "Pushing tag $version"
                 git push origin "refs/tags/$version"
+                pr_remote_refs_reset
             fi
         done < <(pr_release_commits)
         DRIFT=()
@@ -1089,6 +1129,7 @@ do_retrofit () {
         audit_tags
         audit_candidates
     fi
+    require_remote_known
     audit_baseline_tags
     audit_suspicious_tags
     if [ ${#DRIFT[@]} -gt 0 ]; then
@@ -1137,6 +1178,7 @@ do_publish () {
         audit_tags
         audit_candidates
     fi
+    require_remote_known
     audit_baseline_tags
     audit_suspicious_tags
     # Cutting a release commit on top of a local-only main is the normal case

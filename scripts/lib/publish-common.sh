@@ -213,15 +213,74 @@ pr_tags_not_on_main_line () {
     done < <(git tag --list)
 }
 
+# --- remote refs ----------------------------------------------------------
+#
+# Every question about what origin has goes through one cached listing. Asking
+# per ref cost one HTTP request per tag, which a rate-limited host answers with
+# 429 - and a request that failed says nothing about the ref, so it is *unknown*
+# rather than absent. A failed listing stops the run instead of reporting drift.
+#
+# PR_LS_REMOTE is the seam the tests use to fail or count the listing.
+
+PR_LS_REMOTE="${PR_LS_REMOTE:-}"
+PR_REMOTE_REFS=""           # the cached ref listing of origin
+PR_REMOTE_LOADED=0
+PR_REMOTE_ERROR=""          # why the listing failed; empty when it did not
+PR_REMOTE_UNKNOWN=()        # reasons origin could not be asked
+
+# pr_ls_remote <args...> is the one command that asks origin about its refs.
+pr_ls_remote () {
+    if [ -n "$PR_LS_REMOTE" ]; then
+        "$PR_LS_REMOTE" "$@"
+    else
+        git ls-remote "$@"
+    fi
+}
+
+# pr_remote_refs_reset forgets the cached listing. Anything that changes the
+# remote (a push) resets it, so the next question is answered, not remembered.
+pr_remote_refs_reset () { PR_REMOTE_REFS="" ; PR_REMOTE_LOADED=0 ; PR_REMOTE_ERROR="" ; }
+
+# pr_remote_refs_load -> 0 when the listing is known, 1 when it is unknown.
+# Loaded once, so a repository with fifty tags costs one request.
+pr_remote_refs_load () {
+    [ "$PR_REMOTE_LOADED" = 1 ] || {
+        PR_REMOTE_LOADED=1
+        local out
+        if out="$(pr_ls_remote --heads --tags origin 2>&1)"; then
+            PR_REMOTE_REFS="$out"
+            PR_REMOTE_ERROR=""
+        else
+            # Keep the sentence, not the ref lines a partial listing printed.
+            PR_REMOTE_ERROR="$(printf '%s' "$out" | grep -vE '^[0-9a-f]{40}' | head -n 1 | tr -d '\r')"
+            [ -n "$PR_REMOTE_ERROR" ] || PR_REMOTE_ERROR="git ls-remote failed"
+            PR_REMOTE_ERROR="${PR_REMOTE_ERROR#error: }"
+        fi
+    }
+    [ -z "$PR_REMOTE_ERROR" ]
+}
+
+# pr_remote_unknown <reason> records a question the remote could not answer,
+# once per distinct reason, so the report stays readable.
+pr_remote_unknown () {
+    local line
+    for line in "${PR_REMOTE_UNKNOWN[@]:-}"; do
+        [ "$line" = "$1" ] && return 0
+    done
+    PR_REMOTE_UNKNOWN+=("$1")
+}
+
 pr_highest_remote_tag () {
     local tag highest=""
+    pr_remote_refs_load || { pr_remote_unknown "origin refs: $PR_REMOTE_ERROR" ; return 1 ; }
     while IFS= read -r tag; do
         [ -n "$tag" ] || continue
         pr_semver_valid "$tag" || continue
         if [ -z "$highest" ] || [ "$(pr_semver_cmp "$tag" "$highest")" = 1 ]; then
             highest="$tag"
         fi
-    done < <(git ls-remote --tags --refs origin 2>/dev/null | sed 's#.*refs/tags/##')
+    done < <(printf '%s\n' "$PR_REMOTE_REFS" |
+        awk '$2 ~ /^refs\/tags\// {sub(/^refs\/tags\//, "", $2); print $2}')
     printf '%s\n' "$highest"
 }
 
@@ -262,16 +321,27 @@ pr_tag_object () { git rev-parse -q --verify "refs/tags/$1" 2>/dev/null ; }
 # pr_remote_tag_commit <tag> -> the *peeled commit* the remote tag points at.
 # The remote's representation of an annotated tag differs from the local tag
 # object even when both name the same commit, so the comparison is always on the
-# commit.
+# commit. Empty means confirmed absence; nonzero means the remote is unknown.
 pr_remote_tag_commit () {
     local sha
-    sha=$(git ls-remote --tags origin "refs/tags/$1^{}" 2>/dev/null | awk '{print $1}')
-    [ -n "$sha" ] || sha=$(git ls-remote --tags origin "refs/tags/$1" 2>/dev/null | awk '{print $1}')
+    if ! pr_remote_refs_load; then
+        pr_remote_unknown "origin refs: $PR_REMOTE_ERROR"
+        return 1
+    fi
+    sha="$(printf '%s\n' "$PR_REMOTE_REFS" | awk -v t="refs/tags/$1^{}" '$2 == t {print $1; exit}')"
+    [ -n "$sha" ] ||
+        sha="$(printf '%s\n' "$PR_REMOTE_REFS" | awk -v t="refs/tags/$1" '$2 == t {print $1; exit}')"
     printf '%s\n' "$sha"
 }
 
 pr_remote_branch_commit () {
-    git ls-remote --heads origin "refs/heads/$1" 2>/dev/null | awk '{print $1}'
+    local sha
+    if ! pr_remote_refs_load; then
+        pr_remote_unknown "origin refs: $PR_REMOTE_ERROR"
+        return 1
+    fi
+    sha="$(printf '%s\n' "$PR_REMOTE_REFS" | awk -v r="refs/heads/$1" '$2 == r {print $1; exit}')"
+    printf '%s\n' "$sha"
 }
 
 # --- version planning -----------------------------------------------------
