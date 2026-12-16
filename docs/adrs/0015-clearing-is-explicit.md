@@ -1,3 +1,7 @@
+---
+summary: Clearing a field needs explicit intent (--clear-* flags, an emptied editor section, or --tags ""); an absent flag never clears.
+---
+
 # 15. Clearing is explicit
 
 Status: Accepted

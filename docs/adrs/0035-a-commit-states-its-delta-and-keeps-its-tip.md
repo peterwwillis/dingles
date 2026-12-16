@@ -1,3 +1,7 @@
+---
+summary: A commit states its added/removed counts and keeps the tip it shrinks as refs/dingles/backup/..., which is never pruned automatically.
+---
+
 # 35. A commit says what it changed and keeps what it shrinks
 
 Status: Accepted

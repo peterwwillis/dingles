@@ -1,3 +1,7 @@
+---
+summary: merge reads both storage layouts, adds missing tickets through the configured store's write path, and reports conflicts without overwriting.
+---
+
 # 24. `merge` consolidates across storage modes
 
 Status: Accepted

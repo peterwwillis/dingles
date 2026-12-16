@@ -1,3 +1,7 @@
+---
+summary: Every operation is restricted to the ticket's owner; only assign and claim change the holder and --force is the takeover path.
+---
+
 # 13. Ownership is enforced almost everywhere
 
 Status: Accepted

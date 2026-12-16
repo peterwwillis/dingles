@@ -1,3 +1,7 @@
+---
+summary: Strings are cut on rune boundaries, never by bytes.
+---
+
 # 3. UTF-8 is a correctness requirement
 
 Status: Accepted

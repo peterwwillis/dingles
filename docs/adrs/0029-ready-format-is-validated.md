@@ -1,3 +1,7 @@
+---
+summary: ready validates --format, keeps JSON a plain array, and prints a message on an empty result unless --quiet.
+---
+
 # 29. `ready --format` is validated
 
 Status: Accepted

@@ -1,3 +1,7 @@
+---
+summary: Commands report success or failure for their own work only; unhealthy data is not a failure, and --strict is the opt-in exception for CI.
+---
+
 # 1. Exit codes are uniform
 
 Status: Accepted

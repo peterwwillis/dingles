@@ -1,3 +1,7 @@
+---
+summary: An omitted editor section means unchanged, a cleared one means empty, and an unchanged empty one means no change.
+---
+
 # 6. The editor is a diff, not a form
 
 Status: Accepted

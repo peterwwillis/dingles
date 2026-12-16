@@ -1,3 +1,7 @@
+---
+summary: tree lists every non-closed ticket (with --closed), nests children then dependents, and draws each ticket once.
+---
+
 # 27. `tree` lists every non-closed ticket
 
 Status: Accepted

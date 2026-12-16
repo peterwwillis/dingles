@@ -1,3 +1,7 @@
+---
+summary: doctor --fix restores the files nothing accounts for, never rewrites a file still on disk and never resurrects a recorded removal.
+---
+
 # 34. `doctor --fix` repairs the incomplete working copy
 
 Status: Accepted

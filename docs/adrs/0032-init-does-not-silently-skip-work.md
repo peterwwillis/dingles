@@ -1,3 +1,7 @@
+---
+summary: init warns when switching modes strands tickets; a missing git repository is fine in current mode.
+---
+
 # 32. `init` does not silently skip work
 
 Status: Accepted

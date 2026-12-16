@@ -1,3 +1,7 @@
+---
+summary: compact uses the same reference discipline as delete and supports --dry-run.
+---
+
 # 23. `compact` follows the same reference discipline
 
 Status: Accepted

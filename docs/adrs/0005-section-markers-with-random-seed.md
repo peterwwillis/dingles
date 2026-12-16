@@ -1,3 +1,7 @@
+---
+summary: Editor form markers carry a random per-session seed so ticket text cannot forge one.
+---
+
 # 5. Section markers with a random per-session seed
 
 Status: Accepted

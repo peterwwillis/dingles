@@ -1,3 +1,7 @@
+---
+summary: Hooks install into the real hooks directory via git rev-parse --git-path hooks, refresh only marked hooks and never clobber a foreign one.
+---
+
 # 31. Hooks are installed through one shared path
 
 Status: Accepted

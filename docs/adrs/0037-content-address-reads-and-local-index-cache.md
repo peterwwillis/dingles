@@ -1,3 +1,7 @@
+---
+summary: Branch-mode reads compare content addresses (tree entries and file hashes) and overlay a local parsed index cached in the git common directory by commit SHA; invalid entries rebuild from git and no write path reads the index.
+---
+
 # 37. Branch-mode reads compare content addresses and use a local parsed index
 
 Status: Accepted (planned)

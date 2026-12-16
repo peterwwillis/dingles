@@ -1,3 +1,7 @@
+---
+summary: Writes check the references they set and fail with the missing ID unless --force or allow_dangling_refs applies.
+---
+
 # 17. Dangling dependencies are validated at write time
 
 Status: Accepted

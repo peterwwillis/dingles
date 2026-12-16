@@ -1,3 +1,7 @@
+---
+summary: If a ticket loads through the schema, list lists it; list does not validate dependencies.
+---
+
 # 4. Storage data is loaded through a schema
 
 Status: Accepted

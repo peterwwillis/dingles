@@ -1,3 +1,7 @@
+---
+summary: close and open are argv-rewriting aliases into update, which is the only core write path.
+---
+
 # 10. `update` is the single core write path
 
 Status: Accepted

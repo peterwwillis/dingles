@@ -1,3 +1,7 @@
+---
+summary: list, show, tree and ready render what they can and warn about broken references; a missing ID is still a fatal error.
+---
+
 # 2. Reads never fail on bad data
 
 Status: Accepted

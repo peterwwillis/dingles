@@ -1,3 +1,7 @@
+---
+summary: dingles hook <name> in Go decides the pre-push policy; the shell hook only execs it.
+---
+
 # 30. The pre-push policy lives in Go
 
 Status: Accepted

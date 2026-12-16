@@ -9,6 +9,14 @@ earlier documents, code comments and tickets refer to "decision 16", which is
 [`0016-format-is-always-validated.md`](0016-format-is-always-validated.md).
 The order is the order they were settled. New decisions continue the numbering.
 
+Each ADR opens with YAML frontmatter whose `summary` is a one-line index of the
+decision. **Read the whole ADR before you make or change a design that depends
+on it** — the summaries are an index, not the decision. To list every summary:
+
+```bash
+awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
+```
+
 ## Cross-cutting rules
 
 - [1. Exit codes are uniform](0001-exit-codes-are-uniform.md)

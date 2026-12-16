@@ -1,3 +1,7 @@
+---
+summary: dep add checks existence, self-dependency and ownership; dep remove is idempotent; closed tickets stay editable.
+---
+
 # 21. `dep add` / `dep remove` validate and stay idempotent
 
 Status: Accepted

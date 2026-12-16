@@ -121,6 +121,22 @@ How it works:
   succeeds) before any remote work and independently of it. A failed push or
   fetch is reported once, says the issue change *is* stored locally, and never
   fails the command; only an explicit `--sync` reports the failure as an error.
+- Reads compare content addresses and fetch content only to write (ADR 0037,
+  planned). `git ls-tree` gives every issue file with the SHA of its content, so
+  `refresh` does nothing when the branch tip equals `state.json`'s
+  `synced_tip` (unless the working copy is fresh), `applySnapshot` and
+  `restoreMissingFromBranch` fetch only the blobs they write, and the
+  missing-file and pending-change checks compare paths and hashes instead of
+  streaming every blob. A per-process memo of trees is keyed by commit SHA,
+  never by a mutable ref name.
+- A local parsed index of the tickets at one commit is cached in the git common
+  directory, `$(git common dir)/dingles/index/<commit>.json`, shared by all
+  worktrees and outside the working copy. It holds only the fields the view
+  rules read, and every read validates it (schema version, commit, entry paths
+  against `ls-tree`): any mismatch is a miss that rebuilds from git and
+  overwrites atomically, never an error. The view overlays local working-copy
+  files by hash, and no write path reads the index — `Commit` still builds its
+  tree from the working copy with the same guards. See ADR 0037.
 
 **Advantages**: the working branch stays clean, issue history is separate from
 code history, clones hydrate automatically, and local-only work never touches
@@ -348,6 +364,8 @@ The store layer handles:
 - Writing issue files to `.dingles/issues/`
 - Appending events to `.dingles/events.jsonl` (current mode)
 - Hydrating from and committing to the storage branch (branch mode)
+- Reading branch-mode tickets through the commit-keyed local index, with local
+  working-copy edits overlaid fresh (ADR 0037, planned)
 - Detecting circular dependencies
 - Compacting closed issues
 - Merging issues from other branches
@@ -370,6 +388,9 @@ The git layer provides:
 - Storage-branch plumbing: `SnapshotBranch` (read a branch's files without
   checking it out), `CommitToBranch` (commit through a temporary index),
   `CreateOrphanBranch`, `FetchBranch`, `FastForwardBranch`, `PushBranch`
+- Content-address helpers (ADR 0037, planned): `TreeOf` (path → blob SHA from
+  `ls-tree`), lazy `Blobs`, `HashFiles` via `git hash-object`, `CommonDir` from
+  `git rev-parse --path-format=absolute --git-common-dir`
 
 ### CLI (`cmd/dingles` and `internal/commands`)
 

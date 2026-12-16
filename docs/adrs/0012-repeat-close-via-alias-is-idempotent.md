@@ -1,3 +1,7 @@
+---
+summary: A repeat close through the alias succeeds idempotently and does not restamp the ticket.
+---
+
 # 12. Closing an already-closed ticket via the `close` alias failing is fine
 
 Status: Accepted

@@ -1,3 +1,7 @@
+---
+summary: assign is its own command with self, user and --none forms; unassign is an alias and claim adds the in_progress status.
+---
+
 # 14. `assign` is its own command
 
 Status: Accepted

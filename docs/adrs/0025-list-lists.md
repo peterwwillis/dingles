@@ -1,3 +1,7 @@
+---
+summary: list validates --format, loads through the schema, and does nothing else.
+---
+
 # 25. `list` lists
 
 Status: Accepted

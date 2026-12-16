@@ -1,3 +1,7 @@
+---
+summary: Tickets with unresolvable dependencies are hidden from ready with a warning; tickets held by someone else are not ready for you.
+---
+
 # 20. `ready` excludes what cannot be worked
 
 Status: Accepted

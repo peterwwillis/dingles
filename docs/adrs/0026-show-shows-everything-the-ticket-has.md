@@ -1,3 +1,7 @@
+---
+summary: show prints every field, version, hash and comment ID, and warns on stderr about missing dependencies.
+---
+
 # 26. `show` shows everything the ticket has
 
 Status: Accepted

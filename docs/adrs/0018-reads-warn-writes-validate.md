@@ -1,3 +1,7 @@
+---
+summary: Existing inconsistent data prints warnings from views and is repaired by doctor --fix.
+---
+
 # 18. Reads warn, writes validate
 
 Status: Accepted

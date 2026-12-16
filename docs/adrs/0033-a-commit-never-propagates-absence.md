@@ -1,3 +1,7 @@
+---
+summary: A commit restores every branch issue the working copy lacks unless the removal ledger records a deliberate delete, and the condition warns as incomplete-issue-working-copy.
+---
+
 # 33. A commit never propagates the absence of an issue
 
 Status: Accepted

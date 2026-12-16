@@ -1,3 +1,7 @@
+---
+summary: delete demands explicit intent for dependents and children (--update-deps, --allow-dangling-refs, --allow-orphans); --force cannot override it.
+---
+
 # 22. `delete` demands explicit intent about references
 
 Status: Accepted

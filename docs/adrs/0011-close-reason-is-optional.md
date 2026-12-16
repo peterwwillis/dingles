@@ -1,3 +1,7 @@
+---
+summary: A close reason is optional and belongs to update, not only close; a reason without a close is a usage error.
+---
+
 # 11. A close reason is optional
 
 Status: Accepted

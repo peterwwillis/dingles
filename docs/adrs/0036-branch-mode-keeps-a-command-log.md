@@ -1,3 +1,7 @@
+---
+summary: Every branch-mode write appends one JSON line (time, argv, directory, pid, build) to the git dir's dingles-audit.jsonl; local-only, never pushed, never fatal.
+---
+
 # 36. Branch mode keeps a command log outside the issue cache
 
 Status: Accepted
