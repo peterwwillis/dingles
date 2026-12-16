@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.7.0 (2026-12-16)
+
+### Features
+
+- move tickets across modes, run current mode without git, audit every write, report restores (3b23fb5)
+
+### Fixes
+
+- ask origin for refs once and treat a failed listing as unknown (f17dcb5)
+- hook install path, --edit flag seeding, closed ticket claim, docs drift (42a4acc)
+
+### Other changes
+
+- add ADR summary frontmatter, ADR guidance in AGENTS.md, update DESIGN.md (905c1e4)
+- split design decisions into docs/adrs and add ADR 0037 (2292776)
+- design write-up for branch-mode performance options (817131c)
+
+
 ## v2.6.0 (2026-11-25)
 
 ### Features
