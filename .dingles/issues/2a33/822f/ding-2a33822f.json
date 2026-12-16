@@ -1,0 +1,15 @@
+{
+  "id": "ding-2a33822f",
+  "title": "git: add tree listing, file hashing and common-dir helpers",
+  "description": "ADR 0037.1 in docs/adrs/0037-content-address-reads-and-local-index-cache.md.\n\nAdd the git primitives the branch store needs to compare content by address\ninstead of streaming every blob. All of this lives in internal/git; no store\nbehaviour changes in this ticket.\n\n- `Tree` value type: path -\u003e blob SHA, as returned by one\n  `git ls-tree -r -z --full-tree \u003ccommit\u003e -- \u003cdir\u003e`.\n- `TreeOf(commit, dir)` — resolves the listing for one commit. Return an empty\n  tree (not an error) for a commit whose tree has no entries under dir.\n- `HashFiles(paths)` — hashes local files with `git hash-object --stdin-paths`\n  so the repository's object format (sha1 or sha256) is never re-implemented in\n  Go. Handle files that do not exist without aborting the whole batch.\n- `CommonDir()` — the shared git directory from\n  `git rev-parse --path-format=absolute --git-common-dir`, for the index cache\n  in a later ticket. `GitDir()` already exists and returns the per-worktree\n  directory; keep both.\n- Reuse the existing `cat-file --batch` reader as the lazy blob fetch (the\n  current private `readBlobs` can back an exported `Blobs(shas)`).\n- Keep the git plumbing knowledge in internal/git; the store must not parse\n  git output or compute object hashes itself.\n\nAcceptance:\n- unit tests for TreeOf, HashFiles, CommonDir, and Blobs: paths with spaces and\n  non-ASCII characters, missing files in HashFiles, sha256 repositories if the\n  test setup already supports them or a documented skip;\n- existing suite unchanged and `make build` passes (`gofmt`, `go vet`, unit,\n  integration, e2e).",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "tags": [
+    "performance"
+  ],
+  "created_at": "2026-12-16T17:13:08.066733381Z",
+  "updated_at": "2026-12-16T17:13:08.066733381Z",
+  "version": 1,
+  "hash": "9e5ec0aebb0063e9d79edcc2783c9c7c59f47b623eb480200d8993b5f49ff0e2"
+}
