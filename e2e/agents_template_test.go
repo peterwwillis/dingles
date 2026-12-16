@@ -50,7 +50,7 @@ func TestDinglesE2E_AgentsTemplateRules(t *testing.T) {
 
 	for _, want := range []string{
 		"NEVER read, grep, or parse the `.dingles/` store directly",
-		"`dingles update --status <open|in_progress|closed>`",
+		"`dingles update --status <open|in_progress|blocked|closed>`",
 		"`.dingles/issues/` and",
 		"`dingles doctor --fix`",
 	} {

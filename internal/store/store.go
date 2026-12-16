@@ -99,12 +99,13 @@ type Store interface {
 }
 
 // IssueStats counts issues by lifecycle state. Total is every issue the store
-// holds, so the three state counts add up to it. The JSON tags are the contract
-// `dingles stats --format json` publishes (decision 28).
+// holds, so the state counts add up to it. The JSON tags are the contract
+// `dingles stats --format json` publishes (decisions 28 and 39).
 type IssueStats struct {
 	Total      int `json:"total"`
 	Open       int `json:"open"`
 	InProgress int `json:"in_progress"`
+	Blocked    int `json:"blocked"`
 	Closed     int `json:"closed"`
 }
 
@@ -116,6 +117,8 @@ func countIssues(issues []*types.Issue) IssueStats {
 		switch issue.Status {
 		case types.StatusClosed:
 			stats.Closed++
+		case types.StatusBlocked:
+			stats.Blocked++
 		case types.StatusInProgress:
 			stats.InProgress++
 		case types.StatusOpen:

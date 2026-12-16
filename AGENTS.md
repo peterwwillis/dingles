@@ -14,8 +14,8 @@ search only via the CLI (`dingles list` / `ready` / `show`). The store's file
 layout is an implementation detail; hand-handling it corrupts state.
 
 **State changes:** `claim` moves an issue to in_progress, `close` closes it,
-and every other transition — including reopening — is
-`dingles update --status <open|in_progress|closed>`. Set the holder with
+and every other transition — including reopening and blocking — is
+`dingles update --status <open|in_progress|blocked|closed>`. Set the holder with
 `dingles assign <id> [user]` (or `dingles unassign <id>`), set priority with
 `dingles update --priority`.
 A ticket another assignee holds is refused, not silently taken over: use

@@ -29,12 +29,13 @@ type Status string
 const (
 	StatusOpen       Status = "open"
 	StatusInProgress Status = "in_progress"
+	StatusBlocked    Status = "blocked"
 	StatusClosed     Status = "closed"
 )
 
 func (s Status) IsValid() bool {
 	switch s {
-	case StatusOpen, StatusInProgress, StatusClosed:
+	case StatusOpen, StatusInProgress, StatusBlocked, StatusClosed:
 		return true
 	default:
 		return false

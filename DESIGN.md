@@ -294,6 +294,7 @@ In current mode, each change is appended to `.dingles/events.jsonl` as an event:
 
 - **open**: Issue is waiting to be worked on
 - **in_progress**: Issue is being worked on
+- **blocked**: Issue cannot proceed right now
 - **closed**: Issue is complete
 
 State is a plain field with no one-way doors: every transition is allowed and
@@ -301,9 +302,10 @@ goes through a single write path.
 
 - `claim` sets `in_progress` (and the assignee)
 - `close` sets `closed` with a reason
-- `dingles update --status <open|in_progress|closed>` sets any status, which
-  covers `closed -> open` (reopen) and `in_progress -> open` (back to the
-  backlog) as well as everything in between
+- `dingles update --status <open|in_progress|blocked|closed>` sets any status,
+  which covers `closed -> open` (reopen), `in_progress -> open` (back to the
+  backlog), `open -> blocked`, and everything in between. `blocked` carries no
+  metadata of its own and is never listed by `ready`
 
 The write path keeps close metadata consistent with the lifecycle: entering
 `closed` stamps `closed_at` and records `closed_reason`, and every transition
@@ -311,6 +313,10 @@ out of `closed` clears both. Closed is a state, not a lock: a non-status edit of
 a closed issue is an ordinary edit that needs no `--force` and leaves the status
 and close metadata alone. The record of finished work must not be destroyed to
 annotate it.
+
+`blocked` is a fifth lifecycle state (decision 39): `list` and `tree` show
+blocked tickets by default (they are not closed; `tree` marks them `!`), and
+`stats` reports total, open, in progress, blocked and closed.
 
 ### Dependencies
 

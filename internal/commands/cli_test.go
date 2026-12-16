@@ -276,6 +276,25 @@ func TestCLI_UpdateWithReason(t *testing.T) {
 	}
 }
 
+// TestCLI_UpdateBlockedStatus verifies decision 39: blocked is a valid status
+// on the normal update path and carries no close metadata.
+func TestCLI_UpdateBlockedStatus(t *testing.T) {
+	cli := newTestCLI(t)
+	created, _ := cli.Create("Blockable", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
+	closeNow(t, cli, created.ID, "done")
+
+	blocked, err := cli.Update(created.ID, "", "", "", "", "", nil, nil, nil, string(types.StatusBlocked), "", "", "", false, false)
+	if err != nil {
+		t.Fatalf("closed -> blocked failed: %v", err)
+	}
+	if blocked.Status != types.StatusBlocked {
+		t.Errorf("status: got %s, want blocked", blocked.Status)
+	}
+	if blocked.ClosedAt != nil || blocked.ClosedReason != "" {
+		t.Errorf("blocked must clear close metadata, got closed_at=%v reason=%q", blocked.ClosedAt, blocked.ClosedReason)
+	}
+}
+
 func TestCLI_UpdateInvalidStatus(t *testing.T) {
 	cli := newTestCLI(t)
 	created, _ := cli.Create("Invalid status", "", string(types.TypeTask), "", "", 1, nil, nil, false, false)
@@ -284,7 +303,7 @@ func TestCLI_UpdateInvalidStatus(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected invalid status to be rejected")
 	}
-	if !strings.Contains(err.Error(), "valid values: open, in_progress, closed") {
+	if !strings.Contains(err.Error(), "valid values: open, in_progress, blocked, closed") {
 		t.Errorf("error should list valid values, got %v", err)
 	}
 
@@ -458,22 +477,25 @@ func TestCLI_ReadyHidesOtherPeoplesWork(t *testing.T) {
 	}
 }
 
-// TestCLI_Stats verifies decision 28: four lifecycle numbers, including the
-// in-progress count the table used to omit. The old signature ran a query with
-// no total behind it; now the states always add up to the total.
+// TestCLI_Stats verifies decisions 28 and 39: every lifecycle number,
+// including blocked and in progress, and that the states always add up to the
+// total.
 func TestCLI_Stats(t *testing.T) {
 	cli := newTestCLI(t)
 	cli.Create("Open1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	claimed, _ := cli.Create("Claimed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	_, _ = cli.Claim(claimed.ID, "alice", "", "", false, false)
+	blocked, _ := cli.Create("Blocked1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	mustUpdateStatus(t, cli, blocked.ID, types.StatusBlocked)
 	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	closeNow(t, cli, closed.ID, "done")
 
 	out := captureStdout(func() { _ = cli.Stats("table") })
 	for _, want := range []string{
-		"Total Issues:  3",
+		"Total Issues:  4",
 		"Open:          1",
 		"In Progress:   1",
+		"Blocked:       1",
 		"Closed:        1",
 	} {
 		if !strings.Contains(out, want) {
@@ -482,13 +504,15 @@ func TestCLI_Stats(t *testing.T) {
 	}
 }
 
-// TestCLI_StatsJSON verifies the published JSON shape: the four counts under
+// TestCLI_StatsJSON verifies the published JSON shape: the five counts under
 // their documented keys, as one object.
 func TestCLI_StatsJSON(t *testing.T) {
 	cli := newTestCLI(t)
 	cli.Create("Open1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	claimed, _ := cli.Create("Claimed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	_, _ = cli.Claim(claimed.ID, "alice", "", "", false, false)
+	blocked, _ := cli.Create("Blocked1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
+	mustUpdateStatus(t, cli, blocked.ID, types.StatusBlocked)
 	closed, _ := cli.Create("Closed1", "", string(types.TypeTask), "", "", 0, nil, nil, false, false)
 	closeNow(t, cli, closed.ID, "done")
 
@@ -498,15 +522,16 @@ func TestCLI_StatsJSON(t *testing.T) {
 		Total      int `json:"total"`
 		Open       int `json:"open"`
 		InProgress int `json:"in_progress"`
+		Blocked    int `json:"blocked"`
 		Closed     int `json:"closed"`
 	}
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("stats --format json is not valid JSON: %v\n%s", err, out)
 	}
-	if doc.Total != 3 || doc.Open != 1 || doc.InProgress != 1 || doc.Closed != 1 {
+	if doc.Total != 4 || doc.Open != 1 || doc.InProgress != 1 || doc.Blocked != 1 || doc.Closed != 1 {
 		t.Errorf("unexpected counts: %+v (raw: %s)", doc, out)
 	}
-	if doc.Open+doc.InProgress+doc.Closed != doc.Total {
+	if doc.Open+doc.InProgress+doc.Blocked+doc.Closed != doc.Total {
 		t.Errorf("state counts must add up to the total: %+v", doc)
 	}
 }

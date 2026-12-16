@@ -89,6 +89,9 @@ func TestStatusConstants(t *testing.T) {
 	if StatusInProgress != "in_progress" {
 		t.Errorf("expected StatusInProgress to be 'in_progress', got '%s'", StatusInProgress)
 	}
+	if StatusBlocked != "blocked" {
+		t.Errorf("expected StatusBlocked to be 'blocked', got '%s'", StatusBlocked)
+	}
 	if StatusClosed != "closed" {
 		t.Errorf("expected StatusClosed to be 'closed', got '%s'", StatusClosed)
 	}
@@ -255,6 +258,7 @@ func TestStatus_IsValid(t *testing.T) {
 	}{
 		{StatusOpen, true},
 		{StatusInProgress, true},
+		{StatusBlocked, true},
 		{StatusClosed, true},
 		{Status(""), false},
 		{Status("completed"), false},

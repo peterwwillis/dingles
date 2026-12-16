@@ -815,7 +815,7 @@ Example:
 List all issues (closed items are hidden by default).
 
 Options:
-  --status string       Filter by status (open, in_progress, closed)
+  --status string       Filter by status (open, in_progress, blocked, closed)
   --type string         Filter by type (task, bug, epic)
   --all                 Include closed items
   --format string       Output format (table, json) (default "table")
@@ -862,7 +862,7 @@ Options:
   --from-file string      Read the new description from file ('-' for stdin)
   --assignee string       New assignee
   --priority int          New priority (0-4)
-  --status string         New status (open, in_progress, closed)
+  --status string         New status (open, in_progress, blocked, closed)
   --depends-on string     Comma-separated dependency IDs (an empty value
                           clears them)
   --clear-description     Empty the description
@@ -883,6 +883,7 @@ explicit flag; the --edit form clears a field by emptying its section.
 Example:
   dingles update --priority 0 ding-abc123
   dingles update --status in_progress ding-abc123
+  dingles update --status blocked ding-abc123
   dingles update --status open ding-abc123
   dingles update --edit ding-abc123
   dingles update --from-file design.md ding-abc123
@@ -937,7 +938,7 @@ sets the status.
 
 The 'reopen' command has been removed. Issue state now goes through
 'dingles update --status <status>', so any lifecycle transition is one
-command: closed -> open, in_progress -> open, open -> in_progress, etc.
+command: closed -> open, in_progress -> open, open -> blocked, etc.
 
 'dingles open <issue-id>' is the shorthand for 'dingles update --status open'.
 
@@ -1060,7 +1061,7 @@ Example:
 	case "stats":
 		fmt.Print(`Usage: dingles stats [options]
 
-Show statistics about issues: total, open, in progress and closed.
+Show statistics about issues: total, open, in progress, blocked and closed.
 
 Options:
   --format string   Output format (table, json) (default "table")
@@ -1938,8 +1939,8 @@ This project uses **dingles** for issue tracking. Read [.dingles/README.md](.din
 		"search only via the CLI (`dingles list` / `ready` / `show`). The store's file\n" +
 		"layout is an implementation detail; hand-handling it corrupts state.\n\n" +
 		"**State changes:** `claim` moves an issue to in_progress, `close` closes it,\n" +
-		"and every other transition — including reopening — is\n" +
-		"`dingles update --status <open|in_progress|closed>`. Set the holder with\n" +
+		"and every other transition — including reopening and blocking — is\n" +
+		"`dingles update --status <open|in_progress|blocked|closed>`. Set the holder with\n" +
 		"`dingles assign <id> [user]` (or `dingles unassign <id>`), set priority with\n" +
 		"`dingles update --priority`.\n" +
 		"A ticket another assignee holds is refused, not silently taken over: use\n" +
@@ -2010,7 +2011,8 @@ func getDingablesReadme(version string) string {
 	b.WriteString("## Rules\n\n" +
 		"- Use dingles for ALL task tracking\n" +
 		"- Create issues when discovering new work.\n" +
-		"- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition. Set the holder with `dingles assign <id> [user]` or `dingles unassign <id>`, and priority with `dingles update --priority`.\n" +
+		"- Change issue state with `claim` (in_progress), `close` (closed), or `dingles update --status <status>` for any other transition (including blocking). Set the holder with `dingles assign <id> [user]` or `dingles unassign <id>`, and priority with `dingles update --priority`.\n" +
+		"- Mark work that cannot proceed as blocked: `dingles update --status blocked <id>`. `dingles ready` never lists blocked tickets.\n" +
 		"- Use `dingles ready` before asking \"what should I work on?\"\n" +
 		"- Use `--depends-on` to link discovered work and prevent duplicating effort.\n" +
 		"- Add progress comments as work proceeds with `dingles update --comment`.\n" +
@@ -2267,7 +2269,7 @@ func cmdCreate() error {
 
 func cmdList() error {
 	flagList := flag.NewFlagSet("list", flag.ExitOnError)
-	status := flagList.String("status", "", "Filter by status (open, in_progress, closed)")
+	status := flagList.String("status", "", "Filter by status (open, in_progress, blocked, closed)")
 	issueType := flagList.String("type", "", "Filter by type (task, bug, epic)")
 	all := flagList.Bool("all", false, "Include closed items")
 	flagFormat = "table"
@@ -2276,7 +2278,7 @@ func cmdList() error {
 	flagList.Usage = func() {
 		fmt.Println("Usage: dingles list [options]")
 		fmt.Println("\nOptions:")
-		fmt.Println("  --status string   Filter by status (open, in_progress, closed)")
+		fmt.Println("  --status string   Filter by status (open, in_progress, blocked, closed)")
 		fmt.Println("  --type string     Filter by type (task, bug, epic)")
 		fmt.Println("  --all             Include closed items")
 		fmt.Println("  --format string   Output format (table, json)")
@@ -2288,7 +2290,7 @@ func cmdList() error {
 	}
 
 	if *status != "" && !types.Status(*status).IsValid() {
-		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", *status)
+		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, blocked, closed)", *status)
 	}
 	if *issueType != "" && !types.IssueType(*issueType).IsValid() {
 		return fmt.Errorf("invalid --type value %q (valid values: task, bug, epic)", *issueType)
@@ -2340,7 +2342,7 @@ func cmdUpdate() error {
 	flagUpdate.IntVar(&flagPriority, "priority", -1, "New priority (0-4)")
 	flagUpdate.StringVar(&flagType, "type", "", "New issue type (task, bug, epic)")
 	flagUpdate.StringVar(&flagParent, "parent", "", "New parent issue ID")
-	flagUpdate.StringVar(&flagStatus, "status", "", "New status (open, in_progress, closed)")
+	flagUpdate.StringVar(&flagStatus, "status", "", "New status (open, in_progress, blocked, closed)")
 	flagUpdate.StringVar(&flagDependsOn, "depends-on", "", "Comma-separated dependency IDs")
 	flagUpdate.StringVar(&flagTags, "tags", "", "Comma-separated tags (empty string clears)")
 	flagUpdate.StringVar(&flagReason, "reason", "", "Close reason (requires --status closed)")
@@ -2367,7 +2369,7 @@ func cmdUpdate() error {
 		fmt.Println("  --priority int          New priority (0-4)")
 		fmt.Println("  --type string           New issue type (task, bug, epic)")
 		fmt.Println("  --parent string         New parent issue ID")
-		fmt.Println("  --status string         New status (open, in_progress, closed)")
+		fmt.Println("  --status string         New status (open, in_progress, blocked, closed)")
 		fmt.Println("  --reason string         Close reason (requires --status closed)")
 		fmt.Println("  --depends-on string     Comma-separated dependency IDs")
 		fmt.Println("  --tags string           Comma-separated tags (empty string clears)")
@@ -2408,7 +2410,7 @@ func cmdUpdate() error {
 	}
 
 	if flagStatus != "" && !types.Status(flagStatus).IsValid() {
-		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, closed)", flagStatus)
+		return fmt.Errorf("invalid --status value %q (valid values: open, in_progress, blocked, closed)", flagStatus)
 	}
 
 	// Checked here as well as in Update: --reason on its own is not one of the

@@ -70,7 +70,7 @@ dingles update --status open ding-abc123
 | `dingles doctor [--fix] [--fix-branches] [--upgrade]` | Repair issue-storage drift (including a working copy that is ahead of the storage branch); `--upgrade` plans an additive config/docs migration, `--upgrade --fix` applies it |
 | `dingles sync` | Commit pending issue changes and push them |
 | `dingles config [--schema] [--check]` | Publish the config schema this build writes, and compare the repository's file with it |
-| `dingles stats [--format json]` | Show statistics: total, open, in progress, closed |
+| `dingles stats [--format json]` | Show statistics: total, open, in progress, blocked, closed |
 | `dingles dep add/remove` | Manage dependencies |
 | `dingles tree [--closed] [id]` | Show the ticket tree: children and blocked tickets nested, closed left out unless `--closed` |
 | `dingles delete <id>` | Delete an issue (`--update-deps` / `--allow-dangling-refs` / `--allow-orphans` for the references pointing at it) |
@@ -130,7 +130,7 @@ Options:
 dingles list [options]
 
 Options:
-  --status string       Filter: open, in_progress, closed
+  --status string       Filter: open, in_progress, blocked, closed
   --type string         Filter: task, bug, epic
   --format string       Output: table, json (default: table)
 ```
@@ -153,7 +153,7 @@ Options:
   --clear-description   Empty the description
   --clear-parent        Detach the issue from its parent
   --clear-depends-on    Remove every dependency
-  --status string       New status (open, in_progress, closed)
+  --status string       New status (open, in_progress, blocked, closed)
   --reason string       Close reason (requires --status closed)
   --comment string      Add a progress comment
   --comment-file string Read comment from a file ('-' for stdin)
@@ -295,14 +295,16 @@ blank line.
 Any status change is a single `update` invocation:
 
 ```bash
-dingles update --status <open|in_progress|closed> [options] <issue-id>
+dingles update --status <open|in_progress|blocked|closed> [options] <issue-id>
 ```
 
 `claim`, `close` and `open` remain the shorthands for "start work", "finish
 work" and "this came back", and each is the `update` call with the status
-preset. `assign` is the exception that is not a transition at all: it changes
-who holds the ticket and nothing else. Entering `closed` stamps `closed_at` and records `--reason`; leaving
-`closed` clears both.
+preset. `blocked` is set with `dingles update --status blocked <id>`: it is a
+normal status with no extra metadata, excluded from `ready` and counted by
+`stats`. `assign` is the exception that is not a transition at all: it changes
+who holds the ticket and nothing else. Entering `closed` stamps `closed_at` and
+records `--reason`; leaving `closed` clears both.
 
 Closed is a state, not a lock: an issue can be edited, commented on, and have
 dependencies added or removed after it closes, and none of that needs
@@ -400,9 +402,9 @@ possible.
 
 ### What Counts as Ready
 
-A ticket is ready for you when all four are true: it is `open` (claimed work is
-not work to start), no dependency of it is still open, every dependency it names
-exists, and nobody else holds it. `--assignee` asks the same question about a
+A ticket is ready for you when all four are true: it is `open` (claimed or
+blocked work is not work to start), no dependency of it is still open, every
+dependency it names exists, and nobody else holds it. `--assignee` asks the same question about a
 named person; the default is you, the same identity the ownership guards use.
 
 Tickets hidden because a dependency does not exist are reported on stderr, with

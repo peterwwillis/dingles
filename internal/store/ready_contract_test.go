@@ -36,8 +36,13 @@ func TestReadyExcludesClosedAndBlocked(t *testing.T) {
 		parent, _ := s.CreateIssue("Parent", "", types.TypeTask, types.PriorityP0, "", "", nil, nil, false)
 		child, _ := s.CreateIssue("Child", "", types.TypeTask, types.PriorityP0, "", "", []string{parent.ID}, nil, false)
 		closed, _ := s.CreateIssue("Done", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		blocked, _ := s.CreateIssue("Blocked", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		free, _ := s.CreateIssue("Free", "", types.TypeTask, types.PriorityP2, "", "", nil, nil, false)
 		closeNow(t, s, closed.ID, "done")
+		blockedStatus := types.StatusBlocked
+		if _, err := s.UpdateIssue(blocked.ID, "", "", "", "", "", nil, nil, nil, &blockedStatus, false); err != nil {
+			t.Fatalf("blocking issue failed: %v", err)
+		}
 
 		report, err := s.GetReadyIssues(ReadyFilter{})
 		if err != nil {
@@ -52,6 +57,9 @@ func TestReadyExcludesClosedAndBlocked(t *testing.T) {
 		}
 		if ids[closed.ID] {
 			t.Error("a closed ticket is not ready")
+		}
+		if ids[blocked.ID] {
+			t.Error("a blocked ticket is not ready")
 		}
 
 		// Closing the blocker releases the child.

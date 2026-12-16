@@ -25,3 +25,15 @@ func closeNow(t *testing.T, c *CLI, id, reason string) *types.Issue {
 	}
 	return issue
 }
+
+// mustUpdateStatus moves a fixture ticket to status through Update and ends the
+// test if the transition fails.
+func mustUpdateStatus(t *testing.T, c *CLI, id string, status types.Status) *types.Issue {
+	t.Helper()
+
+	issue, err := c.Update(id, "", "", "", "", "", nil, nil, nil, string(status), "", "", "", false, false)
+	if err != nil {
+		t.Fatalf("updating %s to %s failed: %v", id, status, err)
+	}
+	return issue
+}

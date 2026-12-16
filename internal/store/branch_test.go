@@ -314,18 +314,26 @@ func TestBranchStore(t *testing.T) {
 		s.CreateIssue("Stats Open", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		closedIssue, _ := s.CreateIssue("Stats Closed", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		closeNow(t, s, closedIssue.ID, "Done")
+		blockedIssue, _ := s.CreateIssue("Stats Blocked", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
+		blocked := types.StatusBlocked
+		if _, err := s.UpdateIssue(blockedIssue.ID, "", "", "", "", "", nil, nil, nil, &blocked, false); err != nil {
+			t.Fatalf("failed to block issue: %v", err)
+		}
 
 		stats, err := s.GetStats()
 		if err != nil {
 			t.Fatalf("failed to get stats: %v", err)
 		}
-		if stats.Total < 2 {
-			t.Errorf("expected at least 2 total issues, got %d", stats.Total)
+		if stats.Total < 3 {
+			t.Errorf("expected at least 3 total issues, got %d", stats.Total)
+		}
+		if stats.Blocked < 1 {
+			t.Errorf("expected at least 1 blocked issue, got %d", stats.Blocked)
 		}
 		if stats.Closed < 1 {
 			t.Errorf("expected at least 1 closed issue, got %d", stats.Closed)
 		}
-		if stats.Open+stats.InProgress+stats.Closed != stats.Total {
+		if stats.Open+stats.InProgress+stats.Blocked+stats.Closed != stats.Total {
 			t.Errorf("state counts do not add up to the total: %+v", stats)
 		}
 	})
