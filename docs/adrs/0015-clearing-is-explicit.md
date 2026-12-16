@@ -27,3 +27,10 @@ differs", which is what keeps it out of the no-change guard. `--assignee ""` is
 an unassigned ticket, not a request to clear it, which is why the holder has
 its own call instead. For the fields whose empty value is a legitimate setting,
 the clear flags above carry the intent separately — see the settled note.)*
+
+**Why the empty-section rule of ADR 6 does not apply to the holder.** ADR 6
+says an empty editor section clears its field. That rule does not apply to
+`assignee`: the holder has its own command (`dingles assign --none`, or the
+`unassign` alias), and `update`'s empty value means "unchanged", so an emptied
+`assignee` section in the editor form does not unassign the ticket. Use
+`dingles assign --none <id>` to leave it held by nobody.

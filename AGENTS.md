@@ -56,6 +56,9 @@ Then read the whole ADR files you rely on before making or changing the design.
 After creating a new ADR, update `DESIGN.md` to match it, so the design
 document never trails the recorded decisions.
 
+When a new ADR conflicts with an older ADR, the new ADR must say why the older
+ADR's rule does not apply; the older ADR does not need to be changed.
+
 
 ## Development Practices
 

@@ -9,4 +9,6 @@ Category: Editor (`--edit`) semantics
 
 The form is rendered with explicit markers that embed a random seed, so text
 dumped into the description or a comment cannot be mistaken for a real marker.
-*(Implemented: `internal/editor`, `parseIssueFromEditor`.)*
+*(Implemented: `renderEditorForm` and `parseIssueFromEditor` in
+`cmd/dingles/main.go`; `internal/editor` splits `$EDITOR` into program and
+arguments.)*

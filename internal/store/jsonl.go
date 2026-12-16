@@ -497,17 +497,13 @@ func (s *JSONLStore) ClaimIssueWithComment(id, assignee, comment, author string,
 		return nil, err
 	}
 
-	if !force && issue.Status == types.StatusClosed {
-		return nil, &types.ConflictError{
-			IssueID:  id,
-			Reason:   "cannot claim closed issue",
-			Current:  issue,
-			Expected: issue.Version,
-		}
-	}
-
+	// Closed is a state, not a lock (decision 21): claim is assign-to-self plus
+	// update --status in_progress (decision 14), so it moves a closed ticket
+	// back to in_progress like any other status transition and clears the close
+	// metadata on the way.
 	issue.Assignee = assignee
-	issue.Status = types.StatusInProgress
+	inProgress := types.StatusInProgress
+	applyStatusFields(issue, &inProgress, "")
 	if comment != "" {
 		issue.Comments = append(issue.Comments, types.Comment{
 			ID:        types.GenerateCommentID(id, comment),

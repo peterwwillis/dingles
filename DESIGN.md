@@ -410,7 +410,8 @@ Dingles includes shell scripts for git hooks that ensure issues stay synced. Hoo
 - **pre-push**: in current mode, blocks the push while `.dingles/events.jsonl` has uncommitted changes
 - **post-merge**: nothing to do — the next command refreshes the issue working copy
 
-Hooks can be installed locally (`.git/hooks/`) or shared (`.dingles-hooks/` with `core.hooksPath`).
+Hooks can be installed locally (the directory `git rev-parse --git-path hooks`
+reports, normally `.git/hooks/`) or shared (`.dingles-hooks/` with `core.hooksPath`).
 
 ## Storage Invariants And Health
 
@@ -419,7 +420,7 @@ storage branch, not data of its own.** Everything else follows from it — the
 working copy is ignored by git, never committed to a code branch, and refreshed
 from the branch before each command.
 
-Nine conditions can break that invariant, and they can do it silently: one real
+Fifteen conditions can break that invariant, and they can do it silently: one real
 repository ran for months with branch mode active, the storage branch correct,
 and 115 issue files committed to code branches with nothing in `.gitignore` to
 stop the next `git add -A`. The CLI said nothing, because nothing checked.

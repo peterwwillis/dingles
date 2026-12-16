@@ -163,9 +163,18 @@ func TestBranchStore(t *testing.T) {
 		created, _ := s.CreateIssue("Claim Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		closeNow(t, s, created.ID, "Close it")
 
-		_, err := s.ClaimIssue(created.ID, "claimer", false)
-		if err == nil {
-			t.Error("expected error when claiming closed issue")
+		claimed, err := s.ClaimIssue(created.ID, "claimer", false)
+		if err != nil {
+			t.Fatalf("claiming a closed issue should succeed (decision 21): %v", err)
+		}
+		if claimed.Status != types.StatusInProgress {
+			t.Errorf("expected status 'in_progress', got '%s'", claimed.Status)
+		}
+		if claimed.Assignee != "claimer" {
+			t.Errorf("expected assignee 'claimer', got '%s'", claimed.Assignee)
+		}
+		if claimed.ClosedAt != nil || claimed.ClosedReason != "" {
+			t.Errorf("claim must clear close metadata: closed_at=%v closed_reason=%q", claimed.ClosedAt, claimed.ClosedReason)
 		}
 	})
 
@@ -218,21 +227,18 @@ func TestBranchStore(t *testing.T) {
 		created, _ := s.CreateIssue("Claim Comment Closed Test", "", types.TypeTask, types.PriorityP1, "", "", nil, nil, false)
 		closeNow(t, s, created.ID, "Close it")
 
-		_, err := s.ClaimIssueWithComment(created.ID, "claimer", "should not land", "alice", false)
-		if err == nil {
-			t.Fatal("expected error when claiming closed issue with comment")
-		}
-
-		// All-or-nothing: the comment must not have been applied either.
-		fresh, err := s.GetIssue(created.ID)
+		claimed, err := s.ClaimIssueWithComment(created.ID, "claimer", "picking it back up", "alice", false)
 		if err != nil {
-			t.Fatalf("failed to reload issue: %v", err)
+			t.Fatalf("claiming a closed issue with a comment should succeed: %v", err)
 		}
-		if len(fresh.Comments) != 0 {
-			t.Errorf("comment must not be applied when claim fails, got %d comments", len(fresh.Comments))
+		if claimed.Status != types.StatusInProgress {
+			t.Errorf("expected status 'in_progress', got '%s'", claimed.Status)
 		}
-		if fresh.Status != types.StatusClosed {
-			t.Errorf("status must remain closed, got %s", fresh.Status)
+		if len(claimed.Comments) != 1 || claimed.Comments[0].Body != "picking it back up" {
+			t.Fatalf("claim comment was not applied: %+v", claimed.Comments)
+		}
+		if claimed.ClosedAt != nil || claimed.ClosedReason != "" {
+			t.Errorf("claim must clear close metadata: closed_at=%v closed_reason=%q", claimed.ClosedAt, claimed.ClosedReason)
 		}
 	})
 

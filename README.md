@@ -639,14 +639,14 @@ dingles list
 
 Dingles includes git hooks to ensure issues stay synced with your commits and pushes:
 
-- **pre-commit**: Flushes pending changes before commit
-- **pre-push**: Blocks push if there are uncommitted dingles changes
-- **post-merge**: Syncs issues after git pull/merge
+- **pre-commit**: nothing to flush — issue storage commits happen through the CLI
+- **pre-push**: in current mode, blocks the push while `.dingles/events.jsonl` has uncommitted changes
+- **post-merge**: nothing to do — the next command refreshes the issue working copy
 
 ### Install Hooks
 
 ```bash
-# Install hooks to .git/hooks/ (local only)
+# Install hooks to the git hooks directory (local only)
 dingles hooks
 
 # Install to .dingles-hooks/ and configure git hooksPath (for teams)
@@ -656,10 +656,13 @@ dingles hooks --shared
 The `--shared` option is useful for teams because the hooks are stored in `.dingles-hooks/` which can be committed to the repository, ensuring all team members have the same hooks.
 
 **If the repository already has hooks** — a pre-commit that runs your test or
-docs gates, say — `dingles hooks` moves the existing file aside to
-`<hook>.backup-<timestamp>` and installs its own, and `--shared` goes further by
-setting `core.hooksPath`, which bypasses `.git/hooks` entirely. Dingles' own
-hooks are inert by design (`exit 0`, except the current-mode pre-push check),
+docs gates, say — `dingles hooks` leaves any hook it did not generate alone and
+reports it rather than replacing it, and its hooks install into the directory
+git reports (`git rev-parse --git-path hooks`), so a linked worktree or a
+configured `core.hooksPath` is honoured; `--shared` goes further by setting
+`core.hooksPath` to `.dingles-hooks`, which bypasses `.git/hooks` entirely.
+Dingles' own hooks are inert by design (`exit 0`, except the current-mode
+pre-push check),
 because dingles writes and commits issue changes itself — so in a repository
 with its own hooks, the usual answer is not to install these at all.
 
@@ -832,10 +835,10 @@ working copy and the storage branch: issue files that exist on the branch but no
 locally. Left alone, the next `--commit` would republish that absence and delete
 the tickets from the store (it happened: 92 of 124). The commit restores them
 first and reports the repair instead of performing it silently, `doctor --fix`
-rebuilds them from the branch, `merge` re-hydrates everything, and
-`status --strict` fails on the condition, so CI sees it too. Two things the
-repair never touches: a file the working copy still has (whatever was in it may
-be uncommitted work), and a file `delete` or `compact` removed on purpose
+rebuilds them from the branch, and `status --strict` fails on the condition, so
+CI sees it too. Two things the repair never touches: a file the working copy
+still has (whatever was in it may be uncommitted work), and a file `delete` or
+`compact` removed on purpose
 (`state.json` records those, and that record is what makes a deliberate delete
 propagate). The finding names the files it would restore. Every `status` and
 `doctor` run in branch mode also ends with a note that the issue cache is not a

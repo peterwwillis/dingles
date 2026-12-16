@@ -67,7 +67,7 @@ awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
 ## Hooks and init
 
 - [30. The pre-push policy lives in Go](0030-pre-push-policy-lives-in-go.md)
-- [31. Hooks are installed through one shared path](0031-hooks-install-through-one-shared-path.md)
+- [31. Hooks are installed into the directory git reports](0031-hooks-install-through-one-shared-path.md)
 - [32. `init` does not silently skip work](0032-init-does-not-silently-skip-work.md)
 
 ## Storage
