@@ -11,7 +11,8 @@ const (
 
 // parseFormat validates a --format value.
 //
-// Decision 16 (docs/decisions.md) is that an unknown format is always an error,
+// Decision 16 (docs/adrs/0016-format-is-always-validated.md) is that an unknown
+// format is always an error,
 // never a silent fallback to the table renderer: a CI script asking for json
 // must not be handed a table and parse it as empty output. Commands that take
 // --format therefore parse it before doing any work.
