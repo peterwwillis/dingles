@@ -1,0 +1,18 @@
+{
+  "id": "ding-f7527807",
+  "title": "store: cache the parsed ticket index in the git common directory",
+  "description": "ADR 0037.2, 37.3 and 37.4 in\ndocs/adrs/0037-content-address-reads-and-local-index-cache.md.\n\nAdd the local parsed ticket index, keyed by commit SHA, in the git common\ndirectory, and overlay local working-copy state on top of it.\n\nIndex (internal/store/index.go, unexported — not in the Store interface):\n- file: `$(git common dir)/dingles/index/\u003ccommit\u003e.json` with `schema_version`,\n  full `commit` SHA, `entries` (only the fields the views read: id, path,\n  title, type, priority, status, assignee, parent, depends_on, created_at,\n  version) and `problems` (unparseable ticket files). No description, no\n  comments.\n- validate the commit string as hex before it becomes a filename.\n- every read validates: parses, schema_version matches, commit matches the\n  filename, and the entry path set equals the `ls-tree` path set for that same\n  commit. Any mismatch or read error is a MISS: rebuild from git (one\n  `cat-file --batch` + parse), write atomically, use the rebuilt result. Never\n  return an error to the user because the cache is bad.\n- write to a temp file in the same directory then rename. No lock: concurrent\n  builders of one commit write the same bytes. A failed cache write is ignored.\n- best-effort cleanup after a write: remove entries older than a fixed age.\n  Deleting an entry is always safe.\n- the cache is never committed, never pushed, and no write path reads it.\n  `Commit` still builds the tree from the working copy.\n\nOverlay (computed fresh on every command, never cached):\n- hash working-copy files (HashFiles); hash equals tree blob SHA -\u003e use the\n  index entry without parsing the file; hash differs or file is new -\u003e parse\n  that one file; file in the tree but absent on disk -\u003e keep today's behaviour\n  (omit it and let the existing finding warn). Do not use mtime/size hints.\n\nShared view (internal/store/branch.go):\n- `listIssuesNoRefresh` and `Health` use the same per-process computed view, so\n  one command parses the store once instead of twice. Invalidate the view when\n  this process writes.\n- index entries convert to `*types.Issue` before the rules see them.\n  buildReadyReport, countIssues, issueFindings and the health table stay the\n  single implementations. commands, the Store interface and the JSONL store are\n  untouched.\n\nAcceptance:\n- equivalence test: `list`, `ready`, `stats` and health findings produce\n  identical output with the index and with a forced miss, on tickets with every\n  field populated (comments, descriptions, deps, parent, tags, unicode);\n- corruption/fallback matrix: missing file, truncated file, invalid JSON, wrong\n  schema_version, wrong commit, entry path set differing from ls-tree, and an\n  unwritable cache directory — each falls back or ignores without failing the\n  command;\n- concurrent index builders and old-entry cleanup tests;\n- write paths still pass the existing restore/removal/backup guards and never\n  read the index.",
+  "type": "task",
+  "priority": 1,
+  "status": "open",
+  "depends_on": [
+    "ding-937e64ee"
+  ],
+  "tags": [
+    "performance"
+  ],
+  "created_at": "2026-12-16T17:13:13.556379689Z",
+  "updated_at": "2026-12-16T17:13:13.556379689Z",
+  "version": 1,
+  "hash": "9bbf7425abf646f78b63bda53d46875cee3889209d4567b96dde345f83c73ec2"
+}
