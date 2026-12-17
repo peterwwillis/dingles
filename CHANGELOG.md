@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.8.0 (2026-12-17)
+
+### Features
+
+- add blocked ticket status (5111c4f)
+
+
 ## v2.7.0 (2026-12-16)
 
 ### Features
