@@ -39,6 +39,7 @@ awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
 - [12. Closing an already-closed ticket via the `close` alias failing is fine](0012-repeat-close-via-alias-is-idempotent.md)
 - [13. Ownership is enforced almost everywhere](0013-ownership-is-enforced-almost-everywhere.md)
 - [14. `assign` is its own command](0014-assign-is-its-own-command.md)
+- [39. `blocked` is a fifth lifecycle status](0039-blocked-status.md)
 
 ## Flags
 

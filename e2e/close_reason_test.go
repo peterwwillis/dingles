@@ -65,6 +65,7 @@ func TestDinglesE2E_ReasonRequiresClosedStatus(t *testing.T) {
 	for _, args := range [][]string{
 		{"update", "--reason", "why", id},
 		{"update", "--status", "in_progress", "--reason", "why", id},
+		{"update", "--status", "blocked", "--reason", "why", id},
 		{"update", "--status", "open", "--reason", "why", id},
 	} {
 		stdout, stderr, code := r.runSplit(args...)

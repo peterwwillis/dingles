@@ -729,9 +729,10 @@ func printRepairLeftovers(report store.HealthReport) {
 	}
 }
 
-// Stats reports the four lifecycle counts — total, open, in progress and
-// closed (decision 28). The JSON form is the same object the store counts, so
-// the published keys are total, open, in_progress and closed.
+// Stats reports the lifecycle counts — total, open, in progress, blocked and
+// closed (decisions 28 and 39). The JSON form is the same object the store
+// counts, so the published keys are total, open, in_progress, blocked and
+// closed.
 func (c *CLI) Stats(format string) error {
 	format, err := parseFormat(format)
 	if err != nil {
@@ -756,6 +757,7 @@ func (c *CLI) Stats(format string) error {
 	fmt.Fprintf(w, "Total Issues:\t%d\n", stats.Total)
 	fmt.Fprintf(w, "Open:\t%d\n", stats.Open)
 	fmt.Fprintf(w, "In Progress:\t%d\n", stats.InProgress)
+	fmt.Fprintf(w, "Blocked:\t%d\n", stats.Blocked)
 	fmt.Fprintf(w, "Closed:\t%d\n", stats.Closed)
 	return w.Flush()
 }
@@ -843,6 +845,8 @@ func (c *CLI) DepTree(id string, includeClosed bool) error {
 			return "x"
 		case types.StatusInProgress:
 			return "~"
+		case types.StatusBlocked:
+			return "!"
 		default:
 			return " "
 		}
@@ -898,6 +902,7 @@ func (c *CLI) DepTree(id string, includeClosed bool) error {
 	total := 0
 	open := 0
 	inProgress := 0
+	blocked := 0
 	closed := 0
 	for _, issue := range issues {
 		total++
@@ -906,11 +911,13 @@ func (c *CLI) DepTree(id string, includeClosed bool) error {
 			open++
 		case types.StatusInProgress:
 			inProgress++
+		case types.StatusBlocked:
+			blocked++
 		case types.StatusClosed:
 			closed++
 		}
 	}
-	fmt.Printf("Total: %d | Open: %d | In Progress: %d | Closed: %d\n", total, open, inProgress, closed)
+	fmt.Printf("Total: %d | Open: %d | In Progress: %d | Blocked: %d | Closed: %d\n", total, open, inProgress, blocked, closed)
 	return nil
 }
 
@@ -1057,6 +1064,7 @@ func validStatuses() []string {
 	return []string{
 		string(types.StatusOpen),
 		string(types.StatusInProgress),
+		string(types.StatusBlocked),
 		string(types.StatusClosed),
 	}
 }

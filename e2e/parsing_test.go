@@ -126,7 +126,7 @@ func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 		if r.code == 0 {
 			t.Fatalf("invalid --status must be fatal, got success: %s", r.out)
 		}
-		if !strings.Contains(r.out, "valid values: open, in_progress, closed") {
+		if !strings.Contains(r.out, "valid values: open, in_progress, blocked, closed") {
 			t.Errorf("error should list valid statuses: %s", r.out)
 		}
 		showOut := run("show", id).out
@@ -160,7 +160,7 @@ func TestDinglesE2E_ArgParsingSafety(t *testing.T) {
 		if r.code == 0 {
 			t.Fatalf("invalid --status filter must be fatal, got success: %s", r.out)
 		}
-		if !strings.Contains(r.out, "valid values: open, in_progress, closed") {
+		if !strings.Contains(r.out, "valid values: open, in_progress, blocked, closed") {
 			t.Errorf("error should list valid values: %s", r.out)
 		}
 		r = run("list", "--type", "feature")
