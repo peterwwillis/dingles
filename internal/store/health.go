@@ -133,9 +133,10 @@ func (r HealthReport) Healthy() bool {
 
 // Health checks the store's invariants and reports every problem it finds.
 //
-// It is read-only: it never refreshes, commits or rewrites anything, so it is
-// safe to run before a mutating command. A caller must treat an error as "the
-// check could not run", never as "the store is unhealthy".
+// It is read-only for the issue storage: it never refreshes the working copy,
+// commits, or rewrites issues (a cache miss can rebuild the derived parsed
+// index outside the working copy). A caller must treat an error as "the check
+// could not run", never as "the store is unhealthy".
 func (s *BranchStore) Health() (HealthReport, error) {
 	cfg, err := s.Config()
 	if err != nil {

@@ -4,7 +4,7 @@ summary: Branch-mode reads compare content addresses (tree entries and file hash
 
 # 37. Branch-mode reads compare content addresses and use a local parsed index
 
-Status: Accepted (planned)
+Status: Accepted (implemented)
 Category: Storage
 
 ## Context
@@ -72,17 +72,22 @@ $(git rev-parse --path-format=absolute --git-common-dir)/dingles/index/<commit>.
 {
   "schema_version": 1,
   "commit": "<full hex sha>",
-  "entries": [ id, path, title, type, priority, status, assignee, parent,
-               depends_on, created_at, version ],
-  "problems": [ ... unparseable ticket files ... ]
+  "entries": [ { "path": "<repo-relative path>", "issue": { ...the ticket... } } ],
+  "problems": [ { "path": "<repo-relative path>", "problem": "is not a valid issue file; ..." } ]
 }
 ```
 
 - The key is the immutable commit SHA. The entry is a pure function of that
   commit, so it cannot go stale; a new tip is a new key. The commit string is
   validated as hex before it is used as a filename.
-- It stores only the fields the view rules read — no description, no comments —
-  which is what makes it small enough to win.
+- The entry carries the whole ticket, not only the fields the views read. This
+  is the one place the implementation departs from the original sketch: the
+  same `ListIssues` result feeds `list --format json` (a published shape that
+  includes description and comments), the merge conflict check (which compares
+  `hash`) and reference repairs (which rewrite a ticket back, so dropping a
+  field would lose it). Entries are written compact, with no indentation; the
+  win is one file read and parse per command instead of one per ticket twice,
+  plus no blob streaming.
 - It lives in the git common directory: shared across worktrees, outside the
   working copy, survives `git clean -xdf`, never committed and never pushed.
 - Every read validates it: it parses, `schema_version` matches, `commit`
@@ -155,8 +160,23 @@ are untouched; the index is an unexported detail of `BranchStore`.
   streaming every blob and stop parsing every ticket file twice. `show` and
   single-ticket writes stay small; the table views become much faster and pay
   mostly a hash pass over local files plus one compact index parse.
-- The remaining linear cost is reading and hashing local ticket files. Ticket
-  count no longer multiplies the work.
+- Measured end-to-end (CLI built from this tree, AMD Ryzen 7 PRO 7840U, warm
+  index cache, 3 runs, seconds per command):
+
+  | tickets | `list` before | `list` after | `claim` before | `claim` after | `ready` after | `show` after |
+  |---|---|---|---|---|---|---|
+  | 110  | 0.09 | 0.038 | 0.17 | 0.077 | 0.042 | 0.037 |
+  | 1 000 | 0.28 | 0.117 | 0.54 | 0.261 | 0.118 | 0.110 |
+  | 4 000 | 0.86 | 0.378 | 1.28 | 0.868 | 0.380 | 0.353 |
+
+  "Before" is the recorded baseline from this ADR's Context. A read command
+  with an unchanged tip now runs 16 git processes and no `cat-file` at all
+  (was 24 processes and four whole-branch snapshots); `claim` runs 30–32
+  processes through the same commit guards.
+- The remaining linear cost is reading and hashing local ticket files and
+  parsing the one index file. Ticket count no longer multiplies the work. The
+  next candidate, deliberately not built here, is the stat fast path (mtime and
+  size hints) from the Alternatives if hashing proves the largest share.
 - New failure surface is limited to a derived cache with a validation-and-miss
   path, atomic writes, and a fallback to the full read. A wrong cache can slow
   a command; it cannot hide or invent a ticket, because its entries are checked
