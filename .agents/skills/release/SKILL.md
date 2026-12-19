@@ -1,6 +1,6 @@
 ---
 name: release
-description: Version and release dingles — scripts/publish.sh cuts a local candidate, gates it in an isolated worktree, builds manifests, publishes refs atomically and verifies every Codeberg asset by content
+description: Version and release dingles — scripts/publish.sh cuts a local candidate, gates it in an isolated worktree, builds manifests, publishes refs atomically and verifies every GitHub release asset by content
 ---
 
 ## What I do
@@ -11,9 +11,9 @@ I help you version and release dingles. Shipping a version is **one command**:
 scripts/publish.sh
 ```
 
-It converges instead of stepping through a sequence: git refs and the Codeberg
-API are the only state, so re-running it after a crash, a locked 1Password
-session, a failed gate or a half-finished upload continues where it stopped and
+It converges instead of stepping through a sequence: git refs and the GitHub
+API are the only state, so re-running it after a crash, a missing token, a failed
+gate or a half-finished upload continues where it stopped and
 never publishes anything twice.
 
 I never claim more than the implementation verifies. A release can half-ship —
@@ -39,10 +39,10 @@ generations, and unknown remote state never looks like absence.
 scripts/publish.sh
 ```
 
-The one interaction it may need is a 1Password biometric prompt for the
-Codeberg token (`CODEBERG_TOKEN_OP_ITEM` in `./.env`, which is parsed as data and
-never executed); it asks for that *before* any build and stops with an actionable
-message when 1Password is locked.
+The only thing it needs is a GitHub token: `GITHUB_TOKEN` or `GH_TOKEN` in the
+environment, or else the token `gh auth token` reports. It resolves the token
+*before* any build and stops with an actionable message when there is none; it
+never prompts.
 
 Order: audit (clean tree, not behind origin, release commits have tags on origin,
 changelog sections exist, forge state known) → cut the candidate locally →
@@ -81,7 +81,7 @@ leaves the candidate local; the rerun resumes it.
 
 ### 5. Verify
 
-- The release page: `https://codeberg.org/mutablecc/dingles/releases/tag/vX.Y.Z`
+- The release page: `https://github.com/peterwwillis/dingles/releases/tag/vX.Y.Z`
 - **Thirteen** assets: six `dingles-<os>-<arch>.zip`, six `.zip.sha256`, and
   `dingles-manifest.json` (published last)
 - `dist/manifests/vX.Y.Z.json` is the local copy of the published manifest; the
@@ -126,4 +126,4 @@ guessed patch.
 - Cross-build: `scripts/build-dist.sh vX.Y.Z [outdir]`
 - Local proof: `integration/release_scripts_test.go`,
   `integration/release_faults_test.go`, `integration/commit_policy_test.go`
-  (temporary repos, a local bare origin, a fake forge — never the real Codeberg)
+  (temporary repos, a local bare origin, a fake forge — never the real GitHub)

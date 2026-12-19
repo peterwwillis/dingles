@@ -3,8 +3,8 @@
 # publish refs, reconcile the release, upload and verify.
 #
 # It converges instead of stepping through a script: git refs and the forge API
-# are the only state, so running it again after a crash, a locked 1Password
-# session, or a half-finished upload continues where the last run stopped and
+# are the only state, so running it again after a crash, a missing token,
+# or a half-finished upload continues where the last run stopped and
 # never publishes anything twice.
 #
 #   scripts/publish.sh              cut and publish everything pending
@@ -42,8 +42,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pr_tmpdir_init
 pr_require_tools
 
-# Repo settings such as CODEBERG_TOKEN_OP_ITEM live in ./.env, which is read as
-# data: it is never executed, so a secret cannot be interpolated by accident.
+# Repo settings live in ./.env, which is read as data: it is never executed, so
+# a value cannot be interpolated by accident. The GitHub token is not kept
+# there: it comes from GITHUB_TOKEN or GH_TOKEN in the environment, or from
+# `gh auth token` when neither is set.
 pr_load_env ./.env
 
 ACTION=publish
@@ -273,11 +275,11 @@ report_audit () {
         printf '  %s\n' "${UNKNOWN[@]}"
     else
         if [ ${#UNPUBLISHED[@]} -gt 0 ]; then
-            pr_say "Tags with no Codeberg release: ${UNPUBLISHED[*]}"
+            pr_say "Tags with no GitHub release: ${UNPUBLISHED[*]}"
         elif [ ${#INCOMPLETE[@]} -gt 0 ]; then
             pr_say "Tags with an incomplete release: ${INCOMPLETE[*]}"
         else
-            pr_say "Tags with no Codeberg release and no incomplete release: none (at or above $(pr_floor))"
+            pr_say "Tags with no GitHub release and no incomplete release: none (at or above $(pr_floor))"
         fi
     fi
 }
@@ -742,7 +744,7 @@ path, version, body, commit = sys.argv[1:5]
 json.dump({"tag_name": version, "target_commitish": commit, "name": version,
            "body": body, "draft": False}, open(path, "w"))
 PY
-            pr_say "Creating the Codeberg release for $version ..."
+            pr_say "Creating the GitHub release for $version ..."
             pr_http POST "/releases" -H 'Content-Type: application/json' --data-binary "@$body_file"
             code="$PR_HTTP_CODE"
             case "$code" in
@@ -882,13 +884,24 @@ upload_assets () {
 upload_asset () {
     local id="$1" name="$2" file="$3" code
     pr_say "  uploading: $name"
-    pr_http POST "/releases/$id/assets?name=$name" -F "attachment=@$file"
+    # GitHub takes the file as the raw request body, on the uploads host, not as
+    # multipart form data on the API host.
+    pr_http POST "$PR_UPLOAD_API/releases/$id/assets?name=$name" \
+        -H 'Content-Type: application/octet-stream' \
+        --data-binary "@$file"
     code="$PR_HTTP_CODE"
     case "$code" in
         200|201|202) : ;;
         # A retry that lost the race finds its own upload already there: that is
-        # the same asset, not a failure.
-        409) pr_say "  already present after a retry: $name" ;;
+        # the same asset, not a failure. GitHub answers 422 already_exists, and
+        # only the asset list can tell that from any other validation error.
+        409|422)
+            if pr_list_contains "$(pr_release_asset_names_by_id "$id" || true)" "$name"; then
+                pr_say "  already present after a retry: $name"
+            else
+                pr_die "Upload of $name answered HTTP $code: $(pr_safe_error)"
+            fi
+            ;;
         *) pr_die "Upload of $name answered HTTP $code: $(pr_safe_error)" ;;
     esac
 }
@@ -923,7 +936,7 @@ publish_version () {
     mkdir -p "$DIST/manifests"
     cp "$(manifest_path "$version")" "$DIST/manifests/$version.json"
     pr_say "Manifest: $DIST/manifests/$version.json"
-    pr_say "Released $version: https://codeberg.org/$PR_OWNER/$PR_REPO/releases/tag/$version"
+    pr_say "Released $version: $PR_WEB/releases/tag/$version"
 }
 
 # --- actions --------------------------------------------------------------
@@ -948,7 +961,7 @@ do_check () {
     if pr_token_optional; then
         audit_forge
     else
-        UNKNOWN+=("Codeberg release state: no token available (set CODEBERG_TOKEN_OP_ITEM and unlock 1Password)")
+        UNKNOWN+=("GitHub release state: no token available (set GITHUB_TOKEN or run 'gh auth login')")
     fi
     report_audit
 
@@ -989,7 +1002,7 @@ do_plan () {
         audit_forge
         [ ${#UNKNOWN[@]} -gt 0 ] && remote_unknown=1
     else
-        UNKNOWN+=("Codeberg release state: no token available")
+        UNKNOWN+=("GitHub release state: no token available")
         remote_unknown=1
     fi
     report_audit
@@ -1108,7 +1121,7 @@ retrofit_version () {
     mkdir -p "$DIST/manifests"
     cp "$(manifest_path "$version")" "$DIST/manifests/$version.json"
     pr_say "Manifest: $DIST/manifests/$version.json"
-    pr_say "Retrofitted $version: https://codeberg.org/$PR_OWNER/$PR_REPO/releases/tag/$version"
+    pr_say "Retrofitted $version: $PR_WEB/releases/tag/$version"
 }
 
 # do_retrofit: complete releases published before the manifest existed.
@@ -1138,7 +1151,7 @@ do_retrofit () {
         pr_die "Run scripts/publish.sh --repair first"
     fi
 
-    pr_step "Checking the Codeberg token"
+    pr_step "Checking the GitHub token"
     pr_token_init
     pr_say "Token: ok"
 
@@ -1190,9 +1203,9 @@ do_publish () {
         pr_die "Run scripts/publish.sh --repair first"
     fi
 
-    # Authenticate before any expensive step: a locked 1Password session is the
-    # one interaction this command has, and it belongs at the top.
-    pr_step "Checking the Codeberg token"
+    # Authenticate before any expensive step: a missing token is the one thing
+    # that cannot be discovered by building, so it belongs at the top.
+    pr_step "Checking the GitHub token"
     pr_token_init
     pr_say "Token: ok"
 

@@ -4,9 +4,9 @@ package integration
 //
 // Every test here is hermetic: a temporary repository, a local bare remote as
 // "origin", and a fake release host implemented as a `curl` shim whose durable
-// state is a directory. Nothing contacts Codeberg, no real credentials exist,
+// state is a directory. Nothing contacts GitHub, no real credentials exist,
 // and the expensive/destructive steps (the gate, the cross-build) are
-// substituted through the documented PR_MAKE / PR_BUILD_DIST / PR_CURL / PR_OP
+// substituted through the documented PR_MAKE / PR_BUILD_DIST / PR_CURL / PR_GH
 // seams.
 //
 // The fake host records every invocation, which is what makes the security and
@@ -35,7 +35,7 @@ type releaseFixture struct {
 	env    []string
 }
 
-// fakeCurl is the fake forge. It implements the subset of the Forgejo API the
+// fakeCurl is the fake forge. It implements the subset of the GitHub API the
 // publisher uses, and injects failures on demand:
 //
 //	FAKE_FAIL=timeout|500|badjson|upload|drop-after-upload
@@ -49,7 +49,6 @@ method=GET
 out=""
 url=""
 data=""
-form=""
 want_status=0
 cfg=""
 while [ $# -gt 0 ]; do
@@ -58,7 +57,6 @@ while [ $# -gt 0 ]; do
         -w) [ "$2" = '%{http_code}' ] && want_status=1; shift ;;
         -X) method="$2"; shift ;;
         --data-binary) data="${2#@}"; shift ;;
-        -F) form="${2#attachment=@}"; shift ;;
         --config) cfg="$2"; shift ;;
         -H|--max-time) shift ;;
         -sS|-fsSL) : ;;
@@ -70,7 +68,7 @@ done
 
 printf '%s %s\n' "$method" "$url" >> "$FAKE_STATE/argv.log"
 if [ -n "$cfg" ]; then
-    grep -q 'Authorization: token ' "$cfg" && printf 'auth\n' >> "$FAKE_STATE/argv.log"
+    grep -q 'Authorization: Bearer ' "$cfg" && printf 'auth\n' >> "$FAKE_STATE/argv.log"
 fi
 
 # emit <code> [body-file] mirrors curl: the body goes to -o when given (stdout
@@ -95,7 +93,7 @@ fail_guard () {
 }
 
 if [ "${FAKE_REQUIRE_AUTH:-0}" = 1 ]; then
-    if [ -n "$cfg" ] && grep -q 'Authorization: token ' "$cfg"; then :; else emit 401 ""; fi
+    if [ -n "$cfg" ] && grep -q 'Authorization: Bearer ' "$cfg"; then :; else emit 401 ""; fi
 fi
 
 fail_guard
@@ -144,13 +142,14 @@ PY
             fi
         done
         emit 404 "" ;;
-    "POST "*"/assets?name="*)
+    "POST "*"/releases/"*"/assets?name="*)
         name="${url##*name=}"
         id="${url%/assets*}"
         id="${id##*/}"
         assets="$FAKE_STATE/assets/$name"
         mkdir -p "$FAKE_STATE/assets"
-        cp "$form" "$assets"
+        # The upload body is the file itself, not multipart form data.
+        cp "$data" "$assets"
         printf '%s\n' "$name" >> "$FAKE_STATE/upload-order.log"
         for f in "$releases"/*.json; do
             [ -f "$f" ] || continue
@@ -162,8 +161,9 @@ path, name, asset = sys.argv[1:4]
 doc = json.load(open(path))
 doc.setdefault("assets", [])
 doc["assets"] = [a for a in doc["assets"] if a.get("name") != name]
-doc["assets"].append({"name": name, "size": os.path.getsize(asset),
-                      "browser_download_url": "https://codeberg.org/o/r/releases/download/%s/%s" % (doc["tag_name"], name)})
+doc["assets"].append({"id": len(doc["assets"]) + 1, "name": name,
+                      "size": os.path.getsize(asset),
+                      "browser_download_url": "https://github.com/o/r/releases/download/%s/%s" % (doc["tag_name"], name)})
 json.dump(doc, open(path, "w"))
 PY
                 break
@@ -174,6 +174,22 @@ PY
             drop-after-upload) printf 'curl: (56) connection reset\n' >&2 ; exit 56 ;;
         esac
         emit 201 "" ;;
+    "GET "*"/releases/"*"/assets?per_page=100")
+        id="${url%/assets*}"
+        id="${id##*/}"
+        list="$FAKE_STATE/assets-list.json"
+        for f in "$releases"/*.json; do
+            [ -f "$f" ] || continue
+            found=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id"))' "$f" 2>/dev/null || true)
+            if [ "$found" = "$id" ]; then
+                python3 - "$f" "$list" <<'PY'
+import json, sys
+json.dump(json.load(open(sys.argv[1])).get("assets", []), open(sys.argv[2], "w"))
+PY
+                emit 200 "$list"
+            fi
+        done
+        emit 404 "" ;;
     "GET "*"/releases/download/"*)
         name="${url##*/}"
         if [ -f "$FAKE_STATE/assets/$name" ]; then
@@ -184,9 +200,10 @@ esac
 emit 404 ""
 `
 
-// fakeOp hands out a fixed token. It is obviously fake and must never appear in
-// a log or an argv.
-const fakeOp = `#!/bin/sh
+// fakeGh hands out a fixed token, the way `gh auth token` does. It is obviously
+// fake and must never appear in a log or an argv.
+const fakeGh = `#!/bin/sh
+[ "${1:-}" = "auth" ] && [ "${2:-}" = "token" ] || exit 1
 printf '%s\n' "${FAKE_TOKEN:-fake-token-must-not-leak}"
 `
 
@@ -238,6 +255,25 @@ func requireReleaseDeps(t *testing.T) {
 	}
 }
 
+// baseEnvWithoutGitHubTokens is this process's environment with any real GitHub
+// credential removed, so a test never depends on the host's token: the fake
+// `gh` shim is the only credential source the tooling can resolve.
+func baseEnvWithoutGitHubTokens() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		key := kv
+		if i := strings.IndexByte(kv, '='); i >= 0 {
+			key = kv[:i]
+		}
+		switch key {
+		case "GITHUB_TOKEN", "GH_TOKEN":
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
 func newReleaseFixture(t *testing.T) *releaseFixture {
 	t.Helper()
 	requireReleaseDeps(t)
@@ -264,16 +300,16 @@ func newReleaseFixture(t *testing.T) *releaseFixture {
 		}
 	}
 	f.writeShim("curl", fakeCurl)
-	f.writeShim("op", fakeOp)
+	f.writeShim("gh", fakeGh)
 	f.writeShim("make", fakeMake)
 	f.writeShim("build-dist.sh", fakeBuildDist)
 
-	f.env = append(os.Environ(),
+	f.env = append(baseEnvWithoutGitHubTokens(),
 		"PATH="+f.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FAKE_STATE="+f.state,
 		"FAKE_TOKEN=fake-token-must-not-leak",
 		"PR_CURL="+filepath.Join(f.bin, "curl"),
-		"PR_OP="+filepath.Join(f.bin, "op"),
+		"PR_GH="+filepath.Join(f.bin, "gh"),
 		"PR_MAKE="+filepath.Join(f.bin, "make"),
 		"PR_BUILD_DIST="+filepath.Join(f.bin, "build-dist.sh"),
 		"PR_HTTP_TIMEOUT=5",
@@ -289,7 +325,7 @@ func newReleaseFixture(t *testing.T) *releaseFixture {
 	// tests' git history describes is this temporary one.
 	copyTree(t, filepath.Join(findProjectRoot(t), "scripts"), filepath.Join(f.root, "scripts"))
 	writeFile(t, filepath.Join(f.root, "CHANGELOG.md"), "# Changelog\n\n## v2.0.0 (2025-01-01)\n\n- Initial release\n")
-	writeFile(t, filepath.Join(f.root, ".env"), "CODEBERG_TOKEN_OP_ITEM=test-item\n")
+	writeFile(t, filepath.Join(f.root, ".env"), "DINGLES_RELEASE_TEST_SETTING=fixture\n")
 	writeFile(t, filepath.Join(f.root, ".gitignore"), "dist/\n.dingles/\n")
 
 	f.git("add", "-A")
@@ -589,8 +625,8 @@ printf '%s\n' "$*" >> "$FAKE_STATE/ls-remote.log"
 exec git ls-remote "$@"
 `
 
-// fakeLsRemote429 is a rate-limited host: the listing fails with the answer
-// Codeberg gives after too many requests.
+// fakeLsRemote429 is a rate-limited host: the listing fails with the answer a
+// busy forge gives after too many requests.
 const fakeLsRemote429 = `#!/bin/sh
 printf 'error: RPC failed; HTTP 429 curl 22 The requested URL returned error: 429\n' >&2
 exit 128

@@ -17,7 +17,7 @@ Dingles stores issues as JSON files in your git repository, making it easy for A
 
 ```bash
 # Build from source
-git clone https://codeberg.org/mutablecc/dingles.git
+git clone https://github.com/peterwwillis/dingles.git
 cd dingles
 make build
 
@@ -973,7 +973,7 @@ Dingles uses conventional commits and a per-version workflow:
   [CHANGELOG.md](CHANGELOG.md), release commit, annotated tag), gates and
   cross-builds it in a throwaway worktree at that exact commit, records an
   expected-artifact manifest, pushes `main` and the tag atomically and re-reads
-  both, creates or reconciles the Codeberg release, verifies or uploads every
+  both, creates or reconciles the GitHub release, verifies or uploads every
   asset by content, and publishes `dingles-manifest.json` last — thirteen assets
   in total. Re-running it continues where it stopped, resumes a local candidate,
   completes a partly published release, and never publishes twice.

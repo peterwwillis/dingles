@@ -12,13 +12,12 @@ scripts/publish.sh
 
 That is the whole local release process. It audits the repository, cuts a local
 candidate, gates and builds it in an isolated worktree, publishes the refs,
-creates or reconciles the Codeberg release, verifies every asset by content, and
-publishes a manifest last. It takes no arguments and asks no questions — except,
-when 1Password is locked, the biometric prompt to read the token, which it asks
-for before doing any work.
+creates or reconciles the GitHub release, verifies every asset by content, and
+publishes a manifest last. It takes no arguments and asks no questions, and it
+reads its credential before doing any work.
 
 It converges rather than stepping through a script: **git refs and the forge API
-are the only state.** Running it again after a crash, a locked 1Password session,
+are the only state.** Running it again after a crash, a missing token,
 an interrupted upload or a failed gate continues from where the last run stopped
 and never publishes anything twice.
 
@@ -48,7 +47,7 @@ statuses are a stable contract:
 | `2` | at least one check could not be completed, so the result is unknown |
 
 `--check` names every remote check it did not inspect and why ("remote refs: not
-inspected (--no-fetch)", "Codeberg release state: no token available"). `--plan`
+inspected (--no-fetch)", "GitHub release state: no token available"). `--plan`
 still prints the local plan but labels remote-dependent steps **unknown** and
 exits 2 rather than pretending to be a complete publication plan.
 
@@ -215,8 +214,16 @@ Versions are compared component by component, not with `sort -V`.
 
 ## Credentials
 
-`CODEBERG_TOKEN_OP_ITEM` names the 1Password item and lives in `./.env`, which is
-**parsed as data** (`KEY=VALUE` lines), never executed.
+The token is the GitHub API token, and it is not stored in the repository. It is
+resolved in this order:
+
+1. `GITHUB_TOKEN` from the environment
+2. `GH_TOKEN` from the environment
+3. `gh auth token` — the token the GitHub CLI already holds
+
+When none of the three gives a token the publisher says so and stops before any
+build. `./.env` is still read and **parsed as data** (`KEY=VALUE` lines), never
+executed, but it holds no secret.
 
 The token itself never appears in a process argument, an environment variable of
 a child process, a URL, a log line or an error. It is written to a `0600` curl

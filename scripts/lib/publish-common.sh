@@ -37,10 +37,10 @@ pr_step () { printf '\n== %s\n' "$*" 1>&2 ; }
 
 # Test seams. Every external command that is either destructive or expensive can
 # be substituted, so the local tests can prove the orchestration without the
-# network, a real Codeberg, or a five-minute cross-build. Defaults are the real
+# network, a real forge, or a five-minute cross-build. Defaults are the real
 # tools.
 PR_CURL="${PR_CURL:-curl}"
-PR_OP="${PR_OP:-op}"
+PR_GH="${PR_GH:-gh}"
 PR_MAKE="${PR_MAKE:-make}"
 PR_BUILD_DIST="${PR_BUILD_DIST:-$PR_LIB_DIR/../build-dist.sh}"
 
@@ -52,7 +52,7 @@ pr_at_root () { cd "$(git rev-parse --show-toplevel)" || exit 1 ; }
 
 # pr_load_env <file>
 #
-# Read .env as data, not as shell. The file holds a 1Password item name, so
+# Read .env as data, not as shell. The file holds settings, not secrets, so
 # executing it bought nothing and meant a line like ` rm -rf` would run. Only
 # simple KEY=VALUE lines are accepted; anything else is reported and skipped, and
 # values are never expanded.
@@ -486,45 +486,75 @@ pr_forge_init () {
     url="${url%.git}"
     PR_OWNER="${url%/*}" ; PR_OWNER="${PR_OWNER##*[/:]}"
     PR_REPO="${url##*[/:]}"
-    PR_API="https://codeberg.org/api/v1/repos/$PR_OWNER/$PR_REPO"
+    PR_API="https://api.github.com/repos/$PR_OWNER/$PR_REPO"
+    # Asset bytes go to a different host than the REST API on GitHub, and the
+    # body is the file itself rather than multipart form data.
+    PR_UPLOAD_API="https://uploads.github.com/repos/$PR_OWNER/$PR_REPO"
+    PR_WEB="https://github.com/$PR_OWNER/$PR_REPO"
 }
 
-# pr_token: the Codeberg token, with an error that names the fix. Called before
-# any build so a locked 1Password session cannot eat a five-minute test run.
+# pr_token_read -> the release token on stdout, empty when there is none.
+#
+# Resolution order: GITHUB_TOKEN, then GH_TOKEN from the environment, then the
+# token the GitHub CLI already holds (`gh auth token`). Nothing is prompted for
+# and the value is never echoed.
+pr_token_read () {
+    local tok=""
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        tok="$GITHUB_TOKEN"
+    elif [ -n "${GH_TOKEN:-}" ]; then
+        tok="$GH_TOKEN"
+    else
+        tok="$("$PR_GH" auth token 2>/dev/null || true)"
+    fi
+    printf '%s' "$tok"
+}
+
+# pr_write_curlrc <path> <token>
+#
+# The credential file curl reads through --config. The token goes in a 0600 file
+# and never into an argv, a child's environment or a URL.
+pr_write_curlrc () {
+    local path="$1" tok="$2"
+    ( umask 077
+      printf 'header = "Authorization: Bearer %s"\n' "$tok" > "$path"
+      printf 'header = "Accept: application/vnd.github+json"\n' >> "$path"
+      printf 'header = "X-GitHub-Api-Version: 2022-11-28"\n' >> "$path" )
+    chmod 600 "$path"
+}
+
+# pr_token: the GitHub token, with an error that names the fix. Called before
+# any build so a missing credential cannot eat a five-minute test run.
 #
 # The value is never echoed, never exported into a child's environment, and never
 # placed in an argv. It is written to a 0600 curl config which curl reads through
 # --config, so `ps` shows the path rather than the secret.
 pr_token_init () {
-    local item="${CODEBERG_TOKEN_OP_ITEM:-}" tok
+    local tok
     pr_tmpdir_init
-    [ -n "$item" ] || pr_die "CODEBERG_TOKEN_OP_ITEM is not set (expected in .env)"
     # Tracing stays off while a token is in scope: `set -x` in a caller must not
     # be able to print it.
     set +x
-    tok="$("$PR_OP" item get "$item" --fields label=credential --reveal 2>/dev/null)" ||
-        pr_die "Cannot read the Codeberg token from 1Password item '$item'. Unlock 1Password (approve the biometric prompt) and rerun; nothing was changed."
-    [ -n "$tok" ] || pr_die "1Password returned an empty token for item '$item'"
+    tok="$(pr_token_read)"
+    [ -n "$tok" ] ||
+        pr_die "No GitHub token available: export GITHUB_TOKEN (or GH_TOKEN), or run 'gh auth login'. Nothing was changed."
     PR_CURL_CONFIG="$PR_TMP/curlrc"
-    ( umask 077 ; printf 'header = "Authorization: token %s"\n' "$tok" > "$PR_CURL_CONFIG" )
-    chmod 600 "$PR_CURL_CONFIG"
+    pr_write_curlrc "$PR_CURL_CONFIG" "$tok"
     unset tok
     PR_TOKEN_READY=1
 }
 
 # pr_token_optional: resolve a token when one is available, without failing or
-# prompting interactively. Read-only modes use it so `--check` still works when
-# 1Password is locked, but the result is reported as *unknown*, never as clean.
+# prompting interactively. Read-only modes use it so `--check` still works
+# without a token, but the result is reported as *unknown*, never as clean.
 pr_token_optional () {
-    local item="${CODEBERG_TOKEN_OP_ITEM:-}" tok
+    local tok
     pr_tmpdir_init
-    [ -n "$item" ] || return 1
     set +x
-    tok="$("$PR_OP" item get "$item" --fields label=credential --reveal 2>/dev/null)" || return 1
+    tok="$(pr_token_read)"
     [ -n "$tok" ] || return 1
     PR_CURL_CONFIG="$PR_TMP/curlrc-optional"
-    ( umask 077 ; printf 'header = "Authorization: token %s"\n' "$tok" > "$PR_CURL_CONFIG" )
-    chmod 600 "$PR_CURL_CONFIG"
+    pr_write_curlrc "$PR_CURL_CONFIG" "$tok"
     unset tok
     PR_TOKEN_READY=1
     return 0
@@ -758,6 +788,23 @@ for asset in doc.get("assets") or []:
         print(asset.get("browser_download_url") or "")
         break
 ' "$name")"
-    [ -n "$url" ] || url="https://codeberg.org/$PR_OWNER/$PR_REPO/releases/download/$version/$name"
+    [ -n "$url" ] || url="$PR_WEB/releases/download/$version/$name"
     printf '%s\n' "$url"
+}
+
+# pr_release_asset_names_by_id <release id> -> one asset name per line.
+#
+# By id rather than by tag: the upload path only has the release id, and it asks
+# this after a refused upload to tell "already there" from a real error.
+pr_release_asset_names_by_id () {
+    local id="$1"
+    pr_http GET "/releases/$id/assets?per_page=100"
+    [ "$PR_HTTP_CODE" = 200 ] || return 1
+    printf '%s' "$PR_HTTP_BODY" | python3 -c '
+import json, sys
+doc = json.load(sys.stdin)
+if not isinstance(doc, list):
+    sys.exit(1)
+for asset in doc:
+    print(asset["name"])'
 }

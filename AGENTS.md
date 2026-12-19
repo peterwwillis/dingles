@@ -123,7 +123,7 @@ repository, cuts a **local** candidate (`## vX.Y.Z` section in `CHANGELOG.md`, a
 `chore: release vX.Y.Z` commit, an annotated tag), gates and builds the
 artifacts in a throwaway `git worktree` at that exact commit, writes the
 expected-artifact manifest, pushes main and the tag atomically and re-reads both,
-then creates/reconciles the Codeberg release, verifies or uploads every asset by
+then creates/reconciles the GitHub release, verifies or uploads every asset by
 content, and publishes `dingles-manifest.json` last. Thirteen assets in total
 (six archives, six checksums, the manifest). It is idempotent and safe to re-run
 at any point; an interrupted run resumes its local candidate or completes the

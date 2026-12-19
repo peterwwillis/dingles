@@ -81,6 +81,10 @@ awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
 - [38. The audit log can be disabled with `disable_audit_log`](0038-audit-log-can-be-disabled.md)
 - [40. Only ticket writes and explicit remote commands fetch](0040-fetch-only-on-ticket-writes-and-explicit-remote-commands.md)
 
+## Release
+
+- [41. The release forge is GitHub](0041-the-release-forge-is-github.md)
+
 ## History
 
 The full review report (design analysis, 25 numbered findings, verified

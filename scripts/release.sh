@@ -3,7 +3,7 @@
 # on origin; this never pushes. scripts/publish.sh is the normal entry point —
 # it cuts, pushes, gates, builds and publishes in one converging run.
 #
-# Usage: scripts/release.sh vX.Y.Z      (CODEBERG_TOKEN_OP_ITEM must be set)
+# Usage: scripts/release.sh vX.Y.Z      (a GitHub token must be available)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
