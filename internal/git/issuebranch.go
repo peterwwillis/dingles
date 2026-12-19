@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -51,32 +52,49 @@ func (g *Git) GitDir() (string, error) {
 	return dir, nil
 }
 
-// SnapshotBranch returns the files under dir on ref, keyed by repo-relative
-// path.
-//
-// It reads objects straight from the object database instead of checking the
-// branch out, so the working tree, index and HEAD of the branch the user is
-// working on stay untouched — the issues branch is never checked out.
-func (g *Git) SnapshotBranch(ref, dir string) (map[string][]byte, error) {
-	commit, err := g.ResolveCommit(ref)
+// CommonDir returns the absolute path of the repository's shared git
+// directory: the main .git, which holds the objects and refs every linked
+// worktree shares. GitDir is the per-worktree directory; this one is where a
+// derived cache belongs, so one worktree's build serves them all.
+func (g *Git) CommonDir() (string, error) {
+	out, err := g.output("rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return nil, err
+		return "", fmt.Errorf("failed to locate the git common directory: %w", err)
 	}
+	dir := strings.TrimSpace(out)
+	if dir == "" {
+		return "", fmt.Errorf("git reported no git common directory")
+	}
+	return dir, nil
+}
 
+// Tree maps a repo-relative slash path to the blob SHA of the file's content
+// at one commit.
+type Tree map[string]string
+
+// TreeOf returns the blob address of every file under dir at commit. It takes
+// a commit SHA (no rev-parse needed) or any ref git can resolve.
+//
+// A commit whose tree has no entries under dir yields an empty Tree, not an
+// error: an empty issue storage branch is a normal state. A ref that does not
+// resolve reports ErrRefNotFound.
+func (g *Git) TreeOf(commit, dir string) (Tree, error) {
+	if !isFullHexSHA(commit) {
+		resolved, err := g.ResolveCommit(commit)
+		if err != nil {
+			return nil, err
+		}
+		commit = resolved
+	}
 	dir = strings.TrimSuffix(dir, "/")
 	if dir == "" {
 		dir = "."
 	}
 	out, err := g.output("ls-tree", "-r", "-z", "--full-tree", commit, "--", dir)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list %s on %s: %w", dir, ref, err)
+		return nil, fmt.Errorf("failed to list %s at %s: %w", dir, commit, err)
 	}
-
-	type entry struct {
-		sha  string
-		path string
-	}
-	var entries []entry
+	tree := Tree{}
 	for _, record := range strings.Split(out, "\x00") {
 		if record == "" {
 			continue
@@ -90,29 +108,121 @@ func (g *Git) SnapshotBranch(ref, dir string) (map[string][]byte, error) {
 		if len(fields) != 3 || fields[1] != "blob" {
 			continue
 		}
-		entries = append(entries, entry{sha: fields[2], path: path})
+		tree[path] = fields[2]
+	}
+	return tree, nil
+}
+
+// isFullHexSHA reports whether s is a full-length object name: 40 hex digits
+// in a sha1 repository, 64 in a sha256 one. A full name needs no rev-parse.
+func isFullHexSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f', r >= 'A' && r <= 'F':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// HashFiles hashes existing local files with git's own object hashing
+// (`git hash-object --stdin-paths`), so the repository's object format (sha1
+// or sha256) is never re-implemented here and the result compares directly
+// with the blob addresses TreeOf returns.
+//
+// Paths are repo-relative (or absolute) and the result is keyed by each path
+// as given. A path that does not exist, or is not a regular file, is omitted
+// from the result rather than aborting the batch.
+func (g *Git) HashFiles(paths []string) (map[string]string, error) {
+	hashes := make(map[string]string, len(paths))
+	existing := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		local := p
+		if !filepath.IsAbs(local) {
+			local = filepath.Join(g.repoPath, filepath.FromSlash(p))
+		}
+		info, err := os.Stat(local)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		existing = append(existing, p)
+	}
+	if len(existing) == 0 {
+		return hashes, nil
 	}
 
-	if len(entries) == 0 {
+	cmd := exec.Command("git", "-C", g.repoPath, "hash-object", "--stdin-paths")
+	cmd.Stdin = strings.NewReader(strings.Join(existing, "\n") + "\n")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git hash-object failed: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+	if len(lines) != len(existing) {
+		return nil, fmt.Errorf("git hash-object returned %d hashes for %d paths", len(lines), len(existing))
+	}
+	for i, p := range existing {
+		hashes[p] = strings.TrimSpace(lines[i])
+	}
+	return hashes, nil
+}
+
+// SnapshotBranch returns the files under dir on ref, keyed by repo-relative
+// path.
+//
+// It reads objects straight from the object database instead of checking the
+// branch out, so the working tree, index and HEAD of the branch the user is
+// working on stay untouched — the issues branch is never checked out.
+func (g *Git) SnapshotBranch(ref, dir string) (map[string][]byte, error) {
+	tree, err := g.TreeOf(ref, dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(tree) == 0 {
 		return map[string][]byte{}, nil
 	}
 
-	shas := make([]string, 0, len(entries))
-	for _, e := range entries {
-		shas = append(shas, e.sha)
+	shas := make([]string, 0, len(tree))
+	seen := make(map[string]bool, len(tree))
+	for _, sha := range tree {
+		if seen[sha] {
+			continue
+		}
+		seen[sha] = true
+		shas = append(shas, sha)
 	}
-	blobs, err := g.readBlobs(shas)
+	blobs, err := g.Blobs(shas)
 	if err != nil {
 		return nil, err
 	}
 
-	files := make(map[string][]byte, len(entries))
-	for _, e := range entries {
-		if data, ok := blobs[e.sha]; ok {
-			files[e.path] = data
+	files := make(map[string][]byte, len(tree))
+	for path, sha := range tree {
+		if data, ok := blobs[sha]; ok {
+			files[path] = data
 		}
 	}
 	return files, nil
+}
+
+// Blobs fetches blob contents by object name with one `git cat-file --batch`
+// process (one process instead of one per file, which matters when a
+// repository has hundreds of issues). A missing object is absent from the
+// result; an error means the object database could not be read.
+func (g *Git) Blobs(shas []string) (map[string][]byte, error) {
+	if len(shas) == 0 {
+		return map[string][]byte{}, nil
+	}
+	return g.readBlobs(shas)
 }
 
 // readBlobs fetches blob contents with a single `git cat-file --batch`
