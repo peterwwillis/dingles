@@ -4,7 +4,8 @@
   "description": "ADR 0037.1 in docs/adrs/0037-content-address-reads-and-local-index-cache.md.\n\nMake BranchStore compare tickets by content address (the Tree/HashFiles/Blobs\nprimitives from the dependency ticket) and stop streaming every blob of the\nissues branch on every command. No new cache files in this ticket.\n\nChanges in internal/store/branch.go:\n- `refresh`: resolve the branch tip once; when it equals `synced_tip` and the\n  working copy is not fresh (`freshWorkingCopy == false`) return without reading\n  trees or blobs. Refresh only applies new branch content, so the same tip has\n  nothing to do; keep the fresh-working-copy path exactly as it is.\n- When the tip moved: baseline tree = `TreeOf(synced_tip)`, current tree =\n  `TreeOf(tip)`. `applySnapshot` compares local file hashes with those trees\n  and fetches ONLY the blobs it writes, in one `Blobs` call. Preserve the rule\n  that a local file differing from the baseline is kept (local work is never\n  discarded) and that a missing branch file is not restored here.\n- `missingFromWorkingCopy`: use tree entries (names) plus `os.Stat`; it never\n  needs blob content. Keep the removal ledger and the existing\n  `incomplete-issue-working-copy` finding and message.\n- `HasPendingChanges`: compare tree SHAs with `HashFiles` over the working\n  copy.\n- `Commit`: take `before` from the memoised tree; `countIssueDelta` and\n  `restoreMissingFromBranch` use tree entries, and restore fetches only the\n  blobs it writes. The guards are unchanged: restore-before-commit, the removal\n  ledger, backup ref on removal, message delta counts.\n- Add a per-process memo of trees keyed by commit SHA inside BranchStore (no\n  package-level cache, nothing keyed by a mutable ref name).\n- Do not change the Store interface, commands, health rules, or the JSONL store.\n\nAcceptance:\n- all existing unit, integration and e2e tests pass unchanged;\n- new tests that a lost working-copy file and a local edit are still treated\n  exactly as before (restore on commit, preserved edit, removal ledger,\n  snapshot/pending findings);\n- a regression test counting git processes per command (a `git` shim on PATH or\n  GIT_TRACE) for `list` and `claim`, so a later change cannot quietly add a\n  full snapshot back;\n- benchmarks for list/ready/claim at 1 000 and 4 000 tickets.",
   "type": "task",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
+  "assignee": "peterw",
   "depends_on": [
     "ding-2a33822f"
   ],
@@ -12,7 +13,7 @@
     "performance"
   ],
   "created_at": "2026-12-16T17:13:11.074593574Z",
-  "updated_at": "2026-12-16T17:13:11.074593574Z",
-  "version": 1,
-  "hash": "d4993e0e2422eff9a12d339d5a8ad202a8f1adc79125b50eadf9869522c58c3d"
+  "updated_at": "2026-12-19T08:27:06.834977408Z",
+  "version": 2,
+  "hash": "38429080924f27af0abae7d52434facd64f5308fcbb5ca75d8593a1ca33bd654"
 }
