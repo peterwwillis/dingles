@@ -137,15 +137,21 @@ func (p RemovalPlan) apply(opts ReferenceOptions, dryRun bool, rewrite func(*typ
 
 	for _, issue := range p.Affected {
 		if opts.UpdateDeps {
-			if !dropRemovedReferences(issue, p.remove) {
+			// A dry run must not change the caller's issues: the store's view may
+			// be shared with the next read, and a dry run changes nothing.
+			target := issue
+			if dryRun {
+				target = issue.Clone()
+			}
+			if !dropRemovedReferences(target, p.remove) {
 				continue
 			}
 			if !dryRun {
-				if err := rewrite(issue); err != nil {
+				if err := rewrite(target); err != nil {
 					return outcome, err
 				}
 			}
-			outcome.Rewritten = append(outcome.Rewritten, issue.ID)
+			outcome.Rewritten = append(outcome.Rewritten, target.ID)
 			continue
 		}
 

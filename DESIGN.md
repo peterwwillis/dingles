@@ -113,19 +113,29 @@ How it works:
   repository with no remote is a supported local-only setup and every remote
   call is a silent no-op there. With several remotes and none of those keys set,
   the layout is *ambiguous*: the remote operation fails with the `git config`
-  command that fixes it rather than guessing a destination.
+  command that fixes it rather than guessing a destination. The push path
+  fetches and fast-forwards the storage branch first (skipped when the command
+  already fetched), and `dingles sync` fetches before its commit, so a commit
+  made by a clone that is behind the remote still lands on the current tip
+  (ADR 0040).
 - `auto_fetch` fetches the storage branch from that same remote into its
   remote-tracking ref and fast-forwards the local ref when that is safe (a
-  diverged local branch is left alone, never discarded). `Git.FetchResult` keeps
-  "no remote", "the remote has no such branch yet" and "fetched"
+  diverged local branch is left alone, never discarded). It runs only before a
+  command that changes tickets (`create`, `update`/`edit`, `close`, `open`,
+  `assign`, `unassign`, `claim`, `dep add|remove`, `delete`, `compact`,
+  `merge`): reads and local repairs never touch the network, and `dingles
+  fetch` is the explicit way to refresh on demand (ADR 0040). `Git.FetchResult`
+  keeps "no remote", "the remote has no such branch yet" and "fetched"
   distinguishable, because collapsing them is what made a misconfigured remote
-  look like nothing to do.
+  look like nothing to do. The fetch itself is the existence check: an absent
+  branch is the fetch's own "couldn't find remote ref" failure, not a second
+  `ls-remote` round trip.
 - Local first is the invariant: the commit to the storage branch happens (and
   succeeds) before any remote work and independently of it. A failed push or
   fetch is reported once, says the issue change *is* stored locally, and never
   fails the command; only an explicit `--sync` reports the failure as an error.
-- Reads compare content addresses and fetch content only to write (ADR 0037,
-  planned). `git ls-tree` gives every issue file with the SHA of its content, so
+- Reads compare content addresses and fetch content only to write (ADR 0037).
+  `git ls-tree` gives every issue file with the SHA of its content, so
   `refresh` does nothing when the branch tip equals `state.json`'s
   `synced_tip` (unless the working copy is fresh), `applySnapshot` and
   `restoreMissingFromBranch` fetch only the blobs they write, and the
@@ -134,12 +144,13 @@ How it works:
   never by a mutable ref name.
 - A local parsed index of the tickets at one commit is cached in the git common
   directory, `$(git common dir)/dingles/index/<commit>.json`, shared by all
-  worktrees and outside the working copy. It holds only the fields the view
-  rules read, and every read validates it (schema version, commit, entry paths
-  against `ls-tree`): any mismatch is a miss that rebuilds from git and
-  overwrites atomically, never an error. The view overlays local working-copy
-  files by hash, and no write path reads the index — `Commit` still builds its
-  tree from the working copy with the same guards. See ADR 0037.
+  worktrees and outside the working copy. Every read validates it (schema
+  version, commit, entry paths against `ls-tree`): any mismatch is a miss that
+  rebuilds from git and overwrites atomically, never an error. The view overlays
+  local working-copy files by hash, is shared by `ListIssues` and `Health` for
+  one process and is cleared by any write, and no write path reads the index —
+  `Commit` still builds its tree from the working copy with the same guards.
+  See ADR 0037.
 
 **Advantages**: the working branch stays clean, issue history is separate from
 code history, clones hydrate automatically, and local-only work never touches
@@ -156,7 +167,7 @@ the network.
 | History | Full event audit trail | Separate branch history |
 | Merge | Git line-based | Hash-based deduplication (`dingles merge`) |
 | Across modes | `dingles merge` imports the other layout's tickets | Same, in the other direction |
-| Network | Only with `--sync` / `auto_push` / `auto_fetch` | Same |
+| Network | Only with `--sync` / `auto_push` / `auto_fetch` / `dingles fetch` | Same |
 | Use case | Issues tied to code history | Clean code/issues separation |
 
 ### Configuration
@@ -186,7 +197,7 @@ JSON.
 | `storage_mode` | `current` | `current` or `branch` |
 | `issues_branch` | `issues` | Branch used in branch mode (any name) |
 | `auto_commit` | `false` (`true` on a brand-new branch-mode repository) | Commit after every mutating command. Branch mode defaults to committing because the issue files there are a gitignored cache; current mode defaults to leaving them to the working-tree commit the user already makes |
-| `auto_fetch` | `false` | Fetch + refresh before every command |
+| `auto_fetch` | `false` | Fetch + refresh before each command that changes a ticket (reads and local repairs never fetch; `dingles fetch` refreshes on demand) |
 | `auto_push` | `false` | Push after committing |
 | `disable_audit_log` | `false` | `true` turns off the branch-mode command log (`dingles-audit.jsonl`); ticket storage is unaffected |
 | `fail_on_newer_schema` | `false` | `true` makes a `schema_version` newer than this build a fatal error instead of a warning |
@@ -227,6 +238,8 @@ Nothing is committed or pushed unless asked:
 - `--commit` commits issue changes now.
 - `--sync` commits and pushes.
 - `auto_commit` / `auto_push` in the config do the same without the flag.
+- `dingles fetch` fetches issue changes from the remote and updates the local
+  issue files; read-only commands never touch the network (ADR 0040).
 - In branch mode the commit target is the storage branch; in current mode it is
   the working branch, so `--sync` pushes the branch the code lives on.
 
@@ -376,7 +389,7 @@ The store layer handles:
 - Appending events to `.dingles/events.jsonl` (current mode)
 - Hydrating from and committing to the storage branch (branch mode)
 - Reading branch-mode tickets through the commit-keyed local index, with local
-  working-copy edits overlaid fresh (ADR 0037, planned)
+  working-copy edits overlaid fresh (ADR 0037)
 - Detecting circular dependencies
 - Compacting closed issues
 - Merging issues from other branches
@@ -399,7 +412,7 @@ The git layer provides:
 - Storage-branch plumbing: `SnapshotBranch` (read a branch's files without
   checking it out), `CommitToBranch` (commit through a temporary index),
   `CreateOrphanBranch`, `FetchBranch`, `FastForwardBranch`, `PushBranch`
-- Content-address helpers (ADR 0037, planned): `TreeOf` (path → blob SHA from
+- Content-address helpers (ADR 0037): `TreeOf` (path → blob SHA from
   `ls-tree`), lazy `Blobs`, `HashFiles` via `git hash-object`, `CommonDir` from
   `git rev-parse --path-format=absolute --git-common-dir`
 
@@ -429,7 +442,7 @@ reports, normally `.git/hooks/`) or shared (`.dingles-hooks/` with `core.hooksPa
 Branch mode rests on one invariant: **`.dingles/issues/` is a cache of the
 storage branch, not data of its own.** Everything else follows from it — the
 working copy is ignored by git, never committed to a code branch, and refreshed
-from the branch before each command.
+from the branch when its tip moved (content addressed, ADR 0037).
 
 Sixteen conditions can break that invariant, and they can do it silently: one real
 repository ran for months with branch mode active, the storage branch correct,

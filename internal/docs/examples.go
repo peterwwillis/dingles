@@ -84,6 +84,7 @@ func Sections() []Section {
 					Argv: []string{"create", "--from-file", PlaceholderPath, "Title"}, File: true},
 				{Display: "dingles stats", Argv: []string{"stats"}},
 				{Display: "dingles sync", Argv: []string{"sync"}},
+				{Display: "dingles fetch", Argv: []string{"fetch"}},
 			},
 		},
 	}

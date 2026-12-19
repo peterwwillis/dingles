@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +32,28 @@ type BranchStore struct {
 	config       *types.Config
 	issuesBranch string
 	refreshed    bool
+
+	// remoteChecked reports that the automatic fetch step has been considered
+	// in this process (it ran, or the setting was off), so it is asked once.
+	// remoteFetched reports that a fetch actually ran, so a sync or push later
+	// in the same command does not repeat it.
+	remoteChecked bool
+	remoteFetched bool
+
+	// tip is the resolved storage-branch commit, cached per process so one
+	// command resolves it once. tipResolved distinguishes "not resolved yet"
+	// from "the branch does not exist".
+	tip         string
+	tipResolved bool
+
+	// trees memoises ls-tree listings by immutable commit SHA for this store's
+	// storage directory. Nothing is keyed by a mutable ref name.
+	trees map[string]git.Tree
+
+	// view is the shared computed view for this process: the parsed ticket
+	// index overlaid with the working copy. listIssuesNoRefresh and Health
+	// read it; any write in this process clears it.
+	view *storeView
 
 	// freshWorkingCopy is true when the store was opened without an issues
 	// directory, i.e. this working copy has never been synced. It lets the
@@ -306,27 +327,60 @@ func (s *BranchStore) storageDir() string {
 	return filepath.ToSlash(rel)
 }
 
-// snapshot lists the issue files stored on ref. exists is false when the ref
-// does not exist yet, which simply means nothing has been stored there.
-func (s *BranchStore) snapshot(ref, dir string) (files map[string][]byte, exists bool, err error) {
-	if s.git == nil {
-		return nil, false, nil
+// storageTip resolves the storage-branch commit once per process. An empty
+// string with a nil error means the branch does not exist yet.
+func (s *BranchStore) storageTip() (string, error) {
+	if s.tipResolved {
+		return s.tip, nil
 	}
-	files, err = s.git.SnapshotBranch(ref, dir)
+	if s.git == nil {
+		return "", nil
+	}
+	tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch)
 	if errors.Is(err, git.ErrRefNotFound) {
-		return nil, false, nil
+		s.tip, s.tipResolved = "", true
+		return "", nil
 	}
 	if err != nil {
-		return nil, false, err
+		return "", err
 	}
-	return files, true, nil
+	s.tip, s.tipResolved = tip, true
+	return tip, nil
 }
 
-// localSnapshot reads the issue files from the working tree, keyed by
-// repo-relative path.
-func (s *BranchStore) localSnapshot() (map[string][]byte, error) {
-	files := make(map[string][]byte)
+// invalidateTip forgets the cached branch tip after anything that can move it
+// (commit, fetch, fast-forward, repair).
+func (s *BranchStore) invalidateTip() {
+	s.tip = ""
+	s.tipResolved = false
+}
 
+// treeOf returns the blob addresses under the storage directory at commit.
+// The listing is memoised by immutable commit SHA, so one command that looks
+// at the same commit several times runs ls-tree once.
+func (s *BranchStore) treeOf(commit string) (git.Tree, error) {
+	if commit == "" {
+		return git.Tree{}, nil
+	}
+	if s.trees == nil {
+		s.trees = map[string]git.Tree{}
+	}
+	if tree, ok := s.trees[commit]; ok {
+		return tree, nil
+	}
+	tree, err := s.git.TreeOf(commit, s.storageDir())
+	if err != nil {
+		return nil, err
+	}
+	s.trees[commit] = tree
+	return tree, nil
+}
+
+// localIssuePaths lists the repo-relative paths of the issue files in the
+// working copy: the .json files a scan of the store reads. It never reads file
+// content, so callers compare by content address instead.
+func (s *BranchStore) localIssuePaths() ([]string, error) {
+	var paths []string
 	err := filepath.Walk(s.issuesPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -334,21 +388,18 @@ func (s *BranchStore) localSnapshot() (map[string][]byte, error) {
 		if info.IsDir() || !strings.HasSuffix(path, ".json") {
 			return nil
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
 		rel, err := filepath.Rel(s.git.RepoPath(), path)
 		if err != nil {
 			return err
 		}
-		files[filepath.ToSlash(rel)] = data
+		paths = append(paths, filepath.ToSlash(rel))
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to read issue files: %w", err)
 	}
-	return files, nil
+	sort.Strings(paths)
+	return paths, nil
 }
 
 // refresh brings the working copy of the issue files up to date with the
@@ -360,11 +411,15 @@ func (s *BranchStore) localSnapshot() (map[string][]byte, error) {
 // state holds uncommitted local work, so it is always kept: a command never
 // silently discards an issue edit.
 //
-// With auto_fetch enabled the storage branch is fetched from origin first (and
-// fast-forwarded when possible). Otherwise refresh is purely local — it will
-// use an already-fetched origin/<branch> to populate a fresh clone, but it
-// never touches the network.
-func (s *BranchStore) refresh() error {
+// Reads call it without the fetch: they use what this clone already holds and
+// never touch the network. A ticket-changing command passes withFetch, which
+// runs the auto_fetch refresh first when it is enabled (see ensureRemote).
+func (s *BranchStore) refresh(withFetch bool) error {
+	if withFetch {
+		if err := s.ensureRemote(false); err != nil {
+			return err
+		}
+	}
 	if s.refreshed {
 		return nil
 	}
@@ -378,58 +433,49 @@ func (s *BranchStore) refresh() error {
 		return nil
 	}
 
-	cfg, err := s.Config()
+	tip, err := s.storageTip()
 	if err != nil {
 		return err
+	}
+
+	// The branch is still at the tip the working copy was last synced with.
+	// Refresh only applies new branch content, so the same tip has nothing to
+	// do and no tree or blob needs to be read.
+	if tip != "" && !s.freshWorkingCopy && tip == s.loadSyncedTip() {
+		s.refreshed = true
+		return nil
 	}
 
 	// The baseline for spotting uncommitted local edits: the branch content
 	// the working copy was last synced with. A working copy that has never
 	// been synced has no baseline, so everything the branch holds is new.
-	var baseline map[string][]byte
+	var baseline git.Tree
 	if !s.freshWorkingCopy {
-		if tip := s.loadSyncedTip(); tip != "" {
-			files, exists, err := s.snapshot(tip, dir)
-			if err != nil {
+		if synced := s.loadSyncedTip(); synced != "" {
+			files, err := s.treeOf(synced)
+			if err != nil && !errors.Is(err, git.ErrRefNotFound) {
 				return err
 			}
-			if exists {
+			if err == nil {
 				baseline = files
 			}
-		} else if files, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir); err != nil {
+		} else if files, err := s.treeOf(tip); err != nil {
 			// No recorded tip yet (first run after an upgrade): fall back to
 			// the branch so existing local files are not mistaken for new.
 			return err
-		} else if exists {
+		} else if tip != "" {
 			baseline = files
 		}
 	}
 	previousExists := baseline != nil
 
-	if cfg.AutoFetch {
-		result, err := s.git.FetchBranch(s.issuesBranch)
-		switch {
-		case err != nil:
-			// A remote that cannot be read must not fail a local command: the
-			// local copy is intact and the issue change is unaffected. Say it
-			// once (refresh runs at most once per store) and carry on. This
-			// is the difference between "no remote" (silent, fine) and
-			// "remote misconfigured or unreachable" (actionable).
-			s.noteSync("could not refresh the %q branch from its remote: %v", s.issuesBranch, err)
-			s.noteSync("continuing with the local copy; issue changes on this machine are unaffected")
-		case result.Fetched:
-			if _, err := s.git.FastForwardBranch(s.issuesBranch); err != nil {
-				return err
-			}
-		case result.BranchAbsent:
-			// The remote exists and simply has no storage branch yet: the first
-			// push creates it, so there is nothing to report.
+	current := git.Tree{}
+	currentExists := tip != ""
+	if currentExists {
+		current, err = s.treeOf(tip)
+		if err != nil {
+			return err
 		}
-	}
-
-	current, currentExists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
-	if err != nil {
-		return err
 	}
 	if !currentExists {
 		// A fresh clone has no local storage branch yet; the already-fetched
@@ -443,15 +489,29 @@ func (s *BranchStore) refresh() error {
 			s.refreshed = true
 			return nil
 		}
-		current, currentExists, err = s.snapshot(remoteRef, dir)
+		remoteTip, tipErr := s.git.ResolveCommit(remoteRef)
+		if errors.Is(tipErr, git.ErrRefNotFound) {
+			s.refreshed = true
+			return nil
+		}
+		if tipErr != nil {
+			return tipErr
+		}
+		current, err = s.treeOf(remoteTip)
 		if err != nil {
 			return err
 		}
-		if currentExists && !previousExists {
+		currentExists = true
+		if !previousExists {
 			// Materialise the local branch at the fetched tip, so a later
 			// commit continues that history instead of starting an orphan
 			// branch that could never be pushed.
 			if _, err := s.git.FastForwardBranch(s.issuesBranch); err != nil {
+				return err
+			}
+			s.invalidateTip()
+			tip, err = s.storageTip()
+			if err != nil {
 				return err
 			}
 		}
@@ -461,9 +521,11 @@ func (s *BranchStore) refresh() error {
 		return nil
 	}
 
-	if changed, err := s.applySnapshot(baseline, current); err != nil {
+	changed, err := s.applySnapshot(baseline, current)
+	if err != nil {
 		return err
-	} else if changed > 0 {
+	}
+	if changed > 0 {
 		// A refresh that wrote files is how a thin working copy gets
 		// repopulated (or how a fresh clone appears). Worth a log line: the
 		// incident's root cause was a cache that lost files while nothing
@@ -472,17 +534,150 @@ func (s *BranchStore) refresh() error {
 			pluralCount(changed, "issue file"), s.issuesBranch))
 	}
 
-	if tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch); err == nil {
+	if tip != "" {
 		s.saveSyncedTip(tip)
 	}
 
+	s.invalidateView()
 	s.freshWorkingCopy = false
 	s.refreshed = true
 	return nil
 }
 
+// ensureRemote runs the network fetch step at most once per process.
+//
+// With force false it runs only when auto_fetch is enabled, which is what a
+// ticket-changing command asks for. force is what an explicit fetch or a sync
+// asks for, whatever the setting. A failed fetch is recorded as a sync note
+// and never returned as an error: the local copy is intact and the command
+// must still work offline. An error return means only that the store could
+// not read its own configuration or move its own ref.
+//
+// A fetch that moves the branch makes an already-applied refresh stale, so the
+// next refresh (this call's caller or a later one) reapplies the branch
+// content to the working copy.
+func (s *BranchStore) ensureRemote(force bool) error {
+	if s.remoteFetched {
+		return nil
+	}
+	if !force && s.remoteChecked {
+		return nil
+	}
+	if s.git == nil || s.storageDir() == "" {
+		s.remoteChecked = true
+		return nil
+	}
+	if !force {
+		cfg, err := s.Config()
+		if err != nil {
+			return err
+		}
+		if !cfg.AutoFetch {
+			s.remoteChecked = true
+			return nil
+		}
+	}
+	s.remoteChecked = true
+	s.remoteFetched = true
+
+	result, err := s.git.FetchBranch(s.issuesBranch)
+	if err != nil {
+		// A remote that cannot be read must not fail a local command: the
+		// local copy is intact and the issue change is unaffected. Say it
+		// once (the fetch runs at most once per process) and carry on. This
+		// is the difference between "no remote" (silent, fine) and "remote
+		// misconfigured or unreachable" (actionable).
+		s.noteSync("could not refresh the %q branch from its remote: %v", s.issuesBranch, err)
+		s.noteSync("continuing with the local copy; issue changes on this machine are unaffected")
+		return nil
+	}
+	if result.Fetched {
+		moved, err := s.git.FastForwardBranch(s.issuesBranch)
+		if err != nil {
+			return err
+		}
+		if moved {
+			s.invalidateTip()
+			s.refreshed = false
+		}
+	}
+	return nil
+}
+
+// PrepareWrite puts the store in the state a ticket-changing command needs
+// before it reads a ticket: the auto_fetch refresh when enabled, or an
+// explicit fetch when fetchNow says the command will push (--sync). Reads
+// never call it.
+func (s *BranchStore) PrepareWrite(fetchNow bool) error {
+	if fetchNow {
+		if err := s.ensureRemote(true); err != nil {
+			return err
+		}
+		return s.refresh(false)
+	}
+	return s.refresh(true)
+}
+
+// PrepareSync fetches and fast-forwards the storage branch before the commit
+// a sync will push, so the commit lands on the current tip. A fetch failure
+// stays a sync note and the local commit still happens.
+func (s *BranchStore) PrepareSync() error {
+	if err := s.ensureRemote(true); err != nil {
+		return err
+	}
+	return s.refresh(false)
+}
+
+// Fetch brings the working copy up to date with the remote storage branch on
+// demand, whatever auto_fetch says. Unlike the automatic fetch, a failure is
+// returned as an error: the caller asked for exactly this network work.
+func (s *BranchStore) Fetch() (FetchOutcome, error) {
+	if s.git == nil {
+		return FetchOutcome{}, fmt.Errorf("git is not available")
+	}
+	if s.storageDir() == "" {
+		return FetchOutcome{}, fmt.Errorf("cannot determine the .dingles path")
+	}
+	if _, err := s.Config(); err != nil {
+		return FetchOutcome{}, err
+	}
+
+	result, err := s.git.FetchBranch(s.issuesBranch)
+	if err != nil {
+		return FetchOutcome{}, fmt.Errorf("failed to fetch the %q branch from its remote: %w", s.issuesBranch, err)
+	}
+	s.remoteChecked = true
+	s.remoteFetched = true
+
+	outcome := FetchOutcome{
+		Remote:       result.Remote,
+		Branch:       s.issuesBranch,
+		Fetched:      result.Fetched,
+		BranchAbsent: result.BranchAbsent,
+	}
+	if result.Fetched {
+		moved, err := s.git.FastForwardBranch(s.issuesBranch)
+		if err != nil {
+			return outcome, err
+		}
+		outcome.Moved = moved
+		if moved {
+			s.invalidateTip()
+			s.refreshed = false
+		}
+	}
+	if err := s.refresh(false); err != nil {
+		return outcome, err
+	}
+	return outcome, nil
+}
+
 // applySnapshot writes the branch contents into the working copy. baseline is
-// the branch content the working copy was last synced with (nil when unknown).
+// the tree the working copy was last synced with (nil when unknown);
+// branchFiles is the tree of the branch tip being applied.
+//
+// The comparison is by content address: local files are hashed once, and only
+// the blobs actually being written are fetched from git, in one call.
 //
 // Only files that match the baseline are updated, and only files the branch
 // never had are created: anything else is uncommitted local work (an edit or a
@@ -490,50 +685,101 @@ func (s *BranchStore) refresh() error {
 //
 // It returns how many files it wrote or removed, which is zero on the common
 // path where the working copy already matches the branch.
-func (s *BranchStore) applySnapshot(baseline, branchFiles map[string][]byte) (int, error) {
-	changed := 0
+func (s *BranchStore) applySnapshot(baseline, branchFiles git.Tree) (int, error) {
+	// Hash every local file the trees mention, so unchanged files cost one hash
+	// and no read of their content.
+	candidateSet := make(map[string]bool, len(branchFiles)+len(baseline))
+	for relPath := range branchFiles {
+		candidateSet[relPath] = true
+	}
+	for relPath := range baseline {
+		candidateSet[relPath] = true
+	}
+	candidates := make([]string, 0, len(candidateSet))
+	for relPath := range candidateSet {
+		candidates = append(candidates, relPath)
+	}
+	sort.Strings(candidates)
+	local, err := s.git.HashFiles(candidates)
+	if err != nil {
+		return 0, err
+	}
+
+	type pendingWrite struct {
+		relPath string
+		sha     string
+	}
+	var pending []pendingWrite
+	var removals []string
+
 	for relPath, want := range branchFiles {
-		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
-		have, err := os.ReadFile(local)
-		if err != nil {
-			if !os.IsNotExist(err) {
-				return changed, fmt.Errorf("failed to read %s: %w", local, err)
-			}
+		have, exists := local[relPath]
+		if !exists {
 			// A file the branch already had and the working copy lost holds a
 			// local deletion that has not been committed yet: keep it deleted.
 			if _, knownToBranch := baseline[relPath]; knownToBranch {
 				continue
 			}
-			if err := writeFileAll(local, want); err != nil {
-				return changed, err
-			}
-			changed++
+			pending = append(pending, pendingWrite{relPath: relPath, sha: want})
 			continue
 		}
-		if bytes.Equal(have, want) {
+		if have == want {
 			continue
 		}
-		// Local edits that the branch does not have stay untouched.
-		if baseline == nil || !bytes.Equal(have, baseline[relPath]) {
+		// Local edits that the branch does not have stay untouched: the file
+		// differs from the baseline, not just from the new tip.
+		if baseSha, known := baseline[relPath]; !known || have != baseSha {
 			continue
 		}
-		if err := writeFileAll(local, want); err != nil {
-			return changed, err
-		}
-		changed++
+		pending = append(pending, pendingWrite{relPath: relPath, sha: want})
 	}
 
 	for relPath, was := range baseline {
 		if _, stillThere := branchFiles[relPath]; stillThere {
 			continue
 		}
-		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
-		have, err := os.ReadFile(local)
-		if err != nil || !bytes.Equal(have, was) {
+		have, exists := local[relPath]
+		if !exists || have != was {
 			continue
 		}
-		if err := os.Remove(local); err != nil && !os.IsNotExist(err) {
-			return changed, fmt.Errorf("failed to remove %s: %w", local, err)
+		removals = append(removals, relPath)
+	}
+
+	if len(pending) == 0 && len(removals) == 0 {
+		return 0, nil
+	}
+
+	// Fetch only the content being written, in one cat-file call.
+	shas := make([]string, 0, len(pending))
+	seen := make(map[string]bool, len(pending))
+	for _, w := range pending {
+		if seen[w.sha] {
+			continue
+		}
+		seen[w.sha] = true
+		shas = append(shas, w.sha)
+	}
+	blobs, err := s.git.Blobs(shas)
+	if err != nil {
+		return 0, err
+	}
+
+	changed := 0
+	for _, w := range pending {
+		data, ok := blobs[w.sha]
+		if !ok {
+			continue
+		}
+		localPath := filepath.Join(s.git.RepoPath(), filepath.FromSlash(w.relPath))
+		if err := writeFileAll(localPath, data); err != nil {
+			return changed, err
+		}
+		changed++
+	}
+	for _, relPath := range removals {
+		localPath := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
+		if err := os.Remove(localPath); err != nil && !os.IsNotExist(err) {
+			return changed, fmt.Errorf("failed to remove %s: %w", localPath, err)
 		}
 		changed++
 	}
@@ -574,13 +820,21 @@ func (s *BranchStore) Commit(message string) error {
 
 	// The branch as it is now: the base for the delta and for the backup ref.
 	// Nothing is stored yet on a fresh repository, where there is no delta to
-	// report and no history to keep.
-	before, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
+	// report and no history to keep. The before-state is a tree: only paths
+	// and blob addresses, never file content.
+	tip, err := s.storageTip()
 	if err != nil {
 		return err
 	}
-	if !exists {
-		before = map[string][]byte{}
+	before := git.Tree{}
+	if tip != "" {
+		before, err = s.treeOf(tip)
+		if err != nil && !errors.Is(err, git.ErrRefNotFound) {
+			return err
+		}
+		if err != nil {
+			before = git.Tree{}
+		}
 	}
 
 	restored, err := s.restoreMissingFromBranch()
@@ -600,11 +854,11 @@ func (s *BranchStore) Commit(message string) error {
 		return nil
 	}
 
-	local, err := s.localSnapshot()
+	localPaths, err := s.localIssuePaths()
 	if err != nil {
 		return err
 	}
-	added, removed := countIssueDelta(before, local)
+	added, removed := countIssueDelta(before, localPaths)
 
 	backupRef, err := s.preserveShrinkingTip(removed)
 	if err != nil {
@@ -616,7 +870,9 @@ func (s *BranchStore) Commit(message string) error {
 		return err
 	}
 	s.clearRemovals()
-	if tip, err := s.git.ResolveCommit("refs/heads/" + s.issuesBranch); err == nil {
+	s.invalidateTip()
+	s.invalidateView()
+	if tip, err := s.storageTip(); err == nil && tip != "" {
 		s.saveSyncedTip(tip)
 	}
 	s.recordAudit("commit", commitAuditDetail(added, removed, len(restored), backupRef))
@@ -650,15 +906,18 @@ func (s *BranchStore) preserveShrinkingTip(removed int) (string, error) {
 // countIssueDelta counts the issue files a commit adds to and removes from the
 // storage branch. A file whose content changed counts as neither: the point of
 // the numbers is to make additions and deletions visible, which is the shape of
-// the data-loss incident.
-func countIssueDelta(before, local map[string][]byte) (added, removed int) {
-	for relPath := range local {
+// the data-loss incident. before is the branch tree; local is the working-copy
+// file paths.
+func countIssueDelta(before git.Tree, local []string) (added, removed int) {
+	inLocal := make(map[string]bool, len(local))
+	for _, relPath := range local {
+		inLocal[relPath] = true
 		if _, ok := before[relPath]; !ok {
 			added++
 		}
 	}
 	for relPath := range before {
-		if _, ok := local[relPath]; !ok {
+		if !inLocal[relPath] {
 			removed++
 		}
 	}
@@ -738,18 +997,29 @@ func (s *BranchStore) restoreMissingFromBranch() ([]string, error) {
 	if s.git == nil {
 		return nil, nil
 	}
-	dir := s.storageDir()
-	if dir == "" {
+	if s.storageDir() == "" {
 		return nil, nil
 	}
-	files, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
-	if err != nil || !exists {
+	tip, err := s.storageTip()
+	if err != nil {
+		return nil, err
+	}
+	if tip == "" {
+		return nil, nil
+	}
+	files, err := s.treeOf(tip)
+	if err != nil {
+		if errors.Is(err, git.ErrRefNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 
-	var restored []string
 	removed := s.pendingRemovals()
-	for relPath, want := range files {
+	var missing []string
+	shas := make([]string, 0)
+	seen := make(map[string]bool)
+	for relPath, sha := range files {
 		if removed[relPath] {
 			continue
 		}
@@ -757,12 +1027,37 @@ func (s *BranchStore) restoreMissingFromBranch() ([]string, error) {
 		if _, statErr := os.Stat(local); statErr == nil || !os.IsNotExist(statErr) {
 			continue
 		}
-		if err := writeFileAll(local, want); err != nil {
+		missing = append(missing, relPath)
+		if !seen[sha] {
+			seen[sha] = true
+			shas = append(shas, sha)
+		}
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+
+	// Fetch only the blobs being restored, in one cat-file call.
+	blobs, err := s.git.Blobs(shas)
+	if err != nil {
+		return nil, err
+	}
+	var restored []string
+	for _, relPath := range missing {
+		data, ok := blobs[files[relPath]]
+		if !ok {
+			continue
+		}
+		local := filepath.Join(s.git.RepoPath(), filepath.FromSlash(relPath))
+		if err := writeFileAll(local, data); err != nil {
 			return restored, fmt.Errorf("failed to restore %s from %q: %w", relPath, s.issuesBranch, err)
 		}
 		restored = append(restored, relPath)
 	}
 	sort.Strings(restored)
+	if len(restored) > 0 {
+		s.invalidateView()
+	}
 	return restored, nil
 }
 
@@ -779,12 +1074,23 @@ func (s *BranchStore) missingFromWorkingCopy() ([]string, error) {
 	if s.git == nil {
 		return nil, nil
 	}
-	dir := s.storageDir()
-	if dir == "" {
+	if s.storageDir() == "" {
 		return nil, nil
 	}
-	files, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
-	if err != nil || !exists {
+	tip, err := s.storageTip()
+	if err != nil {
+		return nil, err
+	}
+	if tip == "" {
+		return nil, nil
+	}
+	// Only the names are needed: whether a file is missing is a stat per path,
+	// never a blob read.
+	files, err := s.treeOf(tip)
+	if err != nil {
+		if errors.Is(err, git.ErrRefNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	removed := s.pendingRemovals()
@@ -811,6 +1117,14 @@ func (s *BranchStore) Push() error {
 	if s.git == nil {
 		return nil
 	}
+	// A push from a clone that is behind the remote is rejected, so bring the
+	// branch up to date first; the fetch is skipped when this process already
+	// fetched (a write's auto_fetch, or an explicit fetch). A fetch that fails
+	// stays a sync note, and the push below reports its own failure with the
+	// local commit safe.
+	if err := s.ensureRemote(true); err != nil {
+		return err
+	}
 	if err := s.git.PushBranch(s.issuesBranch); err != nil {
 		return fmt.Errorf("issue changes are on the local %q branch but not on the remote: %w", s.issuesBranch, err)
 	}
@@ -818,33 +1132,44 @@ func (s *BranchStore) Push() error {
 }
 
 // HasPendingChanges reports issue files that are not on the storage branch
-// yet.
+// yet. It compares content addresses: the tree's blob SHAs against the hashes
+// of the working-copy files, so no file content is read.
 func (s *BranchStore) HasPendingChanges() (bool, error) {
 	if s.git == nil {
 		return false, nil
 	}
-	dir := s.storageDir()
-	if dir == "" {
+	if s.storageDir() == "" {
 		return false, nil
 	}
 
-	branchFiles, exists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
+	tip, err := s.storageTip()
 	if err != nil {
 		return false, err
 	}
-	if !exists {
-		branchFiles = map[string][]byte{}
+	branchFiles := git.Tree{}
+	if tip != "" {
+		branchFiles, err = s.treeOf(tip)
+		if err != nil {
+			if !errors.Is(err, git.ErrRefNotFound) {
+				return false, err
+			}
+			branchFiles = git.Tree{}
+		}
 	}
 
-	local, err := s.localSnapshot()
+	localPaths, err := s.localIssuePaths()
+	if err != nil {
+		return false, err
+	}
+	local, err := s.git.HashFiles(localPaths)
 	if err != nil {
 		return false, err
 	}
 	if len(local) != len(branchFiles) {
 		return true, nil
 	}
-	for relPath, data := range local {
-		if !bytes.Equal(data, branchFiles[relPath]) {
+	for relPath, sha := range local {
+		if branchFiles[relPath] != sha {
 			return true, nil
 		}
 	}
@@ -888,7 +1213,7 @@ func (s *BranchStore) ensureDir(id string) error {
 }
 
 func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -937,7 +1262,7 @@ func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
 	if err := types.ValidateID(id); err != nil {
 		return nil, err
 	}
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(false); err != nil {
 		return nil, err
 	}
 
@@ -960,62 +1285,22 @@ func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
 }
 
 func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(false); err != nil {
 		return nil, err
 	}
 	return s.listIssuesNoRefresh()
 }
 
-// listIssuesNoRefresh scans the working copy without syncing it first. Health
-// uses it so a read-only check cannot move the working copy.
+// listIssuesNoRefresh scans the store through the shared per-process view
+// without syncing the working copy first. Health and the command read the same
+// view, so one process parses the store once.
 func (s *BranchStore) listIssuesNoRefresh() ([]*types.Issue, error) {
-	var issues []*types.Issue
-	s.problems = nil
-
-	err := filepath.Walk(s.issuesPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(path, ".json") {
-			return nil
-		}
-
-		data, err := os.ReadFile(path)
-		if err != nil {
-			s.recordProblem("%s could not be read; the issue was skipped", path)
-			return nil
-		}
-
-		var issue types.Issue
-		if err := json.Unmarshal(data, &issue); err != nil {
-			s.recordProblem("%s is not a valid issue file; the issue was skipped", path)
-			return nil
-		}
-		if err := types.ValidateID(issue.ID); err != nil {
-			s.recordProblem("%s has an invalid issue ID; the issue was skipped", path)
-			return nil
-		}
-		issue.NormalizeTimes()
-
-		issues = append(issues, &issue)
-		return nil
-	})
-
+	view, err := s.viewForRead()
 	if err != nil {
-		return nil, fmt.Errorf("failed to list issues: %w", err)
+		return nil, err
 	}
-
-	sort.Slice(issues, func(i, j int) bool {
-		if issues[i].CreatedAt.Equal(issues[j].CreatedAt) {
-			return issues[i].ID < issues[j].ID
-		}
-		return issues[i].CreatedAt.After(issues[j].CreatedAt)
-	})
-
-	return issues, nil
+	s.problems = view.problems
+	return view.issues, nil
 }
 
 func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, force bool) (*types.Issue, error) {
@@ -1026,7 +1311,7 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 // single atomic write: either both land or neither does. clears names the
 // fields the caller asked to empty (see ClearField).
 func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool, clears ...ClearField) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1085,7 +1370,7 @@ func (s *BranchStore) DeleteIssue(id string, force bool) error {
 // A ticket other tickets depend on, or a parent with children, is refused until
 // the caller says what happens to those references.
 func (s *BranchStore) RemoveIssues(ids []string, opts ReferenceOptions) (RemovalOutcome, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return RemovalOutcome{}, err
 	}
 	issues, err := s.listIssuesNoRefresh()
@@ -1125,6 +1410,7 @@ func (s *BranchStore) dropIssue(id string) error {
 	if err := os.Remove(s.issuePath(id)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to delete issue file: %w", err)
 	}
+	s.invalidateView()
 	s.recordAudit("remove", "removed "+id+" from the issue working copy")
 	return nil
 }
@@ -1137,7 +1423,7 @@ func (s *BranchStore) dropIssue(id string) error {
 // allowed to reassign somebody else's ticket is decided by the ownership guard
 // before the write, like every other mutation.
 func (s *BranchStore) AssignIssue(id, assignee string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1165,7 +1451,7 @@ func (s *BranchStore) ClaimIssue(id, assignee string, force bool) (*types.Issue,
 // ClaimIssueWithComment claims the issue and appends a comment as a single
 // atomic write: either both land or neither does.
 func (s *BranchStore) ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1219,7 +1505,7 @@ func (s *BranchStore) GetStats() (IssueStats, error) {
 }
 
 func (s *BranchStore) AddDependency(childID, parentID string, force bool) error {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return err
 	}
 
@@ -1258,7 +1544,7 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 }
 
 func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) error {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return err
 	}
 
@@ -1293,7 +1579,7 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 }
 
 func (s *BranchStore) AddComment(id, author, body string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1330,8 +1616,9 @@ func (s *BranchStore) Compact() error {
 
 // CompactIssues removes closed tickets with the reference discipline delete has
 // (decision 23), and reports what it would do instead of doing it on a dry run.
+// A dry run changes nothing, so it reads locally and never fetches.
 func (s *BranchStore) CompactIssues(opts RemovalOptions) (RemovalOutcome, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(!opts.DryRun); err != nil {
 		return RemovalOutcome{}, err
 	}
 	issues, err := s.listIssuesNoRefresh()
@@ -1405,9 +1692,10 @@ func (s *BranchStore) cleanupEmptyDirs() error {
 
 // MergeIssues consolidates issues into this store from wherever the other
 // storage layout keeps them: the working tree when ref is empty, the .dingles
-// tree of ref otherwise (decision 24).
+// tree of ref otherwise (decision 24). A dry run changes nothing, so it reads
+// locally and never fetches.
 func (s *BranchStore) MergeIssues(ref string, dryRun bool) (MergeOutcome, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(!dryRun); err != nil {
 		return MergeOutcome{}, err
 	}
 	files, where, err := mergeFiles(s.git, s.basePath, ref)
@@ -1476,6 +1764,7 @@ func (s *BranchStore) writeIssue(issue *types.Issue) error {
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		return fmt.Errorf("failed to write issue file: %w", err)
 	}
+	s.invalidateView()
 
 	s.recordAudit("write", fmt.Sprintf("%s v%d %s", issue.ID, issue.Version, issue.Status))
 	return nil

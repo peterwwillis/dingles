@@ -550,21 +550,206 @@ func TestDinglesE2E_AutoFetchRefreshesWithoutLosingLocalWork(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("list failed in the clone: %s", res.out)
 	}
-	if !strings.Contains(res.out, "Issue from the other machine") {
-		t.Errorf("auto_fetch did not bring in the new issue: %s", res.out)
+	// Reads stay local: the clone has not fetched, so the other machine's new
+	// issue must not appear yet.
+	if strings.Contains(res.out, "Issue from the other machine") {
+		t.Errorf("list fetched from the remote; reads must stay local: %s", res.out)
 	}
 	if !strings.Contains(res.out, "Shared issue") {
 		t.Errorf("existing issue disappeared: %s", res.out)
+	}
+
+	// A ticket-changing command does fetch: it brings in the new issue while
+	// keeping the uncommitted local edit.
+	write := r.runIn(cloneDir, "", "update", "--comment", "second local note", id)
+	if write.code != 0 {
+		t.Fatalf("local comment after enabling auto_fetch failed: %s", write.out)
+	}
+
+	list := r.runIn(cloneDir, "", "list")
+	if !strings.Contains(list.out, "Issue from the other machine") {
+		t.Errorf("auto_fetch did not bring in the new issue: %s", list.out)
+	}
+	if !strings.Contains(list.out, "Shared issue") {
+		t.Errorf("existing issue disappeared: %s", list.out)
 	}
 
 	show := r.runIn(cloneDir, "", "show", id)
 	if !strings.Contains(show.out, "local work in progress") {
 		t.Errorf("uncommitted local comment was lost: %s", show.out)
 	}
+	if !strings.Contains(show.out, "second local note") {
+		t.Errorf("the write that triggered the fetch was lost: %s", show.out)
+	}
 	// Local edits win over the remote version; the difference surfaces as
 	// pending changes rather than a silent overwrite.
 	if pending := strings.TrimSpace(string(mustCommandIn(t, cloneDir, "git", "log", "--oneline", "issues"))); !strings.Contains(pending, "dingles: create issue") {
 		t.Errorf("storage branch in the clone lost its history: %s", pending)
+	}
+}
+
+// TestDinglesE2E_AutoFetchOnlyOnTicketWrites verifies the fetch policy: with
+// auto_fetch on, only commands that change tickets fetch; reads and local
+// repairs never touch the network. The remote is pointed at a path that does
+// not exist, so an attempted fetch is visible as the "could not refresh"
+// warning instead of a timing assertion.
+func TestDinglesE2E_AutoFetchOnlyOnTicketWrites(t *testing.T) {
+	r := newStorageRepo(t)
+	r.addBareOrigin()
+	r.mustRun("init", "--mode", "branch")
+	r.setConfigValue("auto_fetch", true)
+	r.commitInit()
+
+	createOut := r.mustRun("create", "--commit", "--sync", "Existing issue")
+	id := extractCreateID(t, createOut)
+	if id == "" {
+		t.Fatalf("could not read the issue id from: %s", createOut)
+	}
+
+	// Break the remote URL: an attempted fetch now fails loudly in the output.
+	r.mustGit("remote", "set-url", "origin", filepath.Join(filepath.Dir(r.dir), "missing.git"))
+
+	localCommands := [][]string{
+		{"list"},
+		{"show", id},
+		{"ready"},
+		{"stats"},
+		{"tree"},
+		{"status"},
+		{"doctor"},
+		{"doctor", "--fix"},
+		{"compact", "--dry-run"},
+		{"merge", "--dry-run"},
+		{"config", "--check"},
+	}
+	for _, args := range localCommands {
+		res := r.run(args...)
+		if res.code != 0 {
+			t.Errorf("dingles %v failed: %s", args, res.out)
+		}
+		if strings.Contains(res.out, "could not refresh") {
+			t.Errorf("dingles %v fetched from the remote; it must stay local:\n%s", args, res.out)
+		}
+	}
+
+	written := r.run("create", "Another issue")
+	if written.code != 0 {
+		t.Fatalf("create failed: %s", written.out)
+	}
+	if !strings.Contains(written.out, "could not refresh") {
+		t.Errorf("a ticket-changing command did not fetch with auto_fetch on:\n%s", written.out)
+	}
+}
+
+// TestDinglesE2E_FetchCommandRefreshesOnDemand verifies `dingles fetch` is the
+// explicit way to bring remote ticket changes into a clone that does not fetch
+// on its own, and that it never overwrites uncommitted local work.
+func TestDinglesE2E_FetchCommandRefreshesOnDemand(t *testing.T) {
+	r := newStorageRepo(t)
+	origin := r.addBareOrigin()
+	r.mustRun("init", "--mode", "branch")
+	r.commitInit()
+	r.mustGit("push", "origin", "main")
+
+	createOut := r.mustRun("create", "--commit", "--sync", "Shared issue")
+	id := extractCreateID(t, createOut)
+	if id == "" {
+		t.Fatalf("could not read the issue id from: %s", createOut)
+	}
+
+	cloneDir := r.clone(origin)
+	// Default auto_fetch is false; keep the clone's writes uncommitted.
+	setCloneConfigValue(t, cloneDir, "auto_commit", false)
+
+	// The other machine adds a ticket the clone has not seen.
+	r.mustRun("create", "--commit", "--sync", "Remote issue")
+
+	before := r.runIn(cloneDir, "", "list")
+	if before.code != 0 {
+		t.Fatalf("list failed in the clone: %s", before.out)
+	}
+	if strings.Contains(before.out, "Remote issue") {
+		t.Errorf("reads must stay local without a fetch: %s", before.out)
+	}
+
+	// An uncommitted local edit the fetch must not overwrite.
+	if res := r.runIn(cloneDir, "", "update", "--comment", "local note", id); res.code != 0 {
+		t.Fatalf("local comment failed: %s", res.out)
+	}
+
+	fetched := r.runIn(cloneDir, "", "fetch")
+	if fetched.code != 0 {
+		t.Fatalf("fetch failed: %s", fetched.out)
+	}
+	if !strings.Contains(fetched.out, "Fetched") {
+		t.Errorf("fetch did not report what it did: %s", fetched.out)
+	}
+
+	after := r.runIn(cloneDir, "", "list")
+	if !strings.Contains(after.out, "Remote issue") {
+		t.Errorf("fetch did not bring in the remote issue: %s", after.out)
+	}
+	show := r.runIn(cloneDir, "", "show", id)
+	if !strings.Contains(show.out, "local note") {
+		t.Errorf("fetch overwrote an uncommitted local edit: %s", show.out)
+	}
+}
+
+// TestDinglesE2E_FetchWithoutRemote verifies an explicit fetch is a calm no-op
+// in a repository that has no remote.
+func TestDinglesE2E_FetchWithoutRemote(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--mode", "branch")
+
+	out := r.mustRun("fetch")
+	if !strings.Contains(out, "No remote") {
+		t.Errorf("fetch without a remote should say so: %s", out)
+	}
+}
+
+// TestDinglesE2E_SyncFetchesBeforeCommitting verifies `dingles sync` fetches
+// and fast-forwards before it commits, so a clone that is behind the remote
+// still commits and pushes as a fast-forward instead of being rejected.
+func TestDinglesE2E_SyncFetchesBeforeCommitting(t *testing.T) {
+	r := newStorageRepo(t)
+	origin := r.addBareOrigin()
+	r.mustRun("init", "--mode", "branch")
+	r.commitInit()
+	r.mustGit("push", "origin", "main")
+
+	firstOut := r.mustRun("create", "--commit", "--sync", "First issue")
+	firstID := extractCreateID(t, firstOut)
+	if firstID == "" {
+		t.Fatalf("could not read the issue id from: %s", firstOut)
+	}
+
+	cloneDir := r.clone(origin)
+	// Keep the clone's own write uncommitted until `dingles sync`.
+	setCloneConfigValue(t, cloneDir, "auto_commit", false)
+
+	// The other repository pushes a ticket the clone has not fetched yet.
+	secondOut := r.mustRun("create", "--commit", "--sync", "Remote issue")
+	secondID := extractCreateID(t, secondOut)
+	if secondID == "" {
+		t.Fatalf("could not read the issue id from: %s", secondOut)
+	}
+
+	localOut := r.runIn(cloneDir, "", "create", "Local issue")
+	if localOut.code != 0 {
+		t.Fatalf("local create failed: %s", localOut.out)
+	}
+	localID := extractCreateID(t, localOut.out)
+
+	synced := r.runIn(cloneDir, "", "sync")
+	if synced.code != 0 {
+		t.Fatalf("sync failed, so it did not fetch before committing: %s", synced.out)
+	}
+
+	files := string(mustCommand(t, "git", "-C", origin, "ls-tree", "-r", "--name-only", "issues"))
+	for _, id := range []string{firstID, secondID, localID} {
+		if !strings.Contains(files, id+".json") {
+			t.Errorf("issue %s is not on the remote issues branch after sync:\n%s", id, files)
+		}
 	}
 }
 
