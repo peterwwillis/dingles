@@ -92,6 +92,9 @@ func (g *Git) TreeOf(commit, dir string) (Tree, error) {
 	}
 	out, err := g.output("ls-tree", "-r", "-z", "--full-tree", commit, "--", dir)
 	if err != nil {
+		if strings.Contains(err.Error(), "Not a valid object name") || strings.Contains(err.Error(), "bad object") {
+			return nil, ErrRefNotFound
+		}
 		return nil, fmt.Errorf("failed to list %s at %s: %w", dir, commit, err)
 	}
 	tree := Tree{}
