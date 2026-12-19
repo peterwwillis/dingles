@@ -24,6 +24,12 @@ type CLI struct {
 	store store.Store
 	quiet bool
 	guard store.OwnershipGuard
+
+	// syncRequested is true when the command was asked to push its changes
+	// (--sync). A ticket write then fetches the remote first even when
+	// auto_fetch is off, so the commit lands on the current tip and the push
+	// that follows can be a fast-forward.
+	syncRequested bool
 }
 
 func New(s store.Store) *CLI {
@@ -39,6 +45,20 @@ func (c *CLI) SetQuiet(q bool) {
 // value keeps the store permissive for library callers.
 func (c *CLI) SetOwnershipGuard(guard store.OwnershipGuard) {
 	c.guard = guard
+}
+
+// SetSyncRequested tells the CLI that the command will push its changes
+// (--sync), so a ticket write fetches the remote before it writes.
+func (c *CLI) SetSyncRequested(sync bool) {
+	c.syncRequested = sync
+}
+
+// prepareWrite is the first step of every ticket-changing method. It lets the
+// store refresh with the fetch allowed (auto_fetch, or --sync's fetchNow) so
+// the ownership and version checks that follow read fresh tickets, and a
+// failed fetch stays a warning instead of failing the local write.
+func (c *CLI) prepareWrite() error {
+	return c.store.PrepareWrite(c.syncRequested)
 }
 
 // checkGuard applies the ownership and version conditions before a mutation
@@ -88,6 +108,10 @@ func (c *CLI) Create(title, description, issueType, assignee, parent string, pri
 	p := types.Priority(priority)
 	if p < 0 || p > 4 {
 		return nil, fmt.Errorf("priority must be between 0 and 4")
+	}
+
+	if err := c.prepareWrite(); err != nil {
+		return nil, err
 	}
 
 	issue, err := c.store.CreateIssue(title, description, it, p, assignee, parent, dependsOn, tags, force)
@@ -266,6 +290,9 @@ func printShowWarnings(warnings []showWarning) {
 // explicit that a comment is not an exemption: writing on somebody else's
 // ticket needs --force like any other change.
 func (c *CLI) AddComment(id, author, body string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.prepareWrite(); err != nil {
+		return nil, err
+	}
 	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
@@ -319,6 +346,9 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 
 	// Every edit is restricted to the holder, comment-only updates included:
 	// decision 13 has no "ordinary field edit" exemption.
+	if err := c.prepareWrite(); err != nil {
+		return nil, err
+	}
 	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
@@ -362,6 +392,9 @@ func (c *CLI) Update(id, title, description, assignee, parent, issueType string,
 // nobody. The ownership guard still applies, so taking a ticket away from its
 // holder needs --force.
 func (c *CLI) Assign(id, assignee string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.prepareWrite(); err != nil {
+		return nil, err
+	}
 	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
@@ -379,6 +412,9 @@ func (c *CLI) Assign(id, assignee string, autoCommit, force bool) (*types.Issue,
 }
 
 func (c *CLI) Claim(id, assignee, comment, author string, autoCommit, force bool) (*types.Issue, error) {
+	if err := c.prepareWrite(); err != nil {
+		return nil, err
+	}
 	if err := c.checkGuard(id, force); err != nil {
 		return nil, err
 	}
@@ -763,6 +799,9 @@ func (c *CLI) Stats(format string) error {
 }
 
 func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
+	if err := c.prepareWrite(); err != nil {
+		return err
+	}
 	if err := c.checkGuard(childID, force); err != nil {
 		return err
 	}
@@ -775,6 +814,9 @@ func (c *CLI) DepAdd(childID, parentID string, autoCommit, force bool) error {
 }
 
 func (c *CLI) DepRemove(childID, parentID string, autoCommit, force bool) error {
+	if err := c.prepareWrite(); err != nil {
+		return err
+	}
 	if err := c.checkGuard(childID, force); err != nil {
 		return err
 	}
@@ -925,6 +967,9 @@ func (c *CLI) DepTree(id string, includeClosed bool) error {
 // the tickets pointing at it (decision 22). force settles the ownership
 // question only: it never overrides the reference check.
 func (c *CLI) DeleteWithOptions(id string, autoCommit, force bool, opts store.ReferenceOptions) (store.RemovalOutcome, error) {
+	if err := c.prepareWrite(); err != nil {
+		return store.RemovalOutcome{}, err
+	}
 	if err := c.checkGuard(id, force); err != nil {
 		return store.RemovalOutcome{}, err
 	}
@@ -945,8 +990,14 @@ func (c *CLI) Delete(id string, autoCommit, force bool) error {
 }
 
 // CompactWithOptions removes closed tickets with the reference discipline delete
-// has (decision 23). A dry run changes nothing, so it persists nothing either.
+// has (decision 23). A dry run changes nothing, so it persists nothing either
+// and never fetches.
 func (c *CLI) CompactWithOptions(autoCommit bool, opts store.RemovalOptions) (store.RemovalOutcome, error) {
+	if !opts.DryRun {
+		if err := c.prepareWrite(); err != nil {
+			return store.RemovalOutcome{}, err
+		}
+	}
 	outcome, err := c.store.CompactIssues(opts)
 	if err != nil {
 		return outcome, err
@@ -1001,10 +1052,22 @@ func (c *CLI) persist(message string, explicitCommit bool) error {
 // SyncIssues commits pending issue changes and pushes them to the remote. It
 // backs the --sync flag, independently of the configured auto_push.
 func (c *CLI) SyncIssues(message string) error {
+	// Bring the branch up to date before committing: a commit made on an old
+	// tip cannot be pushed as a fast-forward once the remote has moved.
+	if err := c.store.PrepareSync(); err != nil {
+		return err
+	}
 	if err := c.store.Commit(message); err != nil {
 		return err
 	}
 	return c.store.Push()
+}
+
+// Fetch brings the issue store up to date with its remote on demand, whatever
+// auto_fetch says. It is the explicit form of the fetch a ticket write does
+// automatically when auto_fetch is enabled.
+func (c *CLI) Fetch() (store.FetchOutcome, error) {
+	return c.store.Fetch()
 }
 
 // HasPendingChanges reports issue changes that are not committed to git yet.
@@ -1113,6 +1176,11 @@ func (c *CLI) BasePath() string {
 // layout — the working tree when ref is empty, one branch's .dingles tree
 // otherwise — and commits what it added.
 func (c *CLI) Merge(ref string, dryRun, autoCommit bool) (store.MergeOutcome, error) {
+	if !dryRun {
+		if err := c.prepareWrite(); err != nil {
+			return store.MergeOutcome{}, err
+		}
+	}
 	outcome, err := c.store.MergeIssues(ref, dryRun)
 	if err != nil {
 		return outcome, err

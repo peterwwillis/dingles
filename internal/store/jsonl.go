@@ -188,6 +188,39 @@ func (s *JSONLStore) Push() error {
 // Current storage mode has no automatic fetch, so it never has any.
 func (s *JSONLStore) SyncNotes() []string { return nil }
 
+// PrepareWrite is a no-op in current mode: the event log lives in the working
+// tree, so there is no storage branch to fetch and nothing is read ahead.
+func (s *JSONLStore) PrepareWrite(fetchNow bool) error { return nil }
+
+// PrepareSync is a no-op in current mode: issues live on the working branch,
+// whose fetch and merge belong to the user's git workflow. Pushing is still
+// explicit (sync/--sync/auto_push).
+func (s *JSONLStore) PrepareSync() error { return nil }
+
+// Fetch updates the remote-tracking ref of the working branch in current
+// mode. It cannot move the working branch or its tree, so the caller merges
+// the fetched changes with git; the outcome says so through WorkingBranch.
+func (s *JSONLStore) Fetch() (FetchOutcome, error) {
+	if s.git == nil {
+		return FetchOutcome{}, fmt.Errorf("git is not available")
+	}
+	branch, err := s.git.Branch()
+	if err != nil {
+		return FetchOutcome{}, err
+	}
+	result, err := s.git.FetchBranch(branch)
+	if err != nil {
+		return FetchOutcome{}, fmt.Errorf("failed to fetch the %q branch from its remote: %w", branch, err)
+	}
+	return FetchOutcome{
+		Remote:        result.Remote,
+		Branch:        branch,
+		Fetched:       result.Fetched,
+		BranchAbsent:  result.BranchAbsent,
+		WorkingBranch: true,
+	}, nil
+}
+
 // TakePendingFindings returns findings from the most recent writes.
 // Current-mode writes append to the event log and report no event findings.
 func (s *JSONLStore) TakePendingFindings() []Finding { return nil }

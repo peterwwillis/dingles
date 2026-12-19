@@ -209,6 +209,49 @@ func cmdSync() error {
 // format: the user was told to fix the file by hand with no way to learn what
 // "correct" looks like. The schema comes from the same constants and
 // documentation map that write config.json, so it cannot drift.
+// cmdFetch brings the issue store up to date with its remote on demand. It is
+// the explicit form of the fetch ticket-changing commands do when auto_fetch is
+// enabled: read-only commands never touch the network, so this (and `dingles
+// sync`) is how a read learns about ticket changes made elsewhere.
+func cmdFetch() error {
+	flagFetch := flag.NewFlagSet("fetch", flag.ExitOnError)
+	flagFetch.Usage = func() {
+		fmt.Println("Usage: dingles fetch")
+		fmt.Println("\nFetch issue changes from the remote now, whatever auto_fetch says.")
+		fmt.Println("\nIn branch mode the storage branch is fetched, fast-forwarded when that is safe,")
+		fmt.Println("and the local issue files are updated from it. In current mode issues live on")
+		fmt.Println("the working branch, so only its remote-tracking ref is fetched.")
+	}
+	parseCommandArgs(flagFetch, os.Args[2:])
+
+	if err := requirePositionals(flagFetch, 0, "no arguments"); err != nil {
+		return err
+	}
+
+	cli, err := getCLI()
+	if err != nil {
+		return err
+	}
+
+	outcome, err := cli.Fetch()
+	if err != nil {
+		return err
+	}
+	switch {
+	case outcome.Remote == "":
+		info("No remote is configured: issue storage is local only")
+	case outcome.BranchAbsent:
+		info("The remote %s has no %q branch yet: nothing to fetch", outcome.Remote, outcome.Branch)
+	case outcome.WorkingBranch:
+		info("Fetched the %q branch from %s into its remote-tracking ref; current mode keeps issues on the working branch, so merge it with git", outcome.Branch, outcome.Remote)
+	case outcome.Moved:
+		info("Fetched the %q branch from %s and fast-forwarded the local branch", outcome.Branch, outcome.Remote)
+	default:
+		info("Fetched the %q branch from %s", outcome.Branch, outcome.Remote)
+	}
+	return nil
+}
+
 func cmdConfig() error {
 	flagConfig := flag.NewFlagSet("config", flag.ExitOnError)
 	schema := flagConfig.Bool("schema", false, "Print the config schema for this build (the default)")
@@ -783,8 +826,28 @@ never checked out; in current mode it is the branch you are working on. A
 repository with no remote commits and stops there. This is the standalone form
 of the --sync flag every mutating command accepts.
 
+In branch mode sync fetches the storage branch and fast-forwards it when that
+is safe before committing, so the commit can be pushed as a fast-forward.
+
 Example:
   dingles sync
+`)
+	case "fetch":
+		fmt.Print(`Usage: dingles fetch
+
+Fetch issue changes from the remote now, whatever auto_fetch says.
+
+Read-only commands (list, show, ready, tree, stats) never touch the network:
+they read the local issue files. This command and 'dingles sync' are how local
+issue files learn about changes pushed from another machine.
+
+In branch mode the storage branch is fetched, fast-forwarded when that is safe,
+and the local issue files are updated from it. In current mode issues live on
+the working branch, so only its remote-tracking ref is fetched and the merge is
+your git workflow.
+
+Example:
+  dingles fetch
 `)
 	case "create":
 		fmt.Print(`Usage: dingles create [options] <title>
@@ -1295,6 +1358,8 @@ func run() error {
 		return cmdInit()
 	case "sync":
 		return cmdSync()
+	case "fetch":
+		return cmdFetch()
 	case "config":
 		return cmdConfig()
 	case "create":
@@ -1417,6 +1482,9 @@ func getCLI() (*commands.CLI, error) {
 
 	cli := commands.New(s)
 	cli.SetQuiet(flagQuiet)
+	// --sync asks for the remote now, so the ticket write fetches before it
+	// writes even when auto_fetch is off, and its commit lands on a current tip.
+	cli.SetSyncRequested(flagSync)
 	debug("CLI initialized with mode=%s, quiet=%v, verbose=%v, debug=%v", mode, flagQuiet, flagVerbose, flagDebug)
 	warnStorageDrift(cli)
 	activeCLI = cli
@@ -3710,6 +3778,7 @@ Commands:
   status            Report issue-storage health (read-only)
   doctor            Repair issue-storage drift (--fix, --fix-branches)
   sync              Commit pending issue changes and push them
+  fetch             Fetch issue changes from the remote
   config            Show the config schema and what this repository is missing
   stats             Show issue statistics
   dep               Add or remove dependencies

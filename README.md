@@ -69,6 +69,7 @@ dingles update --status open ding-abc123
 | `dingles status [--format json] [--strict]` | Report issue-storage health (read-only) |
 | `dingles doctor [--fix] [--fix-branches] [--upgrade]` | Repair issue-storage drift (including a working copy that is ahead of the storage branch); `--upgrade` plans an additive config/docs migration, `--upgrade --fix` applies it |
 | `dingles sync` | Commit pending issue changes and push them |
+| `dingles fetch` | Fetch issue changes from the remote now (reads never fetch) |
 | `dingles config [--schema] [--check]` | Publish the config schema this build writes, and compare the repository's file with it |
 | `dingles stats [--format json]` | Show statistics: total, open, in progress, blocked, closed |
 | `dingles dep add/remove` | Manage dependencies |
@@ -503,7 +504,10 @@ working copy of that branch.
 ## Git Integration
 
 Dingles finds the git repository root and stores issues according to the
-configured storage mode. Nothing happens on the network unless you ask for it.
+configured storage mode. Nothing happens on the network unless you ask for it:
+an explicit remote command (`dingles fetch`, `dingles sync`, `--sync`), or a
+command that changes a ticket with `auto_fetch` enabled. Read-only commands
+never fetch.
 
 For **current mode**, issue changes are committed with the code on your working
 branch:
@@ -629,15 +633,26 @@ dingles update --author ai --comment "Analyzed the call stack, issue is in parse
 
 ### Sharing Issues
 
-Issues sync via git like any code:
+Issues live on the git remote like code, and read-only commands never fetch:
 
 ```bash
-# After pulling changes
-git pull
+# Bring remote ticket changes into this clone
+dingles fetch
 
-# Your local issues are automatically updated
-dingles list
+# Commit pending changes and push them
+dingles sync
 ```
+
+`dingles fetch` fetches the storage branch, fast-forwards the local branch when
+that is safe, and updates the local issue files without overwriting uncommitted
+local edits. `dingles sync` fetches before it commits, so a clone that is behind
+the remote still pushes as a fast-forward. With `auto_fetch: true`, a command
+that changes a ticket fetches before it writes, so its ownership, version and
+reference checks see fresh tickets.
+
+In current mode issues live on the working branch: `dingles fetch` updates its
+remote-tracking ref, and bringing the changes into the working tree is ordinary
+git (`git pull`).
 
 ## Git Hooks
 
@@ -699,7 +714,7 @@ up.
     "storage_mode": "\"current\" (default) keeps issue files on the branch you work on. …",
     "issues_branch": "Branch that stores issue files when storage_mode is \"branch\" (default \"issues\"). …",
     "auto_commit": "true commits issue changes to their git home after every command …",
-    "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files …",
+    "auto_fetch": "true fetches the storage branch from the remote and refreshes the local issue files before each command that changes an issue …",
     "auto_push": "true pushes issue commits to the remote …",
     "allow_dangling_refs": "true lets a dependency name an issue this clone cannot see (another branch, another remote) …",
     "disable_audit_log": "true turns off the branch-mode command log (dingles-audit.jsonl) …",
@@ -725,7 +740,7 @@ up.
 | `storage_mode` | `current` | `current`: issue files live on the branch you work on. `branch`: they live on a dedicated branch |
 | `issues_branch` | `issues` | Branch that stores issue files when `storage_mode` is `branch` |
 | `auto_commit` | `false` (branch mode: `true` on a new repository) | Commit issue changes after every command that changes an issue. `dingles init --mode branch` sets it to `true`, because in branch mode the issue files are a gitignored cache: an uncommitted ticket exists nowhere durable |
-| `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command |
+| `auto_fetch` | `false` | Fetch the storage branch from the remote and refresh the issue files before each command that changes a ticket (`create`, `update`, `claim`, `delete`, …). Reads and local repairs never fetch; `dingles fetch` refreshes on demand |
 | `auto_push` | `false` | Push after `auto_commit` (requires a remote) |
 | `allow_dangling_refs` | `false` | `true` lets `create`, `update` and `dep add` record a parent or dependency whose target this clone cannot see (a ticket on another branch or remote) without `--force` on every command; `doctor --fix` then leaves those references alone instead of pruning them |
 | `disable_audit_log` | `false` | `true` turns off the branch-mode command log (`$(git dir)/dingles-audit.jsonl`); ticket storage is unaffected |
@@ -877,10 +892,14 @@ dingles sync
 `dingles sync` is the standalone form of `--sync` for both modes. It is the
 command to run when the warning says a change is still local, and the one
 `dingles doctor --fix` also performs when it repairs `pending-issue-changes`.
+In branch mode it fetches the storage branch and fast-forwards it when that is
+safe before committing, so the commit can be pushed as a fast-forward.
 
 In branch mode, `refresh` never overwrites an uncommitted local edit (including
 a local deletion): the storage branch is authoritative only for files you have
-not touched, and `auto_fetch` additionally fetches from the remote first.
+not touched. `auto_fetch` only affects commands that change a ticket, and an
+explicit `dingles fetch` (or `dingles sync`, `--sync`, `auto_push`) fetches
+even with `auto_fetch` off. Read-only commands never touch the network.
 
 #### Which remote
 

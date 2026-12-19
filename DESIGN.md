@@ -113,13 +113,23 @@ How it works:
   repository with no remote is a supported local-only setup and every remote
   call is a silent no-op there. With several remotes and none of those keys set,
   the layout is *ambiguous*: the remote operation fails with the `git config`
-  command that fixes it rather than guessing a destination.
+  command that fixes it rather than guessing a destination. The push path
+  fetches and fast-forwards the storage branch first (skipped when the command
+  already fetched), and `dingles sync` fetches before its commit, so a commit
+  made by a clone that is behind the remote still lands on the current tip
+  (ADR 0040).
 - `auto_fetch` fetches the storage branch from that same remote into its
   remote-tracking ref and fast-forwards the local ref when that is safe (a
-  diverged local branch is left alone, never discarded). `Git.FetchResult` keeps
-  "no remote", "the remote has no such branch yet" and "fetched"
+  diverged local branch is left alone, never discarded). It runs only before a
+  command that changes tickets (`create`, `update`/`edit`, `close`, `open`,
+  `assign`, `unassign`, `claim`, `dep add|remove`, `delete`, `compact`,
+  `merge`): reads and local repairs never touch the network, and `dingles
+  fetch` is the explicit way to refresh on demand (ADR 0040). `Git.FetchResult`
+  keeps "no remote", "the remote has no such branch yet" and "fetched"
   distinguishable, because collapsing them is what made a misconfigured remote
-  look like nothing to do.
+  look like nothing to do. The fetch itself is the existence check: an absent
+  branch is the fetch's own "couldn't find remote ref" failure, not a second
+  `ls-remote` round trip.
 - Local first is the invariant: the commit to the storage branch happens (and
   succeeds) before any remote work and independently of it. A failed push or
   fetch is reported once, says the issue change *is* stored locally, and never
@@ -156,7 +166,7 @@ the network.
 | History | Full event audit trail | Separate branch history |
 | Merge | Git line-based | Hash-based deduplication (`dingles merge`) |
 | Across modes | `dingles merge` imports the other layout's tickets | Same, in the other direction |
-| Network | Only with `--sync` / `auto_push` / `auto_fetch` | Same |
+| Network | Only with `--sync` / `auto_push` / `auto_fetch` / `dingles fetch` | Same |
 | Use case | Issues tied to code history | Clean code/issues separation |
 
 ### Configuration
@@ -186,7 +196,7 @@ JSON.
 | `storage_mode` | `current` | `current` or `branch` |
 | `issues_branch` | `issues` | Branch used in branch mode (any name) |
 | `auto_commit` | `false` (`true` on a brand-new branch-mode repository) | Commit after every mutating command. Branch mode defaults to committing because the issue files there are a gitignored cache; current mode defaults to leaving them to the working-tree commit the user already makes |
-| `auto_fetch` | `false` | Fetch + refresh before every command |
+| `auto_fetch` | `false` | Fetch + refresh before each command that changes a ticket (reads and local repairs never fetch; `dingles fetch` refreshes on demand) |
 | `auto_push` | `false` | Push after committing |
 | `disable_audit_log` | `false` | `true` turns off the branch-mode command log (`dingles-audit.jsonl`); ticket storage is unaffected |
 | `fail_on_newer_schema` | `false` | `true` makes a `schema_version` newer than this build a fatal error instead of a warning |
@@ -227,6 +237,8 @@ Nothing is committed or pushed unless asked:
 - `--commit` commits issue changes now.
 - `--sync` commits and pushes.
 - `auto_commit` / `auto_push` in the config do the same without the flag.
+- `dingles fetch` fetches issue changes from the remote and updates the local
+  issue files; read-only commands never touch the network (ADR 0040).
 - In branch mode the commit target is the storage branch; in current mode it is
   the working branch, so `--sync` pushes the branch the code lives on.
 

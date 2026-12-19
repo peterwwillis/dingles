@@ -34,6 +34,13 @@ type BranchStore struct {
 	issuesBranch string
 	refreshed    bool
 
+	// remoteChecked reports that the automatic fetch step has been considered
+	// in this process (it ran, or the setting was off), so it is asked once.
+	// remoteFetched reports that a fetch actually ran, so a sync or push later
+	// in the same command does not repeat it.
+	remoteChecked bool
+	remoteFetched bool
+
 	// freshWorkingCopy is true when the store was opened without an issues
 	// directory, i.e. this working copy has never been synced. It lets the
 	// first refresh tell "nothing here yet" apart from "the user deleted
@@ -360,11 +367,15 @@ func (s *BranchStore) localSnapshot() (map[string][]byte, error) {
 // state holds uncommitted local work, so it is always kept: a command never
 // silently discards an issue edit.
 //
-// With auto_fetch enabled the storage branch is fetched from origin first (and
-// fast-forwarded when possible). Otherwise refresh is purely local — it will
-// use an already-fetched origin/<branch> to populate a fresh clone, but it
-// never touches the network.
-func (s *BranchStore) refresh() error {
+// Reads call it without the fetch: they use what this clone already holds and
+// never touch the network. A ticket-changing command passes withFetch, which
+// runs the auto_fetch refresh first when it is enabled (see ensureRemote).
+func (s *BranchStore) refresh(withFetch bool) error {
+	if withFetch {
+		if err := s.ensureRemote(false); err != nil {
+			return err
+		}
+	}
 	if s.refreshed {
 		return nil
 	}
@@ -376,11 +387,6 @@ func (s *BranchStore) refresh() error {
 	if dir == "" {
 		s.refreshed = true
 		return nil
-	}
-
-	cfg, err := s.Config()
-	if err != nil {
-		return err
 	}
 
 	// The baseline for spotting uncommitted local edits: the branch content
@@ -405,27 +411,6 @@ func (s *BranchStore) refresh() error {
 		}
 	}
 	previousExists := baseline != nil
-
-	if cfg.AutoFetch {
-		result, err := s.git.FetchBranch(s.issuesBranch)
-		switch {
-		case err != nil:
-			// A remote that cannot be read must not fail a local command: the
-			// local copy is intact and the issue change is unaffected. Say it
-			// once (refresh runs at most once per store) and carry on. This
-			// is the difference between "no remote" (silent, fine) and
-			// "remote misconfigured or unreachable" (actionable).
-			s.noteSync("could not refresh the %q branch from its remote: %v", s.issuesBranch, err)
-			s.noteSync("continuing with the local copy; issue changes on this machine are unaffected")
-		case result.Fetched:
-			if _, err := s.git.FastForwardBranch(s.issuesBranch); err != nil {
-				return err
-			}
-		case result.BranchAbsent:
-			// The remote exists and simply has no storage branch yet: the first
-			// push creates it, so there is nothing to report.
-		}
-	}
 
 	current, currentExists, err := s.snapshot("refs/heads/"+s.issuesBranch, dir)
 	if err != nil {
@@ -479,6 +464,132 @@ func (s *BranchStore) refresh() error {
 	s.freshWorkingCopy = false
 	s.refreshed = true
 	return nil
+}
+
+// ensureRemote runs the network fetch step at most once per process.
+//
+// With force false it runs only when auto_fetch is enabled, which is what a
+// ticket-changing command asks for. force is what an explicit fetch or a sync
+// asks for, whatever the setting. A failed fetch is recorded as a sync note
+// and never returned as an error: the local copy is intact and the command
+// must still work offline. An error return means only that the store could
+// not read its own configuration or move its own ref.
+//
+// A fetch that moves the branch makes an already-applied refresh stale, so the
+// next refresh (this call's caller or a later one) reapplies the branch
+// content to the working copy.
+func (s *BranchStore) ensureRemote(force bool) error {
+	if s.remoteFetched {
+		return nil
+	}
+	if !force && s.remoteChecked {
+		return nil
+	}
+	if s.git == nil || s.storageDir() == "" {
+		s.remoteChecked = true
+		return nil
+	}
+	if !force {
+		cfg, err := s.Config()
+		if err != nil {
+			return err
+		}
+		if !cfg.AutoFetch {
+			s.remoteChecked = true
+			return nil
+		}
+	}
+	s.remoteChecked = true
+	s.remoteFetched = true
+
+	result, err := s.git.FetchBranch(s.issuesBranch)
+	if err != nil {
+		// A remote that cannot be read must not fail a local command: the
+		// local copy is intact and the issue change is unaffected. Say it
+		// once (the fetch runs at most once per process) and carry on. This
+		// is the difference between "no remote" (silent, fine) and "remote
+		// misconfigured or unreachable" (actionable).
+		s.noteSync("could not refresh the %q branch from its remote: %v", s.issuesBranch, err)
+		s.noteSync("continuing with the local copy; issue changes on this machine are unaffected")
+		return nil
+	}
+	if result.Fetched {
+		moved, err := s.git.FastForwardBranch(s.issuesBranch)
+		if err != nil {
+			return err
+		}
+		if moved {
+			s.refreshed = false
+		}
+	}
+	return nil
+}
+
+// PrepareWrite puts the store in the state a ticket-changing command needs
+// before it reads a ticket: the auto_fetch refresh when enabled, or an
+// explicit fetch when fetchNow says the command will push (--sync). Reads
+// never call it.
+func (s *BranchStore) PrepareWrite(fetchNow bool) error {
+	if fetchNow {
+		if err := s.ensureRemote(true); err != nil {
+			return err
+		}
+		return s.refresh(false)
+	}
+	return s.refresh(true)
+}
+
+// PrepareSync fetches and fast-forwards the storage branch before the commit
+// a sync will push, so the commit lands on the current tip. A fetch failure
+// stays a sync note and the local commit still happens.
+func (s *BranchStore) PrepareSync() error {
+	if err := s.ensureRemote(true); err != nil {
+		return err
+	}
+	return s.refresh(false)
+}
+
+// Fetch brings the working copy up to date with the remote storage branch on
+// demand, whatever auto_fetch says. Unlike the automatic fetch, a failure is
+// returned as an error: the caller asked for exactly this network work.
+func (s *BranchStore) Fetch() (FetchOutcome, error) {
+	if s.git == nil {
+		return FetchOutcome{}, fmt.Errorf("git is not available")
+	}
+	if s.storageDir() == "" {
+		return FetchOutcome{}, fmt.Errorf("cannot determine the .dingles path")
+	}
+	if _, err := s.Config(); err != nil {
+		return FetchOutcome{}, err
+	}
+
+	result, err := s.git.FetchBranch(s.issuesBranch)
+	if err != nil {
+		return FetchOutcome{}, fmt.Errorf("failed to fetch the %q branch from its remote: %w", s.issuesBranch, err)
+	}
+	s.remoteChecked = true
+	s.remoteFetched = true
+
+	outcome := FetchOutcome{
+		Remote:       result.Remote,
+		Branch:       s.issuesBranch,
+		Fetched:      result.Fetched,
+		BranchAbsent: result.BranchAbsent,
+	}
+	if result.Fetched {
+		moved, err := s.git.FastForwardBranch(s.issuesBranch)
+		if err != nil {
+			return outcome, err
+		}
+		outcome.Moved = moved
+		if moved {
+			s.refreshed = false
+		}
+	}
+	if err := s.refresh(false); err != nil {
+		return outcome, err
+	}
+	return outcome, nil
 }
 
 // applySnapshot writes the branch contents into the working copy. baseline is
@@ -811,6 +922,14 @@ func (s *BranchStore) Push() error {
 	if s.git == nil {
 		return nil
 	}
+	// A push from a clone that is behind the remote is rejected, so bring the
+	// branch up to date first; the fetch is skipped when this process already
+	// fetched (a write's auto_fetch, or an explicit fetch). A fetch that fails
+	// stays a sync note, and the push below reports its own failure with the
+	// local commit safe.
+	if err := s.ensureRemote(true); err != nil {
+		return err
+	}
 	if err := s.git.PushBranch(s.issuesBranch); err != nil {
 		return fmt.Errorf("issue changes are on the local %q branch but not on the remote: %w", s.issuesBranch, err)
 	}
@@ -888,7 +1007,7 @@ func (s *BranchStore) ensureDir(id string) error {
 }
 
 func (s *BranchStore) CreateIssue(title, description string, issueType types.IssueType, priority types.Priority, assignee, parent string, dependsOn, tags []string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -937,7 +1056,7 @@ func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
 	if err := types.ValidateID(id); err != nil {
 		return nil, err
 	}
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(false); err != nil {
 		return nil, err
 	}
 
@@ -960,7 +1079,7 @@ func (s *BranchStore) GetIssue(id string) (*types.Issue, error) {
 }
 
 func (s *BranchStore) ListIssues() ([]*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(false); err != nil {
 		return nil, err
 	}
 	return s.listIssuesNoRefresh()
@@ -1026,7 +1145,7 @@ func (s *BranchStore) UpdateIssue(id, title, description, assignee, parent strin
 // single atomic write: either both land or neither does. clears names the
 // fields the caller asked to empty (see ClearField).
 func (s *BranchStore) UpdateIssueWithComment(id, title, description, assignee, parent string, issueType types.IssueType, priority *types.Priority, dependsOn, tags []string, status *types.Status, reason, comment, author string, force bool, clears ...ClearField) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1085,7 +1204,7 @@ func (s *BranchStore) DeleteIssue(id string, force bool) error {
 // A ticket other tickets depend on, or a parent with children, is refused until
 // the caller says what happens to those references.
 func (s *BranchStore) RemoveIssues(ids []string, opts ReferenceOptions) (RemovalOutcome, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return RemovalOutcome{}, err
 	}
 	issues, err := s.listIssuesNoRefresh()
@@ -1137,7 +1256,7 @@ func (s *BranchStore) dropIssue(id string) error {
 // allowed to reassign somebody else's ticket is decided by the ownership guard
 // before the write, like every other mutation.
 func (s *BranchStore) AssignIssue(id, assignee string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1165,7 +1284,7 @@ func (s *BranchStore) ClaimIssue(id, assignee string, force bool) (*types.Issue,
 // ClaimIssueWithComment claims the issue and appends a comment as a single
 // atomic write: either both land or neither does.
 func (s *BranchStore) ClaimIssueWithComment(id, assignee, comment, author string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1219,7 +1338,7 @@ func (s *BranchStore) GetStats() (IssueStats, error) {
 }
 
 func (s *BranchStore) AddDependency(childID, parentID string, force bool) error {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return err
 	}
 
@@ -1258,7 +1377,7 @@ func (s *BranchStore) AddDependency(childID, parentID string, force bool) error 
 }
 
 func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) error {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return err
 	}
 
@@ -1293,7 +1412,7 @@ func (s *BranchStore) RemoveDependency(childID, parentID string, force bool) err
 }
 
 func (s *BranchStore) AddComment(id, author, body string, force bool) (*types.Issue, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(true); err != nil {
 		return nil, err
 	}
 
@@ -1330,8 +1449,9 @@ func (s *BranchStore) Compact() error {
 
 // CompactIssues removes closed tickets with the reference discipline delete has
 // (decision 23), and reports what it would do instead of doing it on a dry run.
+// A dry run changes nothing, so it reads locally and never fetches.
 func (s *BranchStore) CompactIssues(opts RemovalOptions) (RemovalOutcome, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(!opts.DryRun); err != nil {
 		return RemovalOutcome{}, err
 	}
 	issues, err := s.listIssuesNoRefresh()
@@ -1405,9 +1525,10 @@ func (s *BranchStore) cleanupEmptyDirs() error {
 
 // MergeIssues consolidates issues into this store from wherever the other
 // storage layout keeps them: the working tree when ref is empty, the .dingles
-// tree of ref otherwise (decision 24).
+// tree of ref otherwise (decision 24). A dry run changes nothing, so it reads
+// locally and never fetches.
 func (s *BranchStore) MergeIssues(ref string, dryRun bool) (MergeOutcome, error) {
-	if err := s.refresh(); err != nil {
+	if err := s.refresh(!dryRun); err != nil {
 		return MergeOutcome{}, err
 	}
 	files, where, err := mergeFiles(s.git, s.basePath, ref)

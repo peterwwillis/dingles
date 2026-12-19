@@ -402,6 +402,11 @@ type FetchResult struct {
 
 // FetchBranch fetches branch from the resolved remote into its remote-tracking
 // ref. An unreadable remote is an error; a repository without a remote is not.
+//
+// The fetch itself is the existence check: a remote that no longer has the
+// branch rejects the refspec, which keeps "no such branch yet" and "fetched"
+// distinguishable in one network round trip instead of a separate ls-remote
+// probe before every fetch.
 func (g *Git) FetchBranch(branch string) (FetchResult, error) {
 	remote, err := g.remoteForBranch(branch)
 	if err != nil {
@@ -411,29 +416,22 @@ func (g *Git) FetchBranch(branch string) (FetchResult, error) {
 		return FetchResult{}, nil
 	}
 
-	exists, err := g.RemoteBranchExists(remote, branch)
-	if err != nil {
-		return FetchResult{Remote: remote}, err
-	}
-	if !exists {
-		return FetchResult{Remote: remote, BranchAbsent: true}, nil
-	}
-
 	refspec := fmt.Sprintf("+refs/heads/%s:refs/remotes/%s/%s", branch, remote, branch)
-	if err := g.run("fetch", remote, refspec); err != nil {
+	if _, err := g.output("fetch", remote, refspec); err != nil {
+		if isMissingRemoteRef(err) {
+			return FetchResult{Remote: remote, BranchAbsent: true}, nil
+		}
 		return FetchResult{Remote: remote}, fmt.Errorf("failed to fetch %s from %s: %w", branch, remote, err)
 	}
 	return FetchResult{Remote: remote, Fetched: true}, nil
 }
 
-// RemoteBranchExists reports whether remote has the given branch. A remote that
-// cannot be read is an error, not a missing branch.
-func (g *Git) RemoteBranchExists(remote, branch string) (bool, error) {
-	out, err := g.output("ls-remote", "--heads", remote, branch)
-	if err != nil {
-		return false, fmt.Errorf("failed to read remote %q: %w", remote, err)
-	}
-	return strings.TrimSpace(out) != "", nil
+// isMissingRemoteRef reports whether a failed fetch failed only because the
+// remote has no such branch. Git reports that as "couldn't find remote ref";
+// every other failure is a remote that could not be read and must stay an
+// error so a broken remote is never mistaken for an empty one.
+func isMissingRemoteRef(err error) bool {
+	return strings.Contains(err.Error(), "couldn't find remote ref")
 }
 
 // FastForwardBranch moves the local branch ref to the remote-tracking ref when

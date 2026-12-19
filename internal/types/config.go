@@ -286,8 +286,10 @@ var configDocumentation = map[string]string{
 		`changes an issue. false (default) leaves them for you to commit with --commit or ` +
 		`--sync.`,
 	"auto_fetch": `true fetches the storage branch from the remote and refreshes the local ` +
-		`issue files before each command. false (default) works locally only, so nothing ` +
-		`touches the network.`,
+		`issue files before each command that changes an issue (create, update, claim, assign, ` +
+		`dep, delete, compact, merge). Read-only commands never touch the network; run ` +
+		`'dingles fetch' to refresh the local files on demand. false (default) works locally ` +
+		`only, so nothing touches the network.`,
 	"auto_push": `true pushes issue commits to the remote (requires auto_commit or --commit, ` +
 		`and a remote). false (default) never pushes: pushing stays explicit.`,
 	"allow_dangling_refs": `true turns off write-time validation of references to other ` +

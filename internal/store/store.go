@@ -67,6 +67,22 @@ type Store interface {
 	// Push sends committed issue changes to the remote. It is a no-op when
 	// the repository has no remote or nothing has been committed yet.
 	Push() error
+	// PrepareWrite refreshes the store before a ticket-changing command reads
+	// anything from it. Reads never call it: in branch mode this is where the
+	// auto_fetch network refresh is allowed, so ownership, version and
+	// reference checks run against fresh tickets and the commit lands on the
+	// current tip. fetchNow asks for the fetch even when auto_fetch is off
+	// (--sync); a failed fetch is a sync note, never an error, because the
+	// local write must still succeed.
+	PrepareWrite(fetchNow bool) error
+	// PrepareSync brings the store up to date with its remote before the
+	// commit a sync will push, so the commit lands on the current tip. A
+	// failed fetch is a sync note, never an error: the local commit still
+	// happens.
+	PrepareSync() error
+	// Fetch brings the store up to date with its remote on demand, whatever
+	// auto_fetch says: the explicit `dingles fetch`.
+	Fetch() (FetchOutcome, error)
 	// HasPendingChanges reports issue changes that are not committed to
 	// their git home yet.
 	HasPendingChanges() (bool, error)
@@ -96,6 +112,28 @@ type Store interface {
 	// outcome; the returned error means the repair pass itself could not run.
 	// It never pushes.
 	Repair(opts RepairOptions) (RepairReport, error)
+}
+
+// FetchOutcome reports what an explicit fetch did, so the command can say
+// which remote and branch it asked and what changed.
+type FetchOutcome struct {
+	// Remote is the remote that was used. Empty means the repository has no
+	// remote and issue storage stays local.
+	Remote string
+	// Branch is the branch that was fetched.
+	Branch string
+	// Fetched reports that the fetch ran and updated the remote-tracking ref.
+	Fetched bool
+	// BranchAbsent reports that the remote has no such branch yet.
+	BranchAbsent bool
+	// Moved reports that the local branch was fast-forwarded to the fetched
+	// tip. A branch that diverged is left alone, so false is also the answer
+	// when there is local work the remote does not have.
+	Moved bool
+	// WorkingBranch reports current mode: issues live on the working branch,
+	// so fetching only updated its remote-tracking ref and the user brings
+	// the changes in with git.
+	WorkingBranch bool
 }
 
 // IssueStats counts issues by lifecycle state. Total is every issue the store
