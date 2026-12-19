@@ -4,13 +4,15 @@
   "description": "ADR 0037.1 in docs/adrs/0037-content-address-reads-and-local-index-cache.md.\n\nAdd the git primitives the branch store needs to compare content by address\ninstead of streaming every blob. All of this lives in internal/git; no store\nbehaviour changes in this ticket.\n\n- `Tree` value type: path -\u003e blob SHA, as returned by one\n  `git ls-tree -r -z --full-tree \u003ccommit\u003e -- \u003cdir\u003e`.\n- `TreeOf(commit, dir)` — resolves the listing for one commit. Return an empty\n  tree (not an error) for a commit whose tree has no entries under dir.\n- `HashFiles(paths)` — hashes local files with `git hash-object --stdin-paths`\n  so the repository's object format (sha1 or sha256) is never re-implemented in\n  Go. Handle files that do not exist without aborting the whole batch.\n- `CommonDir()` — the shared git directory from\n  `git rev-parse --path-format=absolute --git-common-dir`, for the index cache\n  in a later ticket. `GitDir()` already exists and returns the per-worktree\n  directory; keep both.\n- Reuse the existing `cat-file --batch` reader as the lazy blob fetch (the\n  current private `readBlobs` can back an exported `Blobs(shas)`).\n- Keep the git plumbing knowledge in internal/git; the store must not parse\n  git output or compute object hashes itself.\n\nAcceptance:\n- unit tests for TreeOf, HashFiles, CommonDir, and Blobs: paths with spaces and\n  non-ASCII characters, missing files in HashFiles, sha256 repositories if the\n  test setup already supports them or a documented skip;\n- existing suite unchanged and `make build` passes (`gofmt`, `go vet`, unit,\n  integration, e2e).",
   "type": "task",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "assignee": "peterw",
   "tags": [
     "performance"
   ],
   "created_at": "2026-12-16T17:13:08.066733381Z",
-  "updated_at": "2026-12-19T08:23:44.408178654Z",
-  "version": 2,
-  "hash": "f76e20f87edc8316f2969cc2b10f711fb0f51f5a05973ba5e78bff0f7b5b2911"
+  "updated_at": "2026-12-19T08:25:46.823337788Z",
+  "closed_at": "2026-12-19T08:25:46.823337608Z",
+  "closed_reason": "Shipped: TreeOf, Blobs, HashFiles, CommonDir in internal/git with unit tests (spaces, unicode, missing files, sha256, worktrees)",
+  "version": 3,
+  "hash": "2754e2fd7d2f948cce6cc0473e51ed35ac7706550aec4da51ac80d2ea1e06276"
 }
