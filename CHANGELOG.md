@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.9.0 (2026-12-19)
+
+### Features
+
+- compare tickets by content address and cache the parsed index (52c5798)
+- add tree, blob, file-hash and common-dir helpers (03bfdd6)
+- fetch only before commands that change tickets (b11af13)
+
+### Other changes
+
+- benchmarks and git-process guard for branch-mode reads (0941a9c)
+
+
 ## v2.8.0 (2026-12-17)
 
 ### Features
