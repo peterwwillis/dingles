@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.1 (2026-12-22)
+
+### Fixes
+
+- create an empty storage branch when the working copy has no tickets (1efee5b)
+
+### Other changes
+
+- move the project from Codeberg to GitHub (5cfef74)
+
+
 ## v2.9.0 (2026-12-19)
 
 ### Features
