@@ -464,6 +464,53 @@ func TestDinglesE2E_DoctorFixBranchesCreatesBranch(t *testing.T) {
 	}
 }
 
+// TestDinglesE2E_DoctorFixBranchesAfterModeEditCreatesEmptyBranch reproduces
+// the path where a new repository is initialized in current mode, its config is
+// edited to branch mode, and doctor --fix --fix-branches is run with no tickets
+// yet. The empty storage branch must still be created, and doctor must stop
+// reporting it as missing.
+func TestDinglesE2E_DoctorFixBranchesAfterModeEditCreatesEmptyBranch(t *testing.T) {
+	r := newStorageRepo(t)
+	r.mustRun("init", "--agents")
+	r.setConfigValue("storage_mode", "branch")
+
+	plan, _, code := r.runSplit("doctor")
+	if code != 0 {
+		t.Fatalf("doctor failed: code=%d", code)
+	}
+	if !strings.Contains(plan, "missing-storage-branch") {
+		t.Errorf("doctor should report the missing branch:\n%s", plan)
+	}
+
+	fixOut, stderr, code := r.runSplit("doctor", "--fix", "--fix-branches")
+	if code != 0 {
+		t.Fatalf("doctor --fix --fix-branches failed: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(fixOut, `created the "issues" branch`) {
+		t.Errorf("doctor should report creating the branch:\n%s", fixOut)
+	}
+	if r.branchTip("issues") == "" {
+		t.Fatal("storage branch was not created for an empty working copy")
+	}
+	if tree := strings.TrimSpace(r.git("ls-tree", "-r", "--name-only", "issues")); tree != "" {
+		t.Errorf("empty storage branch should hold no files:\n%s", tree)
+	}
+	if parents := strings.TrimSpace(r.git("log", "-1", "--format=%P", "issues")); parents != "" {
+		t.Errorf("empty storage branch should be parentless, got parent(s) %q", parents)
+	}
+
+	again, stderr, code := r.runSplit("doctor")
+	if code != 0 {
+		t.Fatalf("doctor after repair failed: code=%d stderr=%s", code, stderr)
+	}
+	if strings.Contains(again, "missing-storage-branch") || !strings.Contains(again, "Nothing to repair.") {
+		t.Errorf("doctor still complains after the repair:\n%s", again)
+	}
+	if status := r.mustRun("status"); !strings.Contains(status, "No problems found.") {
+		t.Errorf("status still reports problems after the repair:\n%s", status)
+	}
+}
+
 // TestDinglesE2E_DoctorFixBranchesTrimsCode verifies a storage branch left on a
 // code commit becomes issues-only, with the old tip backed up.
 func TestDinglesE2E_DoctorFixBranchesTrimsCode(t *testing.T) {

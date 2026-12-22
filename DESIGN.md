@@ -460,7 +460,7 @@ only one answer.
 | `missing-ignore-entries` | warning | no ignore rule covers the working copy, so `git add -A` stages it |
 | `legacy-config` | warning | `config.json` predates `schema_version: 2` |
 | `schema-ahead` | warning | `config.json` was written by a newer dingles: this build may ignore options it does not know, and must never rewrite the file |
-| `missing-storage-branch` | warning | branch mode configured, storage branch absent: issues exist only locally |
+| `missing-storage-branch` | warning | branch mode configured, storage branch absent: any issues exist only locally |
 | `stray-event-log` | warning | `events.jsonl` present in branch mode, left over from current mode |
 | `other-mode-tickets` | warning | tickets exist in the other storage layout (`.dingles/events.jsonl` in branch mode, `.dingles/issues/` in current mode) that this store does not have; `doctor --fix` moves them across |
 | `storage-branch-has-code` | info | the storage branch tip still carries non-issue files (a pre-2.1 branch); the next commit trims it |
@@ -558,7 +558,7 @@ write, and it changes one key.
 `doctor --fix --fix-branches` adds the ref surgery, behind an explicit flag
 because a moved ref is shared with every clone that fetches it:
 
-- create a missing storage branch by committing the working copy to it
+- create a missing storage branch by committing the working copy to it, as an empty parentless commit when there are no issues yet (ADR 42)
 - trim a storage branch that still carries code, with a normal commit on top of
   the old tip — history is preserved — and the old tip saved as
   `refs/dingles/backup/<branch>-<timestamp>`

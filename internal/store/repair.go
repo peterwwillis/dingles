@@ -343,6 +343,10 @@ func (s *BranchStore) repairMissingBranch() RepairResult {
 		result.Err = err
 		return result
 	}
+	if _, err := s.git.ResolveCommit("refs/heads/" + cfg.IssuesBranch); err != nil {
+		result.Err = fmt.Errorf("the %q branch was not created: %w", cfg.IssuesBranch, err)
+		return result
+	}
 	result.Action = fmt.Sprintf("created the %q branch from the working copy", cfg.IssuesBranch)
 	return result
 }

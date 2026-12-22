@@ -278,9 +278,11 @@ func (g *Git) readBlobs(shas []string) (map[string][]byte, error) {
 //
 // The new tree contains only the given paths, so a storage branch never
 // inherits code files (a pre-existing branch that carried code is cleaned up by
-// the next commit, whose parent keeps the old history intact). Nothing is
-// committed when the resulting tree is unchanged, which keeps repeated
-// --commit calls quiet.
+// the next commit, whose parent keeps the old history intact). When the branch
+// does not exist yet, the commit creates it even if the tree is empty, so a
+// branch-mode store always has its storage branch. Nothing is committed when
+// an existing branch already has the same tree, which keeps repeated --commit
+// calls quiet.
 func (g *Git) CommitToBranch(branch, message string, paths []string) error {
 	if branch == "" {
 		return fmt.Errorf("branch name is required")
@@ -359,6 +361,9 @@ func (g *Git) commitTreeOnBranch(branch, message, tree string) error {
 	parent, parentErr := g.ResolveCommit(ref)
 	hasParent := parentErr == nil
 
+	// A missing branch has no parent tree to compare with: an empty tree is
+	// still recorded, so the storage branch exists even before the first
+	// ticket. Only an existing branch with the same tree is left untouched.
 	if hasParent {
 		parentTree, err := g.output("rev-parse", parent+"^{tree}")
 		if err != nil {
@@ -367,8 +372,6 @@ func (g *Git) commitTreeOnBranch(branch, message, tree string) error {
 		if strings.TrimSpace(parentTree) == tree {
 			return nil
 		}
-	} else if tree == EmptyTreeHash {
-		return nil
 	}
 
 	commitArgs := []string{"commit-tree", tree}

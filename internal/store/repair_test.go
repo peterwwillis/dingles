@@ -218,6 +218,46 @@ func TestBranchStoreRepairMissingBranch(t *testing.T) {
 	}
 }
 
+// TestBranchStoreRepairMissingBranchEmptyWorkingCopy verifies the storage
+// branch is created even when the working copy holds no tickets: a new
+// branch-mode repository has an empty branch, not a missing one.
+func TestBranchStoreRepairMissingBranchEmptyWorkingCopy(t *testing.T) {
+	repo := gitRepo(t)
+	s, _ := newGitBackedStore(t, repo)
+	ignoreIssueCache(t, repo)
+	runGit(t, repo, "update-ref", "-d", "refs/heads/issues")
+
+	health, err := s.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	if _, ok := findingsByCode(health)[FindingMissingStorageBranch]; !ok {
+		t.Fatalf("missing storage branch not reported: %+v", health.Findings)
+	}
+
+	report, err := s.Repair(RepairOptions{Branches: true})
+	if err != nil {
+		t.Fatalf("Repair failed: %v", err)
+	}
+	if err := report.Failed(); err != nil {
+		t.Fatalf("branch repair failed: %v", err)
+	}
+	if len(report.Results) != 1 || report.Results[0].Skipped || report.Results[0].Action == "" {
+		t.Fatalf("expected one applied branch repair, got %+v", report.Results)
+	}
+	if s.branchTip(t, "issues") == "" {
+		t.Fatal("storage branch was not created from an empty working copy")
+	}
+
+	health, err = s.Health()
+	if err != nil {
+		t.Fatalf("Health failed: %v", err)
+	}
+	if !health.Healthy() {
+		t.Errorf("missing storage branch survived the repair: %+v", health.Findings)
+	}
+}
+
 // TestBranchStoreRepairTrimsBranchWithCode verifies a storage branch left on a
 // code commit is made issues-only, with the old tip preserved as a backup ref
 // and the history kept (the new commit's parent is the old tip).

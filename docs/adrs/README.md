@@ -80,6 +80,7 @@ awk '/^summary:/{print FILENAME ": " substr($0, 10)}' docs/adrs/[0-9]*.md
 - [37. Branch-mode reads compare content addresses and use a local parsed index](0037-content-address-reads-and-local-index-cache.md)
 - [38. The audit log can be disabled with `disable_audit_log`](0038-audit-log-can-be-disabled.md)
 - [40. Only ticket writes and explicit remote commands fetch](0040-fetch-only-on-ticket-writes-and-explicit-remote-commands.md)
+- [42. A branch-mode store always has its storage branch](0042-a-branch-mode-store-always-has-its-storage-branch.md)
 
 ## Release
 
