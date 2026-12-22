@@ -151,6 +151,43 @@ func TestCommitToBranchIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestCommitToBranchCreatesEmptyBranchWhenMissing verifies a commit with no
+// issue files yet still creates the storage branch: branch mode with zero
+// tickets is healthy only when its storage branch exists.
+func TestCommitToBranchCreatesEmptyBranchWhenMissing(t *testing.T) {
+	g, repo := newTestRepo(t)
+	if err := os.MkdirAll(filepath.Join(repo, ".dingles/issues"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := g.CommitToBranch("issues", "dingles: create the issue storage branch", []string{".dingles/issues"}); err != nil {
+		t.Fatalf("CommitToBranch failed: %v", err)
+	}
+	tip, err := g.ResolveCommit("refs/heads/issues")
+	if err != nil {
+		t.Fatalf("storage branch was not created: %v", err)
+	}
+	tree, err := g.TreeOf(tip, ".dingles/issues")
+	if err != nil {
+		t.Fatalf("TreeOf failed: %v", err)
+	}
+	if len(tree) != 0 {
+		t.Errorf("new empty storage branch should hold no issues, got %v", tree)
+	}
+
+	// Repeating the commit with the same empty tree must not add history.
+	if err := g.CommitToBranch("issues", "dingles: create the issue storage branch", []string{".dingles/issues"}); err != nil {
+		t.Fatalf("second CommitToBranch failed: %v", err)
+	}
+	again, err := g.ResolveCommit("refs/heads/issues")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != tip {
+		t.Errorf("unchanged empty tree created a new commit (%s -> %s)", tip, again)
+	}
+}
+
 // TestSnapshotBranchMissingRef verifies a missing branch is reported as
 // ErrRefNotFound so callers can distinguish "nothing stored yet" from a real
 // failure.
